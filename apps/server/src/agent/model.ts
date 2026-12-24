@@ -34,8 +34,10 @@ const PRICE: Record<string, [input: number, output: number]> = {
   'gemini-3.5-flash-lite': [0.3, 2.5], 'gemini-3.1-flash-lite': [0.25, 1.5], 'gemini-3.8-flash': [1.5, 7.5], 'gemini-4-hydrogen': [1.5, 7.5], 'openai/gpt-oss-120b': [0.33, 0.71],
 };
 
-/** A healthy model starts within a few seconds. One that says nothing for this long is treated as down, so the next one gets its turn. */
-const QUIET_MS = 12_000;
+/** A healthy model starts within a few seconds. After this long the next one is asked as well, and whoever speaks first answers. */
+const SLOW_MS = 8_000;
+/** Free models often take 10 to 20 seconds at busy hours. One that says nothing for this long is treated as down. */
+const GONE_MS = 25_000;
 /** How long one answer may be held up by models that are busy or down. After that the caller carries on without them. */
 const LONGEST_WAIT_MS = 25_000, MINUTE = 60_000;
 class Unavailable extends Error {
@@ -69,8 +71,8 @@ async function* events(body: ReadableStream<Uint8Array>, heard: () => void): Asy
   }
 }
 
-interface Options { models: readonly string[]; keys: Record<string, string | undefined>; effort: string; fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; now?: () => number; quietMs?: number }
-export function createModel({ models, keys, effort, fetch: request = fetch, sleep = ms => new Promise(done => setTimeout(done, ms)), now = Date.now, quietMs = QUIET_MS }: Options): Model {
+interface Options { models: readonly string[]; keys: Record<string, string | undefined>; effort: string; fetch?: typeof fetch; sleep?: (ms: number) => Promise<void>; now?: () => number; slowMs?: number; goneMs?: number }
+export function createModel({ models, keys, effort, fetch: request = fetch, sleep = ms => new Promise(done => setTimeout(done, ms)), now = Date.now, slowMs = SLOW_MS, goneMs = GONE_MS }: Options): Model {
   const chain = models.map(entry => {
     const cut = entry.indexOf(':'), provider = PROVIDERS[entry.slice(0, cut)], key = keys[entry.slice(0, cut)];
     if (!provider) throw new Error(`GENIE_MODELS: "${entry}" must start with ${Object.keys(PROVIDERS).map(p => `${p}:`).join(' or ')}`);
@@ -78,15 +80,56 @@ export function createModel({ models, keys, effort, fetch: request = fetch, slee
   }).filter(m => m.key);
 
   type Entry = (typeof chain)[number];
-  /** Asks one model, and gives up on it once it goes silent. */
-  async function ask(entry: Entry, input: Request, onText: (text: string) => void): Promise<Completion> {
-    const silence = new AbortController(), giveUp = () => silence.abort(new Unavailable(`${entry.model} said nothing for ${quietMs / 1000} s`, 20_000));
-    let timer = setTimeout(giveUp, quietMs);
-    const heard = () => { clearTimeout(timer); timer = setTimeout(giveUp, quietMs); };
-    try { return await answer(entry, input, silence.signal, heard, onText); } finally { clearTimeout(timer); }
+  /** Asks one model, and gives up on it once it goes silent. `speak` is called before anything it says is used. */
+  async function ask(entry: Entry, input: Request, lost: AbortSignal, speak: () => void, onText: (text: string) => void): Promise<Completion> {
+    const silence = new AbortController(), giveUp = () => silence.abort(new Unavailable(`${entry.model} said nothing for ${goneMs / 1000} s`, 20_000));
+    let timer = setTimeout(giveUp, goneMs);
+    const heard = () => { clearTimeout(timer); timer = setTimeout(giveUp, goneMs); };
+    try {
+      const said = await answer(entry, input, AbortSignal.any([silence.signal, lost]), heard, speak, onText);
+      if (said.text.trim() || said.calls.length) return said;
+      throw new Unavailable(`${entry.model} sent an empty answer`, 5000);
+    } finally { clearTimeout(timer); }
   }
 
-  async function answer({ model, provider, key }: Entry, { messages, tools, allowTools }: Request, signal: AbortSignal, heard: () => void, onText: (text: string) => void): Promise<Completion> {
+  /** Asks the models in order. A slow one keeps its chance while the next is asked too. Nothing comes back when none could answer. */
+  const race = (input: Request, onText?: (text: string) => void) => new Promise<Completion | undefined>((resolve, reject) => {
+    const running = new Map<Entry, { lost: AbortController; next: NodeJS.Timeout }>(), tried = new Set<Entry>(), unreachable = new Set<Provider>();
+    let speaker: Entry | undefined, onScreen = false;
+    const askNext = () => {
+      const entry = speaker ? undefined : chain.find(m => m.restUntil <= now() && !tried.has(m) && !unreachable.has(m.provider));
+      if (!entry) { if (!running.size) resolve(undefined); return; }
+      const lost = new AbortController();
+      tried.add(entry); running.set(entry, { lost, next: setTimeout(askNext, slowMs) });
+      const speak = () => {
+        if (speaker === entry) return;
+        lost.signal.throwIfAborted();
+        speaker = entry;
+        let slower = true; // everyone asked before the winner was too slow, so the next question skips them for a moment
+        for (const [other, { lost, next }] of running) {
+          clearTimeout(next);
+          if (other === entry) { slower = false; continue; }
+          if (slower) other.restUntil = now() + 20_000;
+          running.delete(other); lost.abort(new Error('Another model answered first'));
+        }
+      };
+      ask(entry, input, lost.signal, speak, text => { onScreen = true; onText?.(text); }).then(resolve, error => {
+        if (lost.signal.aborted) return;
+        clearTimeout(running.get(entry)!.next); running.delete(entry);
+        const restMs = error instanceof Unavailable ? error.restMs : 2000, { message, cause } = error as Error & { cause?: { code?: string } }; // a dropped connection is often fine on the next try
+        entry.restUntil = now() + restMs;
+        if (!(error instanceof Unavailable)) unreachable.add(entry.provider); // its other models live at the same address
+        console.warn(`Genie: ${message}${cause?.code ? ` (${cause.code})` : ''}, resting ${entry.model} for ${Math.round(restMs / 1000)} s`);
+        // Half an answer is already on screen, so another model can't start over.
+        if (onScreen) return reject(new DomainError('AI_BUSY', 'The connection to the AI dropped halfway. Nothing was ordered. Please try again.'));
+        speaker = undefined;
+        askNext();
+      });
+    };
+    askNext();
+  });
+
+  async function answer({ model, provider, key }: Entry, { messages, tools, allowTools }: Request, signal: AbortSignal, heard: () => void, speak: () => void, onText: (text: string) => void): Promise<Completion> {
     const res = await request(`${provider.url}/chat/completions`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, signal,
       body: JSON.stringify({ model, messages: provider.prepare(messages), tools, tool_choice: allowTools ? 'auto' : 'none', reasoning_effort: effort, stream: true, stream_options: { include_usage: true } }),
@@ -101,6 +144,7 @@ export function createModel({ models, keys, effort, fetch: request = fetch, slee
       if (event.error) throw new Unavailable(`${model} stopped: ${JSON.stringify(event.error).slice(0, 300)}`, 20_000);
       if (event.usage) tokens = event.usage;
       const delta = event.choices?.[0]?.delta;
+      if (delta?.content || delta?.tool_calls?.length) speak();
       if (delta?.content) { text += delta.content; onText(delta.content); }
       for (const part of delta?.tool_calls ?? []) {
         // Some providers send every parallel call as index 0, so a new id also means a new call.
@@ -123,23 +167,8 @@ export function createModel({ models, keys, effort, fetch: request = fetch, slee
       if (!chain.length) throw new DomainError('AI_NOT_SET_UP', 'Genie has no AI key yet. The rest of Twiggy still works.');
       const began = now();
       for (let waited = false; ; waited = true) {
-        const unreachable = new Set<Provider>();
-        for (const entry of chain) {
-          if (entry.restUntil > now() || unreachable.has(entry.provider)) continue;
-          let spoke = false;
-          try {
-            const answer = await ask(entry, input, text => { spoke = true; hooks.onText?.(text); });
-            if (answer.text.trim() || answer.calls.length) return answer;
-            throw new Unavailable(`${entry.model} sent an empty answer`, 5000);
-          } catch (error) {
-            const restMs = error instanceof Unavailable ? error.restMs : 2000, { message, cause } = error as Error & { cause?: { code?: string } }; // a dropped connection is often fine on the next try
-            entry.restUntil = now() + restMs;
-            if (!(error instanceof Unavailable)) unreachable.add(entry.provider); // its other models live at the same address
-            console.warn(`Genie: ${message}${cause?.code ? ` (${cause.code})` : ''}, resting ${entry.model} for ${Math.round(restMs / 1000)} s`);
-            // Half an answer is already on screen, so another model can't start over.
-            if (spoke) throw new DomainError('AI_BUSY', 'The connection to the AI dropped halfway. Nothing was ordered. Please try again.');
-          }
-        }
+        const answer = await race(input, hooks.onText);
+        if (answer) return answer;
         const wait = Math.min(...chain.map(m => m.restUntil)) - now();
         if (waited || now() - began + wait > LONGEST_WAIT_MS) {
           throw new DomainError('AI_BUSY', wait > 10 * MINUTE ? 'Genie has used up its free AI allowance for now. You can still browse and order yourself.' : 'Genie is very busy. Please try again in a minute.', { retry_after_seconds: Math.max(1, Math.ceil(wait / 1000)) });

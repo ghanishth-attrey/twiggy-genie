@@ -10,11 +10,11 @@ const stream = (...events: object[]) => {
   const bytes = new TextEncoder().encode([...events.map(e => `data: ${JSON.stringify(e)}\r\n\r\n`), 'data: [DONE]\r\n\r\n'].join(''));
   return new Response(new ReadableStream({ start(c) { for (let i = 0; i < bytes.length; i += 7) c.enqueue(bytes.slice(i, i + 7)); c.close(); } }));
 };
-function setup(replies: ((signal: AbortSignal) => Response | Error | Promise<Response>)[], options: { models?: string[]; keys?: Record<string, string | undefined>; quietMs?: number } = {}) {
+function setup(replies: ((signal: AbortSignal) => Response | Error | Promise<Response>)[], options: { models?: string[]; keys?: Record<string, string | undefined>; slowMs?: number; goneMs?: number } = {}) {
   const sent: { url: string; auth: string; body: any }[] = [], slept: number[] = [];
   let clock = 1_000_000;
   const model = createModel({
-    models: options.models ?? ['gemini:gemini-3.5-flash-lite', 'gemini:gemini-3.1-flash-lite', 'groq:openai/gpt-oss-120b'], keys: options.keys ?? { gemini: 'g-key', groq: 'q-key' }, effort: 'low', quietMs: options.quietMs,
+    models: options.models ?? ['gemini:gemini-3.5-flash-lite', 'gemini:gemini-3.1-flash-lite', 'groq:openai/gpt-oss-120b'], keys: options.keys ?? { gemini: 'g-key', groq: 'q-key' }, effort: 'low', slowMs: options.slowMs, goneMs: options.goneMs,
     fetch: (async (url: string, init: RequestInit) => {
       sent.push({ url, auth: new Headers(init.headers).get('authorization')!, body: JSON.parse(init.body as string) });
       const reply = replies.shift()!(init.signal!);
@@ -96,19 +96,37 @@ test('a dropped connection moves on, unless half an answer is already on screen'
 
 test('a model that goes silent is given up on, before its answer or in the middle of it', async () => {
   const never = (signal: AbortSignal) => new Promise<Response>((_, fail) => signal.addEventListener('abort', () => fail(signal.reason)));
-  const stuck = setup([never, hello], { quietMs: 40 });
+  const stuck = setup([never, hello], { slowMs: 40 });
   assert.equal((await stuck.model.complete(ask)).model, 'gemini-3.1-flash-lite');
+  const alone = setup([never, never, never], { slowMs: 10, goneMs: 60 });
+  const nobody = alone.model.complete(ask);
+  alone.pass(24_000);
+  await assert.rejects(nobody, { code: 'AI_BUSY' });
+  assert.equal(alone.sent.length, 3, 'each model once');
   const stalls = (signal: AbortSignal) => new Response(new ReadableStream({
     start(c) { c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta({ role: 'assistant' }))}\n\n`)); signal.addEventListener('abort', () => c.error(signal.reason)); },
   }));
-  assert.equal((await setup([stalls, hello], { quietMs: 40 }).model.complete(ask)).model, 'gemini-3.1-flash-lite');
+  assert.equal((await setup([stalls, hello], { slowMs: 40 }).model.complete(ask)).model, 'gemini-3.1-flash-lite');
 });
 
 test('a slow answer that keeps coming is not cut off', async () => {
   const parts = ['One ', 'two ', 'three ', 'four'], slow = () => new Response(new ReadableStream({
     async start(c) { for (const p of parts) { await new Promise(r => setTimeout(r, 50)); c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta({ content: p }))}\n\n`)); } c.close(); },
   }));
-  assert.equal((await setup([slow], { quietMs: 150 }).model.complete(ask)).text, 'One two three four');
+  assert.equal((await setup([slow], { slowMs: 20, goneMs: 150, models: ['gemini:gemini-3.5-flash-lite'] }).model.complete(ask)).text, 'One two three four');
+});
+
+test('a slow model keeps its chance while the next one is asked, and only one of them is heard', async () => {
+  const after = (ms: number, text: string) => (signal: AbortSignal) => new Promise<Response>((done, fail) => { const t = setTimeout(() => done(stream(delta({ content: text }), usage)), ms); signal.addEventListener('abort', () => { clearTimeout(t); fail(signal.reason); }); });
+  const heard: string[] = [], onText = (text: string) => heard.push(text);
+  const first = setup([after(60, 'first'), after(400, 'second'), after(400, 'third')], { slowMs: 30 });
+  assert.equal((await first.model.complete(ask, { onText })).text, 'first', 'it was slow, but still quicker than starting over');
+  assert.equal(first.sent.length, 2);
+  const second = setup([after(400, 'first'), after(10, 'second'), hello], { slowMs: 30 });
+  assert.equal((await second.model.complete(ask, { onText })).text, 'second');
+  assert.equal((await second.model.complete(ask, { onText })).model, 'gemini-3.1-flash-lite', 'the slow one is skipped for a moment');
+  await new Promise(r => setTimeout(r, 450));
+  assert.deepEqual(heard, ['first', 'second', 'Hel', 'lo ₹5']);
 });
 
 test('when a provider can not be reached, the next provider is tried and not its other models', async () => {

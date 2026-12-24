@@ -65,7 +65,7 @@ Code decides the parts that must not go wrong:
 
 ## The AI
 
-Genie uses free plans. `model.ts` tries Gemini 3.5 Flash-Lite, then 3.1 Flash-Lite, then gpt-oss-120b on Groq, and rests a model that is out of free use. A model that says nothing for 12 seconds counts as down, so nobody stares at a spinner. Conversations carry over, because history is stored in one neutral format.
+Genie uses free plans. `model.ts` tries Gemini 3.5 Flash-Lite, then 3.1 Flash-Lite, then gpt-oss-120b on Groq, and rests a model that is out of free use. When a model says nothing for 8 seconds, the next one is asked as well and whoever speaks first answers. We used to give up on the first one after 12 seconds, until timing the free models at a busy hour showed answers arriving after 12 and 16. Conversations carry over, because history is stored in one neutral format.
 
 If none can answer, `plain.ts` takes over with ordinary code: search, quantities, swaps, "my usual", Hindi and Hinglish, tracking and cancelling. The app says so. It understands fewer ways of saying things, but everything it does goes through the same tools and rules.
 
