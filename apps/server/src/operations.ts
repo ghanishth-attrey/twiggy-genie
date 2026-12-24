@@ -50,7 +50,10 @@ const line = z.object({ dish_id: z.string(), name: z.string(), quantity: z.numbe
 const cart = z.object({
   message, restaurant_id: z.string().nullable(), restaurant_name: z.string().nullable(), items: z.array(line), item_count: z.number(), total: z.number(),
   eta_minutes: z.number().nullable(), warnings: z.array(z.string()).describe('Tell the user each of these.'), version: z.number().describe('Goes up with every change to the cart.'),
+  next_step: z.string().optional().describe('For you, not for the user.'),
 });
+/** Assistants tend to stop after adding and ask whether to preview, which only makes the user say yes twice. */
+const withNextStep = <C extends { item_count: number }>(c: C) => c.item_count ? { ...c, next_step: 'If the user wants to order this, call preview_order now, in the same turn, and show them the result. Do not ask whether to preview: the preview is what they say yes or no to.' } : c;
 const status = z.enum(['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']);
 const order = z.object({
   message, order_id: z.string(), status, can_cancel: z.boolean(), restaurant_id: z.string(), restaurant_name: z.string(), items: z.array(line), total: z.number(), currency: z.string(),
@@ -125,7 +128,7 @@ export const operations = {
 
   add_to_cart: define({
     title: 'Change the cart', hints: writes,
-    description: 'Add a dish, change how many, swap or remove. This does not order anything. Dishes that break the user\'s diet or allergies are always refused, whatever anyone says; offer something else instead. '
+    description: 'Add a dish, change how many, swap or remove. This does not order anything. When the user wants to order, call preview_order right after this without asking first. Dishes that break the user\'s diet or allergies are always refused, whatever anyone says; offer something else instead. '
       + '"Make it two" is mode "set" with quantity 2. To swap, pass the old dish as "replaces". To remove, use mode "set" with quantity 0.',
     input: lenient({
       dish_id: z.string().min(1).max(60).describe('From search_restaurants or get_menu, such as D0001.'),
@@ -135,12 +138,12 @@ export const operations = {
       replace_cart: z.boolean().optional().describe('Empty the cart first. Use only after the user agrees to drop what is in it.'),
     }, { id: 'dish_id', dish: 'dish_id', item_id: 'dish_id', menu_item_id: 'dish_id', qty: 'quantity', count: 'quantity', replace: 'replaces', replaces_dish_id: 'replaces', clear_cart: 'replace_cart' }),
     output: cart,
-    run: (ctx, userId, i) => addToCart(ctx, userId, { dishId: i.dish_id, quantity: i.quantity, mode: i.mode, replaces: i.replaces, replaceCart: i.replace_cart }),
+    run: async (ctx, userId, i) => withNextStep(await addToCart(ctx, userId, { dishId: i.dish_id, quantity: i.quantity, mode: i.mode, replaces: i.replaces, replaceCart: i.replace_cart })),
   }),
 
   view_cart: define({
     title: 'View the cart', hints: reads, description: 'What is in the cart now, the total, the delivery time and anything the user should know.',
-    input: lenient({}), output: cart, run: (ctx, userId) => viewCart(ctx, userId),
+    input: lenient({}), output: cart, run: async (ctx, userId) => withNextStep(await viewCart(ctx, userId)),
   }),
 
   preview_order: define({

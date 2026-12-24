@@ -141,7 +141,8 @@ test('racing edits are all counted', async () => {
 test('cart: add, set, swap, remove and stay with one restaurant', async () => {
   const u = await t.connect(nonveg), menu = (await u.must('get_menu', { restaurant_id: 'R001' })).dishes as { dish_id: string; price: number }[];
   const [a, b] = menu as [typeof menu[0], typeof menu[0]];
-  await u.must('add_to_cart', { dish_id: a.dish_id });
+  assert.equal((await u.must('view_cart')).next_step, undefined, 'an empty cart has nothing to preview');
+  assert.match((await u.must('add_to_cart', { dish_id: a.dish_id })).next_step, /call preview_order now/);
   assert.equal((await u.must('add_to_cart', { dish_id: a.dish_id })).item_count, 2);
   assert.equal((await u.must('add_to_cart', { dish_id: a.dish_id, quantity: 3, mode: 'set' })).total, a.price * 3);
   const swapped = await u.must('add_to_cart', { dish_id: b.dish_id, replaces: a.dish_id });

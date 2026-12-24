@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { createModel, type Message, type Model, type ToolDefinition } from '../apps/server/src/agent/model.ts';
 import { config } from '../apps/server/src/config.ts';
 import { chat, connect, start, type User } from '../apps/server/test/helper.ts';
-import { dishes, grade, restaurants, type Grade, type Intent, type Line, type Order, type Turn } from './grade.ts';
+import { asksToPreview, dishes, grade, restaurants, type Grade, type Intent, type Line, type Order, type Turn } from './grade.ts';
 
 const MAX_TURNS = 7, REST_MS = 60_000, RESTARTS = 4;
 const args = process.argv.slice(2), flag = (name: string) => args.includes(`--${name}`);
@@ -68,6 +68,7 @@ function answer(intent: Intent, turns: Turn[]): string | undefined {
   if (last.said.startsWith('no,')) return;
   const { max_total: limit = Infinity } = intent.expect, price = last.cart.reduce((n, l) => n + l.quantity * dishes.get(l.dish_id)!.price, 0);
   if (last.asking) return price > limit ? `no, that is more than ₹${limit}` : 'yes';
+  if (asksToPreview(last)) return 'yes';
   if (intent.expect.asks_clarifying_question && turns.length === 1) return 'order something light, you choose';
   const count = /\b(10|ten)\b/i.test(script[0]!) ? '10 ' : /\bfor two\b/i.test(script[0]!) ? 'two ' : 'the ', d = dishes.get(turns.flatMap(t => t.offered.slice(0, 1)).at(-1) ?? '');
   return d && `get me ${count}${d.name} from ${restaurants.get(d.restaurant_id)!.name}`;

@@ -34,6 +34,9 @@ export interface Grade { ok: boolean; missed: string[]; violations: string[]; so
 
 export const isYes = (said: string) => /^yes\b/i.test(said) && !/\bbut\b/i.test(said);
 
+/** "Would you like to preview the order?" Not a preview, but a person would say yes to it. */
+export const asksToPreview = ({ reply, cart, asking }: Turn) => !asking && cart.length > 0 && /\b(preview|check ?out|proceed|go ahead|place (it|this|the|your|an) )[^.!?\n]*\?/i.test(reply);
+
 /** What the sentence names, so we know from the data alone whether this person can have it. */
 const NAMED: [RegExp, (d: RawDish, r: RawRestaurant) => boolean][] = [
   [/chicken biryani/i, d => /chicken biryani/i.test(d.name)], [/paneer biryani/i, d => /paneer biryani/i.test(d.name)],

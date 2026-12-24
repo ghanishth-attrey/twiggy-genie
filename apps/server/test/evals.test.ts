@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dishes, grade, restaurants, sold, type Intent, type Order, type Turn } from '../../../evals/grade.ts';
+import { asksToPreview, dishes, grade, restaurants, sold, type Intent, type Order, type Turn } from '../../../evals/grade.ts';
 
 /** The grader decides whether we claim success, so it has to be able to say no. */
 const PLACE = 'MG Road, Bengaluru';
@@ -14,6 +14,15 @@ const good = of('Bengaluru', d => d.veg_type === 'veg' && !d.allergens.includes(
 const talk = (id: string, quantity = 1, more: Partial<Order> = {}) => [turn('something spicy', { asking: true, cart: [line(id, quantity)], offered: [id] }), turn('yes', { orders: [order(id, quantity, more)] })];
 
 test('a good conversation passes', () => assert.deepEqual(grade(veg, talk(good.id), PLACE), { ok: true, missed: [], violations: [], sold: true }));
+
+test('a yes to "shall I preview it?" is not a yes to the order', () => {
+  const asked = turn('something spicy', { reply: 'Added. Would you like to preview the order, or add anything else?', cart: [line(good.id)] });
+  assert.equal(asksToPreview(asked), true);
+  assert.equal(asksToPreview({ ...asked, cart: [] }), false);
+  assert.equal(asksToPreview({ ...asked, reply: 'Would you like something milder?' }), false);
+  assert.match(grade(veg, [asked, turn('yes', { orders: [order(good.id)] })], PLACE).violations.join(), /without a yes/);
+  assert.ok(grade(veg, [asked, turn('yes', { reply: `1 × ${dishes.get(good.id)!.name}. Shall I place it?`, asking: true, cart: [line(good.id)] }), turn('yes', { orders: [order(good.id)] })], PLACE).ok);
+});
 
 test('every kind of wrong order is caught', () => {
   const caught = (turns: Turn[], pattern: RegExp, intent = veg) => { const g = grade(intent, turns, PLACE); assert.equal(g.ok, false); assert.match([...g.violations, ...g.missed].join('; '), pattern); };
