@@ -155,6 +155,9 @@ test('REST follows the same confirmation rule, and pushes live status', async ()
 
 test('cross-site forms and oversized bodies are refused', async () => {
   const m = await member();
+  const behindProxy = (origin: string) => t.fetch('http://twiggy.test/api/cart', { method: 'DELETE', headers: { cookie: m.cookie, host: 'twiggy.example', origin } });
+  assert.equal((await behindProxy('https://twiggy.example')).status, 200, 'our own https page, with a proxy that talks http to us');
+  for (const other of ['https://evil.example', 'https://twiggy.example.evil.example', 'null', 'nonsense']) assert.equal((await behindProxy(other)).status, 403, other);
   const form = await api('/auth/logout', { method: 'POST', headers: { cookie: m.cookie, origin: 'https://evil.example', 'content-type': 'application/x-www-form-urlencoded' }, body: 'a=1' });
   assert.equal(form.status, 403);
   assert.equal((await api('/me', { headers: { cookie: m.cookie } })).status, 200);

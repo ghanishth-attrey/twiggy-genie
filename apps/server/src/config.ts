@@ -11,6 +11,10 @@ export const config = {
   production: process.env.NODE_ENV === 'production',
   /** Behind a proxy the client address is in x-forwarded-for. Never trust that header otherwise. */
   trustProxy: process.env.TRUST_PROXY === '1',
+  /** Better where the host has one: a header it always sets itself, such as cf-connecting-ip behind Cloudflare. */
+  clientIpHeader: process.env.CLIENT_IP_HEADER?.toLowerCase(),
+  /** Free hosts put a quiet app to sleep, and waking takes a minute. Visiting our own public address keeps it up. */
+  keepAwakeUrl: process.env.KEEP_AWAKE === '1' ? process.env.RENDER_EXTERNAL_URL : undefined,
 
   travelKmh: 25,
   highValueAbove: 2000,

@@ -107,15 +107,15 @@ Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token
 <!-- evals:genie -->
 | | 40 sample intents | Our own conversations |
 |---|---|---|
-| Task success | **40 of 40** (100%) | **12 of 12** (100%) |
+| Task success | **40 of 40** (100%) | **20 of 20** (100%) |
 | Constraint violations | 0 | 0 |
-| Tool calls per conversation | 4.3 | 4.8 |
-| Tool calls per message | 1.5 | 1.7 |
-| AI calls per message | 1.4 | 1.5 |
-| Time to a full answer, p50 / p95 | 3.1 s / 14.4 s | 3.1 s / 14.4 s |
-| Cost | ₹0 on the free plan ($0.159 at paid prices) | ₹0 on the free plan ($0.054 at paid prices) |
+| Tool calls per conversation | 4.4 | 4.7 |
+| Tool calls per message | 1.6 | 1.7 |
+| AI calls per message | 1.5 | 1.5 |
+| Time to a full answer, p50 / p95 | 5.2 s / 26.0 s | 5.2 s / 17.8 s |
+| Cost | ₹0 on the free plan ($0.172 at paid prices) | ₹0 on the free plan ($0.089 at paid prices) |
 
-Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-24. Every message is in [evals/results/2026-12-24T0547-genie.json](evals/results/2026-12-24T0547-genie.json).
+Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-24. Every message is in [evals/results/2026-12-24T0845-genie.json](evals/results/2026-12-24T0845-genie.json).
 <!-- /evals -->
 
 **A plain assistant on our MCP server, with none of Genie's instructions** (`npm run evals -- --outside`)
@@ -154,14 +154,21 @@ npm run typecheck
 
 ## Deploy it
 
-It is one container and one Postgres database. Any host that offers both will do.
+It is one container and one Postgres database. Any host that offers both will do. These two are free, and both have a Singapore region:
+
+1. On [Neon](https://neon.com), create a project in Singapore and copy its direct connection string (not the pooled one).
+2. On [Render](https://render.com), choose New > Blueprint and pick this repository. `render.yaml` holds the settings. Render asks for two values: `DATABASE_URL` is the Neon string, and `TWIGGY_GEMINI_KEY` is the AI key.
+
+Render's free plan puts a quiet app to sleep, and waking it takes about a minute. `KEEP_AWAKE=1` makes the app visit its own health page every ten minutes, which uses about 744 of the 750 free hours in a month, so run nothing else in that Render workspace.
+
+Or run it yourself:
 
 ```
 docker build -t twiggy-genie .
 docker run -p 8787:8787 -e DATABASE_URL=postgres://... -e TWIGGY_GEMINI_KEY=... twiggy-genie
 ```
 
-Tables and menus are created on the first start. Behind a proxy, also set `TRUST_PROXY=1`. Browsers allow the microphone only over https.
+Tables and menus are created on the first start. Behind a proxy, also set `TRUST_PROXY=1`, or `CLIENT_IP_HEADER` if the proxy sends the visitor's address in a header of its own. Browsers allow the microphone only over https.
 
 ## Settings
 

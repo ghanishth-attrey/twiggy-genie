@@ -23,3 +23,24 @@ jobs:
         env: { TEST_DATABASE_URL: 'postgres://postgres:postgres@localhost:5432/postgres' }
       - run: npm run traps
       - run: npm run evals -- --no-ai
+  # The image we deploy, with as little memory and processor as a free host gives it.
+  container:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: docker build -t twiggy-genie .
+      - run: docker run -d --name twiggy --network host --memory 512m --memory-swap 512m --cpus 0.1 -e PORT=10000 -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres twiggy-genie
+      - run: timeout 240 sh -c 'until curl -fs localhost:10000/api/health; do sleep 1; done'
+      - run: npm run traps -- http://localhost:10000
+      - run: curl -fs localhost:10000/ | grep -q '<title>'
+      - if: always()
+        run: docker logs twiggy; docker stats --no-stream twiggy

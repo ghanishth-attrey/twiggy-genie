@@ -14,4 +14,6 @@ await removeOldEvalUsers(ctx);
 
 const server = serve({ fetch: createApp(ctx).fetch, port: config.port }, info =>
   console.log(`Twiggy is running at http://localhost:${info.port} (MCP at /mcp, ${config.databaseUrl ? 'Postgres' : 'local PGlite database'})`));
+// The health page never touches the database, so a free database can still rest.
+if (config.keepAwakeUrl) setInterval(() => void fetch(`${config.keepAwakeUrl}/api/health`, { signal: AbortSignal.timeout(30_000) }).catch(error => console.error('Keep-awake visit failed:', error.message)), 10 * 60_000).unref();
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => server.close(() => void close().then(() => process.exit(0))));

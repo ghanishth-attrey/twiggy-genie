@@ -56,6 +56,7 @@ async function body(c: Context): Promise<Record<string, unknown>> {
   throw new DomainError('INVALID_INPUT', 'Send a JSON object.');
 }
 function clientIp(c: Context): string {
+  if (config.clientIpHeader) { const named = c.req.header(config.clientIpHeader)?.trim(); if (named) return named; }
   if (config.trustProxy) { const last = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim(); if (last) return last; }
   try { return getConnInfo(c).remote.address ?? 'unknown'; } catch { return 'unknown'; }
 }
@@ -77,7 +78,9 @@ export function createApi(ctx: Ctx, genie: Genie) {
   api.get('/health', c => c.json({ ok: true, genie: genie.ready }));
 
   /* ---------- accounts ---------- */
-  api.use(csrf()); // the browser signs in with a cookie, so cross-site forms must be refused
+  // The browser signs in with a cookie, so cross-site forms must be refused. Only the host is compared: a proxy talks to
+  // us over http while the page itself is on https, so comparing whole addresses would refuse our own website.
+  api.use(csrf({ origin: (origin, c) => URL.parse(origin)?.host === (c.req.header('host') ?? new URL(c.req.url).host) }));
   const credentials = z.object({ email: z.string().max(254), password: z.string().max(200) });
 
   const signedIn = async (c: Context<Env>, account: { userId: string; token: string; expiresAt: Date }, status: 200 | 201) => {

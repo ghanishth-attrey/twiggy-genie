@@ -15,7 +15,7 @@ const migrationsFolder = path('./migrations');
 export async function openDb(url?: string, localDir?: string): Promise<{ db: Db; close: () => Promise<void> }> {
   if (url) {
     const [{ default: pg }, { drizzle }, { migrate }] = await Promise.all([import('pg'), import('drizzle-orm/node-postgres'), import('drizzle-orm/node-postgres/migrator')]);
-    const pool = new pg.Pool({ connectionString: url, max: 10 });
+    const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 20_000 });
     pool.on('error', error => console.error('Idle database connection failed:', error.message));
     const db = drizzle(pool, { schema });
     await migrate(db, { migrationsFolder });
