@@ -1,0 +1,64 @@
+import type { z } from 'zod';
+import type { operations, OperationName } from '../operations.ts';
+import { inr } from '../domain/money.ts';
+
+/**
+ * What the model reads from each tool result. Two reasons not to pass results through untouched:
+ * the free plans count tokens, and Google may read free-plan traffic, so addresses and confirmation ids stay here.
+ */
+export type ToolName = Exclude<OperationName, 'place_order'>;
+type Output<N extends OperationName> = z.output<(typeof operations)[N]['output']>;
+type Dish = Output<'search_restaurants'>['picks'][number];
+
+const VEG: Record<string, string> = { veg: 'veg', egg: 'has egg', nonveg: 'non-veg' };
+const dish = (d: Omit<Dish, 'label'>) => `${d.dish_id} ${d.name} | ${d.restaurant_name} (${d.restaurant_id}) | ${inr(d.price)} | ${d.eta_minutes} min | spice ${d.spice_level}/5 | rated ${d.rating} | ${VEG[d.veg_type]}${d.jain_friendly ? ', Jain' : ''}`
+  + `${d.allergens.length ? ` | contains ${d.allergens.join(', ').replaceAll('_', ' ')}` : ''}${d.ordered_before ? ` | ordered ${d.ordered_before}× before` : ''}`;
+const items = (list: { dish_id: string; name: string; quantity: number; line_total: number; for?: string }[]) => list.map(i => `${i.quantity} × ${i.name} (${i.dish_id})${i.for ? ` for ${i.for}` : ''} ${inr(i.line_total)}`).join('; ');
+const cart = (c: Output<'view_cart'>) => [c.items.length ? `Cart from ${c.restaurant_name} (${c.restaurant_id}): ${items(c.items)}. Total ${inr(c.total)}, about ${c.eta_minutes} min.` : 'The cart is empty.', ...c.warnings];
+const order = (o: Output<'track_order'>) => [`Order ${o.order_id} from ${o.restaurant_name}: ${o.status}. ${o.message}`, `${items(o.items)}. Total ${inr(o.total)}. ${o.can_cancel ? 'Can still be cancelled.' : 'Can no longer be cancelled.'}`];
+
+const BRIEFS: { [N in ToolName]: (r: Output<N>) => string[] } = {
+  search_restaurants: r => {
+    const picked = new Set(r.picks.map(p => p.dish_id)), more = r.restaurants.flatMap(x => x.dishes).filter(d => !picked.has(d.dish_id)).slice(0, 8);
+    const out = Object.entries(r.excluded).filter(([, n]) => n > 0).map(([why, n]) => `${n} for ${why === 'allergen' ? 'allergies' : why === 'closed' ? 'closed kitchens' : why}`);
+    return [r.message, ...(out.length ? [`Left out: ${out.join(', ')}.`] : []),
+      ...(r.picks.length ? ['Shown to the user as cards:', ...r.picks.map(p => `[${p.label}] ${dish(p)}`)] : []), ...(more.length ? ['Also available:', ...more.map(dish)] : []),
+      ...(r.alternatives.length ? ['Safe alternatives, NOT what was asked for:', ...r.alternatives.map(dish)] : [])];
+  },
+  get_menu: r => {
+    const blocked = r.dishes.filter(d => !d.orderable);
+    return [`${r.name} (${r.restaurant_id}), ${r.cuisine}, rated ${r.rating}. ${r.message}`, ...r.dishes.filter(d => d.orderable).map(d => dish(d)),
+      ...(r.orderable && blocked.length ? ['Not for this user:', ...blocked.map(d => `${d.name}: ${d.blocked_because}`)] : [])];
+  },
+  add_to_cart: r => [r.message, ...cart(r)],
+  view_cart: cart,
+  preview_order: r => [`Preview ready and shown to the user: ${items(r.items)} from ${r.restaurant_name}. Total ${inr(r.total)}, about ${r.eta_minutes} min.`, ...r.warnings, 'Not ordered. Twiggy now asks the user to confirm, so do not ask yourself.'],
+  track_order: order,
+  cancel_order: order,
+};
+export const brief = (name: ToolName, result: unknown): string => (BRIEFS[name] as (r: unknown) => string[])(result).join('\n');
+
+/* ---------- the readable trace ---------- */
+const about = (i: Record<string, unknown>) => {
+  const what = [i.spice, i.diet, i.cuisine, i.query].filter(v => typeof v === 'string' && v).join(' ').slice(0, 80) || 'something good';
+  return `${what}${i.max_price ? ` under ${inr(Number(i.max_price))}` : ''}${i.max_eta_minutes ? ` within ${i.max_eta_minutes} minutes` : ''}`;
+};
+const STARTING: Record<OperationName, (input: Record<string, unknown>) => string> = {
+  search_restaurants: i => `Looking for ${about(i)}`, get_menu: () => 'Reading the menu', add_to_cart: i => i.replaces ? 'Swapping a dish' : i.quantity === 0 ? 'Taking a dish out' : 'Updating your cart',
+  view_cart: () => 'Checking your cart', preview_order: () => 'Checking price, allergies and delivery time', place_order: () => 'Placing your order', track_order: () => 'Finding your order', cancel_order: () => 'Cancelling your order',
+};
+export const starting = (name: string, input: Record<string, unknown>) => STARTING[name as OperationName]?.(input) ?? 'Thinking';
+export function finished(name: OperationName, r: any): string {
+  switch (name) {
+    case 'search_restaurants': {
+      const { allergen, diet, closed } = r.excluded, out = [allergen && `${allergen} for allergies`, diet && `${diet} for diet`, closed && `${closed} closed`].filter(Boolean);
+      return `${r.total_matches ? `Found ${r.total_matches} ${r.total_matches === 1 ? 'dish' : 'dishes'}` : 'No exact match'}${out.length ? `, left out ${out.join(', ')}` : ''}`;
+    }
+    case 'get_menu': return `Read the menu at ${r.name}`;
+    case 'add_to_cart': return String(r.message).split(' Total ₹')[0]!;
+    case 'view_cart': return r.item_count ? `Your cart comes to ${inr(r.total)}` : 'Your cart is empty';
+    case 'preview_order': return `Checked: ${inr(r.total)}, about ${r.eta_minutes} minutes`;
+    case 'place_order': return `Order ${r.order_id} placed`;
+    default: return r.message;
+  }
+}

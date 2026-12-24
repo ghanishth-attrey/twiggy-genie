@@ -1,0 +1,43 @@
+/** Every number that shapes behaviour lives here, so the README can point at one file. */
+const num = (name: string, fallback: number) => {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isFinite(value)) throw new Error(`${name} must be a number`);
+  return value;
+};
+
+export const config = {
+  port: num('PORT', 8787),
+  databaseUrl: process.env.DATABASE_URL,
+  production: process.env.NODE_ENV === 'production',
+  /** Behind a proxy the client address is in x-forwarded-for. Never trust that header otherwise. */
+  trustProxy: process.env.TRUST_PROXY === '1',
+
+  travelKmh: 25,
+  highValueAbove: 2000,
+  maxQuantity: 50,
+  maxCartLines: 20,
+  confirmationMinutes: 10,
+  tokenDays: 90,
+  evalTokenDays: 7,
+
+  /** Seconds after placing an order at which each stage begins. */
+  stages: {
+    ACCEPTED: num('STAGE_ACCEPTED_S', 20),
+    PREPARING: num('STAGE_PREPARING_S', 120),
+    OUT_FOR_DELIVERY: num('STAGE_OUT_S', 210),
+    DELIVERED: num('STAGE_DELIVERED_S', 300),
+  },
+
+  genie: {
+    /** Tried in order. The next one steps in when a free plan runs out or a provider is down. */
+    models: (process.env.GENIE_MODELS ?? 'gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,groq:openai/gpt-oss-120b').split(',').map(m => m.trim()).filter(Boolean),
+    effort: process.env.GENIE_EFFORT ?? 'low',
+    /** Names only this project uses, so a key set up on the machine for other work is never picked up. */
+    keys: { gemini: process.env.TWIGGY_GEMINI_KEY, groq: process.env.TWIGGY_GROQ_KEY } as Record<string, string | undefined>,
+    maxToolCalls: 12,
+    maxModelCalls: 8,
+    historyTurns: 10,
+    idleHours: 6,
+    messagesPerDay: num('GENIE_MESSAGES_PER_DAY', 80),
+  },
+} as const;

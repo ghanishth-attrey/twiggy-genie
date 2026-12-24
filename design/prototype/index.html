@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Twiggy Genie</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,300..800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="talk" aria-label="Conversation with Genie">
+  <header class="top">
+    <h1>Twiggy <b>Genie</b></h1>
+    <button id="sound" class="quiet" aria-pressed="false">Sound off</button>
+  </header>
+  <div id="log" class="log" role="log" aria-live="polite" tabindex="0" aria-label="Conversation"></div>
+  <div class="foot">
+    <div id="hints" class="hints" aria-label="Suggested messages"></div>
+    <form id="ask" class="ask">
+      <label for="say" class="sr">Tell Genie what you want to eat</label>
+      <input id="say" autocomplete="off" enterkeyhint="send" placeholder="What do you feel like eating?">
+      <button aria-label="Send"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 12h15M13 5.5 19.5 12 13 18.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </form>
+    <p class="note">Design prototype on the full Twiggy dataset. Replies are scripted, and no real order is placed.</p>
+  </div>
+  <button id="peek" class="peek" aria-expanded="false" aria-controls="stage"></button>
+</main>
+
+<aside id="stage" class="stage" aria-label="Your tiffin">
+  <button id="shut" class="quiet shut">Back to chat</button>
+  <button id="tag" class="tag" aria-haspopup="dialog"></button>
+  <div class="scene"><div id="tiffin" class="tiffin"></div></div>
+  <div id="bill" class="bill" aria-live="polite"></div>
+</aside>
+
+<dialog id="rules" class="rules" aria-labelledby="rulesh">
+  <form method="dialog" id="rulesf"></form>
+</dialog>
+
+<script src="data.js"></script>
+<script src="bowls.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

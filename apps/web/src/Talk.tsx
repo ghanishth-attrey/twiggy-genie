@@ -1,0 +1,154 @@
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { Bar } from './Bar.tsx';
+import { count, HEAT, inr, leftOut, still, toYou } from './format.ts';
+import { Bowl, fly, Mark } from './parts.tsx';
+import { ask, cardsOf, openMenu, pack, place, set, setQuantity, tune, useApp } from './store.ts';
+import type { Dish, Moment, Preview, Span, Step, Turn } from './types.ts';
+
+export function Talk() {
+  const turns = useApp(s => s.turns), moment = useApp(s => s.moment), name = useApp(s => s.user.name), trial = useApp(s => !s.user.email), log = useRef<HTMLDivElement>(null), latest = turns.at(-1);
+  const start = !turns.length;
+  // A new question goes to the top of the screen, so the answer grows into view below it.
+  useLayoutEffect(() => { const l = log.current, t = l?.querySelector<HTMLElement>('.turn:last-child'); if (l && t) l.scrollTo({ top: t.offsetTop - l.offsetTop - 4 }); }, [latest?.id]);
+  // If the answer outgrows the screen, what needs an answer (the order, a question) is brought into view.
+  const size = `${latest?.steps.length} ${latest?.working} ${latest?.news.length} ${!!latest?.asks}`;
+  useEffect(() => { log.current?.querySelector('.turn:last-child :is(.slip:not(.old), .asks, .news:last-child)')?.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }); }, [size]);
+
+  return (
+    <main className={start ? 'talk start' : 'talk'} aria-label="Conversation with Genie">
+      <header className="top">
+        <h1>Twiggy <b>Genie</b></h1>
+        <nav>
+          {trial && <button className="quiet" onClick={() => set({ dialog: 'keep' })}>Sign up</button>}
+          <button className="quiet" onClick={() => set({ dialog: 'orders' })}>Orders</button>
+          <button className="quiet" onClick={() => set({ dialog: 'connect' })}>Connect</button>
+        </nav>
+      </header>
+      {start ? <div className="hello"><Greeting moment={moment} name={trial ? '' : name.split(' ')[0]!} /><Bar centre /><Ideas moment={moment} /></div> : <>
+        <div className="log" ref={log} role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
+          {turns.map((t, i) => <TurnView key={t.id} turn={t} latest={i === turns.length - 1} tell={!!t.simple && !turns.slice(0, i).some(x => x.simple)} />)}
+        </div>
+        <div className="foot"><Hints moment={moment} /><Bar centre={false} /></div>
+      </>}
+      <Peek />
+    </main>
+  );
+}
+
+/* ---------- the start ---------- */
+function Greeting({ moment, name }: { moment: Moment | null; name: string }) {
+  return <div className="greet"><p>{moment ? `${moment.greeting}${name && `, ${name}`}. ${moment.weather ? `It's ${moment.weather.say} in ${moment.city}.` : `You're in ${moment.city}.`}` : '\u00a0'}</p><h2>What shall we pack?</h2></div>;
+}
+function Ideas({ moment }: { moment: Moment | null }) {
+  if (!moment) return <div className="ideas" aria-busy="true" />;
+  return <>
+    <div className="ideas">{moment.ideas.map(({ title, dish }) =>
+      <button key={dish.dish_id} onClick={e => { const bowl = e.currentTarget.querySelector('.bowl'); void pack(dish).then(ok => { if (ok) fly(bowl); }); }} aria-label={`${title}: pack ${dish.name} from ${dish.restaurant_name}, ${inr(dish.price)}`}>
+        <Bowl dish={dish.name} /><span><small>{title}</small><b>{short(dish.name)}</b><i>{inr(dish.price)}, {dish.eta_minutes} min</i></span>
+      </button>)}</div>
+    <Hints moment={moment} />
+  </>;
+}
+const short = (name: string) => name.replace(/ \((Combo|Large|Regular|Special)\)$/, '');
+
+/** Things worth saying next. They come from this person's own rules, tiffin and moment, never a fixed script. */
+function Hints({ moment }: { moment: Moment | null }) {
+  const cart = useApp(s => s.cart), preview = useApp(s => s.preview), order = useApp(s => s.order), budget = useApp(s => s.profile.budget), busy = useApp(s => s.busy);
+  const running = order && order.status !== 'DELIVERED' && order.status !== 'CANCELLED', idea = moment?.ideas.at(-1)?.dish, mine = cart.items.filter(i => !i.for), limit = budget ? Math.max(100, Math.round(budget * .6 / 50) * 50) : 250;
+  const say = !cart.items.length && running ? ['Where is my order?', ...(order.can_cancel ? ['Cancel my order'] : [])]
+    : cart.items.length ? [...(mine.length === 1 ? [mine[0]!.quantity === 1 ? 'Make it two' : 'Make it one', 'Swap it for something less spicy'] : []), ...(preview ? [] : ['Check the order'])]
+      : [...(moment?.ideas[0]?.title === 'Your usual' ? ['Order my usual'] : []), `Something light under ${inr(limit)}`, ...(idea ? [`Get me ${short(idea.name)} for two`] : []), 'Kuch teekha chahiye, jaldi', `Best rated ${{ breakfast: 'breakfast', lunch: 'lunch', snack: 'snack', dinner: 'dinner', late: 'food' }[moment?.slot ?? 'late']} in 40 minutes`].slice(0, 4);
+  return <div className="hints" aria-label="You can say">{say.map(t => <button key={t} disabled={busy} onClick={() => void ask(t)}>{t}</button>)}</div>;
+}
+
+/* ---------- one exchange ---------- */
+function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: boolean }) {
+  const { dishes, more, note, excluded, packed } = cardsOf(turn), [others, setOthers] = useState(false), [all, setAll] = useState(false);
+  const mine = packed.filter(i => !i.for), preview = turn.steps.findLast(s => s.tool === 'preview_order' && s.ok)?.data as Preview | undefined, ordered = turn.steps.some(s => s.tool === 'place_order' && s.ok);
+  const left = leftOut(excluded), cards = dishes.length > 0 && (!mine.length || others);
+  return (
+    <section className={latest ? 'turn' : 'turn past'}>
+      {turn.said && <Said turn={turn} editable={latest && !turn.working && !mine.length && dishes.length > 0} />}
+      {turn.steps.length > 0 && <Trace turn={turn} />}
+      {turn.working && !turn.reply && <p className="thinking" role="status">{turn.waiting ? `The AI is catching its breath. Trying again in ${Math.ceil(turn.waiting)} seconds.` : turn.steps.findLast(s => s.ok === undefined)?.say ?? 'Thinking'}</p>}
+      {turn.problem && <p className="reply problem">{turn.problem} {latest && <button className="link" onClick={() => void ask(turn.said)}>Try again</button>}</p>}
+      {turn.tuned ? <p className="reply">{note}</p> : turn.reply && <p className="reply">{turn.reply}</p>}
+      {latest && tell && <p className="hint">Genie's AI is not available right now, so this answer comes from plain search. Everything else works as usual.</p>}
+      {latest && mine.length > 0 && !ordered && !preview && <div className="plate" aria-hidden="true">{mine.slice(0, 4).flatMap(i => Array.from({ length: Math.min(i.quantity, 4) }, (_, n) => <Bowl key={`${i.dish_id}${n}`} dish={i.name} />)).slice(0, 7)}</div>}
+      {latest && preview && !ordered && <Slip shown={preview} />}
+      {latest && cards && <Cards dishes={all ? [...dishes, ...more] : dishes} />}
+      {latest && cards && more.length > 0 && !all && <p className="more"><button onClick={() => setAll(true)}>See {more.length} more</button></p>}
+      {latest && cards && left && <p className="more">I left out {left}.</p>}
+      {latest && mine.length > 0 && dishes.length > 1 && !others && !ordered && <p className="more"><button onClick={() => setOthers(true)}>See the other choices</button></p>}
+      {turn.asks && <div className="asks"><p className="reply">{turn.asks.text}</p><div className="answers">{turn.asks.options.map(o => <button key={o.label} onClick={o.run}>{o.dish && <Bowl dish={o.dish} />}<span>{o.label}</span></button>)}</div></div>}
+      {turn.news.map(n => <p className="reply news" key={n}>{n}</p>)}
+    </section>
+  );
+}
+
+function Trace({ turn }: { turn: Turn }) {
+  const done = turn.steps.filter(s => s.ok !== undefined), seconds = turn.stats && turn.stats.ms >= 100 && (turn.stats.ms / 1000).toFixed(1);
+  if (!done.length) return null;
+  return <details className="tools">
+    <summary>{turn.working ? done.at(-1)!.say : `${count(done.length, 'step')}${seconds ? ` in ${seconds} seconds` : ''}`}</summary>
+    <ol>{done.map((s: Step) => <li key={s.id} className={s.ok ? undefined : 'guard'}><span>{s.ok ? '' : 'Refused: '}{toYou(s.say)}</span><code>{s.tool}</code></li>)}</ol>
+  </details>;
+}
+
+function Cards({ dishes }: { dishes: Dish[] }) {
+  return <div className="choices">{dishes.map(d =>
+    <article className="dish" key={d.dish_id}>
+      <Bowl dish={d.name} /><h3>{d.name}</h3>{d.label && <p className="why">{d.label}</p>}
+      <p className="facts"><Mark type={d.veg_type} />{d.eta_minutes} min, {d.rating.toFixed(1)}★</p><p>{HEAT[d.spice_level]}. <button type="button" className="place" aria-label={`Menu of ${d.restaurant_name}`} onClick={() => void openMenu(d.restaurant_id)}>{d.restaurant_name}</button></p>
+      <button className="pack" aria-label={`Pack ${d.name}, ${inr(d.price)}`} onClick={e => { const bowl = e.currentTarget.parentElement!.querySelector('.bowl'); void pack(d).then(ok => { if (ok) fly(bowl); }); }}>Pack it <span>{inr(d.price)}</span></button>
+    </article>)}</div>;
+}
+
+/** What would be ordered, in full, inside the chat. The buttons stop working the moment the tiffin changes. */
+function Slip({ shown }: { shown: Preview }) {
+  const preview = useApp(s => s.preview), busy = useApp(s => s.busy), current = preview?.confirmation_id === shown.confirmation_id, only = shown.items.filter(i => !i.for);
+  return <div className={current ? 'slip' : 'slip old'}>
+    <ul>{shown.items.map(i => <li key={i.dish_id + (i.for ?? '')}><Bowl dish={i.name} /><span>{i.quantity} × {i.name}{i.for && <small> for {i.for}</small>}</span><b>{inr(i.line_total)}</b></li>)}</ul>
+    <p><span>{shown.restaurant_name}, about {shown.eta_minutes} minutes<br />To {shown.address}</span><b>{inr(shown.total)}</b></p>
+    {shown.warnings.map(w => <p className="warn" key={w}>{toYou(w)}</p>)}
+    {current ? <div className="yes"><button disabled={busy} onClick={() => void place()}>{preview!.secondLatch ? `Yes, ${inr(shown.total)} is right` : 'Yes, place it'}</button>{only.length === 1 && <button disabled={busy} onClick={() => void setQuantity(only[0]!, only[0]!.quantity + 1)}>One more</button>}</div>
+      : <p className="hint">The tiffin changed after this, so check the order again.</p>}
+  </div>;
+}
+
+/* ---------- the sentence you said stays a control ---------- */
+function Said({ turn, editable }: { turn: Turn; editable: boolean }) {
+  const [off, setOff] = useState<number[]>([]), [values, setValues] = useState<Record<number, number>>({}), timer = useRef(0);
+  const phrase = (s: Span, v = values[s.start]) => { const text = turn.said.slice(s.start, s.end); return v === undefined ? text : text.replace(/[\d,]*\d/, s.kind === 'price' ? v.toLocaleString('en-IN') : String(v)); };
+  const update = (nextOff: number[], next: Record<number, number>) => {
+    setOff(nextOff); setValues(next); clearTimeout(timer.current);
+    let text = '', at = 0;
+    for (const s of turn.spans) { text += turn.said.slice(at, s.start) + (nextOff.includes(s.start) ? '' : phrase(s, next[s.start])); at = s.end; }
+    timer.current = window.setTimeout(() => void tune(turn.id, text + turn.said.slice(at)), 90);
+  };
+  if (!editable || !turn.spans.length) return <h2 className="said">{turn.said}</h2>;
+  const out = []; let at = 0;
+  for (const s of turn.spans) {
+    out.push(turn.said.slice(at, s.start)); at = s.end;
+    if (s.value !== undefined) out.push(<Slider key={s.start} span={s} value={values[s.start] ?? s.value} text={phrase(s)} onChange={v => update(off, { ...values, [s.start]: v })} />);
+    else if (s.kind === 'allergen' || s.kind === 'diet') out.push(<button key={s.start} className="tok lock" title="Locked, because it is about your safety or diet" onClick={() => set({ dialog: 'rules' })}>{phrase(s)}</button>);
+    else { const gone = off.includes(s.start); out.push(<button key={s.start} className={gone ? 'tok off' : 'tok'} aria-pressed={!gone} title={gone ? 'Tap to use this word again' : 'Tap to ignore this word'} onClick={() => update(gone ? off.filter(o => o !== s.start) : [...off, s.start], values)}>{phrase(s)}</button>); }
+  }
+  return <><h2 className="said">{out}{turn.said.slice(at)}</h2>{turn.spans.some(s => s.value !== undefined) && <p className="scrub">Drag a number in your sentence to change it.</p>}</>;
+}
+function Slider({ span, value, text, onChange }: { span: Span; value: number; text: string; onChange: (v: number) => void }) {
+  const [low, high, step, px] = span.kind === 'price' ? [50, 3000, 10, 5] as const : [10, 120, 1, 7] as const, drag = useRef<{ x: number; from: number } | null>(null), [held, setHeld] = useState(false);
+  const to = (v: number) => { const next = Math.max(low, Math.min(high, v)); if (next !== value) onChange(next); }, end = () => { drag.current = null; setHeld(false); };
+  return <span className={held ? 'tok num drag' : 'tok num'} role="slider" tabIndex={0} aria-label={span.kind === 'price' ? 'Most to spend' : 'Longest wait'} aria-valuemin={low} aria-valuemax={high} aria-valuenow={value} aria-valuetext={span.kind === 'price' ? inr(value) : `${value} minutes`}
+    onPointerDown={(e: PointerEvent) => { drag.current = { x: e.clientX, from: value }; (e.target as Element).setPointerCapture(e.pointerId); setHeld(true); }}
+    onPointerMove={(e: PointerEvent) => { if (drag.current) to(drag.current.from + Math.round((e.clientX - drag.current.x) / px) * step); }} onPointerUp={end} onPointerCancel={end}
+    onKeyDown={(e: KeyboardEvent) => { const d = ({ ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5 } as Record<string, number>)[e.key]; if (d) { e.preventDefault(); to(value + d * step); } }}>{text}</span>;
+}
+
+/** On a phone the tiffin is a sheet, and this strip stands in for it. */
+function Peek() {
+  const cart = useApp(s => s.cart), order = useApp(s => s.order), preview = useApp(s => s.preview), up = useApp(s => s.tiffinUp), stage = { PLACED: 'Order placed', ACCEPTED: 'Accepted', PREPARING: 'Cooking now', OUT_FOR_DELIVERY: 'On the way', DELIVERED: 'Delivered', CANCELLED: 'Cancelled' };
+  return <button className={cart.item_count ? 'peek bump' : 'peek'} key={cart.item_count} aria-expanded={up} aria-controls="stage" onClick={() => set({ tiffinUp: true })}>
+    {cart.item_count ? <><span>{count(cart.item_count, 'item')}, <b>{inr(cart.total)}</b></span><u>{preview ? 'Ready to order' : 'Open tiffin'}</u></> : order ? <><span>{stage[order.status]}</span><u>Track order</u></> : <><span>Your tiffin is empty</span><u>Open</u></>}
+  </button>;
+}

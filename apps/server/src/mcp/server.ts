@@ -1,0 +1,53 @@
+import { createMcpHandler, McpServer, OAuthError, OAuthErrorCode, requireBearerAuth } from '@modelcontextprotocol/server';
+import type { Ctx } from '../domain/context.ts';
+import { DomainError } from '../domain/errors.ts';
+import { verifyToken } from '../domain/accounts.ts';
+import { operations, type Operation } from '../operations.ts';
+
+const INSTRUCTIONS = `Twiggy orders food for the signed-in user. Their city, address, diet and allergies are saved and enforced by the server, so never ask for them.
+Usual path: search_restaurants, add_to_cart, preview_order, show the user the preview, wait for a clear yes, place_order.
+Ask one short question when a request could mean different things. Otherwise choose and say what you chose.
+If a dish is refused for an allergy or diet, do not look for a way around it. Offer a safe dish.
+Never order something different from what was asked without saying so first.`;
+
+/** Refusals come back as tool results, not protocol errors, so the agent can read them and recover. */
+const refusal = (code: string, message: string, details: Record<string, unknown> = {}) => ({
+  isError: true, content: [{ type: 'text' as const, text: `${code}: ${message}${Object.keys(details).length ? `\n${JSON.stringify(details)}` : ''}` }],
+});
+
+export function createMcp(ctx: Ctx) {
+  const gate = requireBearerAuth({
+    verifier: {
+      async verifyAccessToken(token) {
+        const caller = await verifyToken(ctx, token);
+        if (!caller) throw new OAuthError(OAuthErrorCode.InvalidToken, 'This token is not valid or has expired.');
+        return { token, clientId: caller.userId, scopes: [], expiresAt: Math.floor(caller.expiresAt.getTime() / 1000) };
+      },
+    },
+  });
+
+  // One server per request: nothing about a user is ever held between calls.
+  const handler = createMcpHandler(() => {
+    const server = new McpServer({ name: 'twiggy', title: 'Twiggy', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+    for (const [name, op] of Object.entries(operations) as [string, Operation][]) {
+      server.registerTool(name, { title: op.title, description: op.description, inputSchema: op.input, outputSchema: op.output, annotations: op.hints }, async (input, extra) => {
+        const userId = extra.http?.authInfo?.clientId;
+        if (!userId) return refusal('UNAUTHORIZED', 'Connect with a bearer token.');
+        try {
+          const result = await op.run(ctx, userId, input) as Record<string, unknown>;
+          return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+        } catch (error) {
+          if (error instanceof DomainError) return refusal(error.code, error.message, error.details);
+          console.error(`${name} failed:`, error);
+          return refusal('INTERNAL', 'Something went wrong on our side. Nothing was ordered by this call. Check with view_cart or track_order before trying again.');
+        }
+      });
+    }
+    return server;
+  });
+
+  return async (request: Request): Promise<Response> => {
+    const auth = await gate(request);
+    return auth instanceof Response ? auth : handler.fetch(request, { authInfo: auth });
+  };
+}

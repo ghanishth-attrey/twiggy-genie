@@ -1,0 +1,23 @@
+{
+  "name": "twiggy-genie",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "npm run dev -w apps/server",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
+    "start": "npm start -w apps/server",
+    "test": "npm test -w apps/server",
+    "test:postgres": "npm run test:postgres -w apps/server",
+    "typecheck": "npm run typecheck --workspaces",
+    "traps": "npm run traps -w apps/server",
+    "evals": "node --env-file-if-exists=.env evals/run.ts",
+    "chat": "npm run chat -w apps/server --"
+  }
+}

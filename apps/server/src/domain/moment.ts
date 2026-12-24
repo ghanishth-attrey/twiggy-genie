@@ -1,0 +1,65 @@
+import { loadCart } from './cart.ts';
+import type { Ctx } from './context.ts';
+import { orderHistory } from './orders.ts';
+import { CITY_CENTRE, type City } from './profile.ts';
+import { search, type DishCard, type SearchInput } from './search.ts';
+
+/** Suggestions for right now: the hour, the weather in the user's city, and what they liked before. */
+export interface Weather { celsius: number; sky: 'rain' | 'hot' | 'cold' | 'mild'; say: string }
+
+/** Open-Meteo needs no key. We send the city centre, never the user's address, and never wait long for it. */
+export function weatherFrom(request: typeof fetch = fetch, now = Date.now): Ctx['weather'] {
+  const cache = new Map<City, { until: number; weather: Promise<Weather | null> }>();
+  const ask = async (city: City): Promise<Weather | null> => {
+    const { lat, lng } = CITY_CENTRE[city];
+    const res = await request(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,precipitation,weather_code`, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return null;
+    const { current } = await res.json() as { current: { temperature_2m: number; precipitation: number; weather_code: number } }, celsius = Math.round(current.temperature_2m);
+    if (!Number.isFinite(celsius)) return null;
+    const sky = current.precipitation > 0 || current.weather_code >= 51 ? 'rain' : celsius >= 32 ? 'hot' : celsius <= 18 ? 'cold' : 'mild';
+    return { celsius, sky, say: `${celsius}°${sky === 'rain' ? ' and raining' : sky === 'hot' ? ' and hot' : sky === 'cold' ? ' and chilly' : ''}` };
+  };
+  return city => {
+    const kept = cache.get(city);
+    if (kept && kept.until > now()) return kept.weather;
+    const entry = { until: now() + 30 * 60_000, weather: ask(city).catch(() => null) };
+    cache.set(city, entry);
+    void entry.weather.then(w => { if (!w) entry.until = now() + 60_000; }); // try again soon after a failure
+    return entry.weather;
+  };
+}
+
+const hourInIndia = (now: Date) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: 'numeric', hourCycle: 'h23' }).format(now));
+export type Slot = 'breakfast' | 'lunch' | 'snack' | 'dinner' | 'late';
+export const slotAt = (hour: number): Slot => hour >= 6 && hour < 11 ? 'breakfast' : hour >= 11 && hour < 16 ? 'lunch' : hour >= 16 && hour < 19 ? 'snack' : hour >= 19 && hour < 23 ? 'dinner' : 'late';
+const GREETING: Record<Slot, string> = { breakfast: 'Good morning', lunch: 'Good afternoon', snack: 'Good evening', dinner: 'Good evening', late: 'Up late' };
+
+type Idea = [title: string, ...options: SearchInput[]];
+const dishes = (...names: string[]): SearchInput[] => names.map(query => ({ query }));
+const BY_WEATHER: Record<Weather['sky'], Idea[]> = {
+  rain: [['Hot and crisp for the rain', ...dishes('vada pav', 'medu vada', 'pav bhaji', 'manchurian', 'chicken roll'), { spice: 'hot' }]],
+  hot: [['Light for the heat', ...dishes('fruit custard', 'salad', 'idli', 'lemon rice'), { spice: 'mild' }]],
+  cold: [['Warming for the cold', ...dishes('dal makhani', 'khichdi', 'butter masala', 'rogan josh'), { spice: 'medium' }]], mild: [],
+};
+const BY_HOUR: Record<Slot, Idea[]> = {
+  breakfast: [['A proper breakfast', ...dishes('idli', 'upma', 'masala dosa', 'aloo paratha', 'medu vada')], ['Something to start the day', { spice: 'mild', sort: 'fastest' }]],
+  lunch: [['A full lunch', ...dishes('thali', 'biryani', 'chole bhature'), { sort: 'rating' }], ['Quick, between things', { sort: 'fastest' }]],
+  snack: [['Evening chaat', ...dishes('pani puri', 'bhel puri', 'dabeli', 'sprouts chaat', 'vada'), { cuisine: 'Street Food' }], ['Small and cheap', { sort: 'cheapest' }]],
+  dinner: [['A good dinner', ...dishes('biryani', 'butter chicken', 'kadai paneer', 'dal makhani'), { sort: 'rating' }], ['On your table soonest', { sort: 'fastest' }]],
+  late: [['Here soonest', { sort: 'fastest' }], ['A late bite', ...dishes('roll', 'noodles', 'fried rice', 'paratha'), { sort: 'cheapest' }]],
+};
+const ALWAYS: Idea[] = [['Something sweet', { cuisine: 'Desserts' }], ['Best rated near you', { sort: 'rating' }], ['Turn up the heat', { spice: 'hot' }]];
+
+export async function moment(ctx: Ctx, userId: string) {
+  const [cart, history] = await Promise.all([loadCart(ctx, ctx.db, userId), orderHistory(ctx, userId)]), slot = slotAt(hourInIndia(ctx.now())), weather = await ctx.weather(cart.profile.city);
+  const ideas: { title: string; dish: DishCard }[] = [], used = new Set<string>(), base = (name: string) => name.replace(/ \(.*\)$/, '');
+  const offer = (title: string, dish: DishCard | undefined) => { if (dish && ideas.length < 4 && !used.has(base(dish.name))) { used.add(base(dish.name)); ideas.push({ title, dish }); return true; } return false; };
+  // Every idea goes through the same search as everything else, so none can break this user's rules.
+  // An idea that names a winner ("soonest", "best rated") offers only the winner, so its title is always true.
+  const find = (input: SearchInput): DishCard[] => { const r = search(ctx.catalogue, cart.profile, cart.extra, input, history); return input.sort ? r.restaurants.slice(0, 1).flatMap(x => x.dishes.slice(0, 1)) : r.picks; };
+
+  const [favourite] = [...history].sort((a, b) => b[1] - a[1]), usual = favourite && ctx.catalogue.dish(favourite[0]);
+  if (usual) offer('Your usual', find({ query: usual.name.replace(/[()]/g, '') }).find(d => d.dish_id === usual.id));
+  for (const [title, ...options] of [...(weather ? BY_WEATHER[weather.sky] : []), ...BY_HOUR[slot], ...ALWAYS]) for (const option of options) if (find(option).some(d => offer(title, d))) break;
+  return { greeting: GREETING[slot], slot, city: cart.profile.city, weather, ideas };
+}

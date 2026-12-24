@@ -1,0 +1,267 @@
+import { getConnInfo } from '@hono/node-server/conninfo';
+import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { cors } from 'hono/cors';
+import { csrf } from 'hono/csrf';
+import { createMiddleware } from 'hono/factory';
+import { streamSSE, type SSEStreamingApi } from 'hono/streaming';
+import { z } from 'zod';
+import type { Genie } from '../agent/genie.ts';
+import { config } from '../config.ts';
+import * as accounts from '../domain/accounts.ts';
+import { look } from '../domain/browse.ts';
+import { clearCart, viewCart } from '../domain/cart.ts';
+import type { Ctx } from '../domain/context.ts';
+import { DomainError } from '../domain/errors.ts';
+import * as groups from '../domain/group.ts';
+import { moment } from '../domain/moment.ts';
+import { getOrder, listOrders, recentOrders, untilNextStage } from '../domain/orders.ts';
+import { operations, type OperationName } from '../operations.ts';
+import { limiter } from './limit.ts';
+
+type Env = { Variables: { caller: accounts.Caller; token: string } };
+const COOKIE = 'twiggy_session', GUEST = 'twiggy_guest';
+/** A stream is closed and reopened by the browser this often, so a signed-out page cannot listen forever. */
+const STREAM_MS = 10 * 60_000, BEAT_MS = 15_000;
+
+/** Calls `step` now, whenever `listen` reports a change, and after the wait `step` asks for. */
+async function follow(stream: SSEStreamingApi, listen: (wake: () => void) => () => void, step: (changed: boolean) => Promise<number | null>) {
+  let dirty = true, wake = () => {};
+  const until = Date.now() + STREAM_MS, stop = listen(() => { dirty = true; wake(); });
+  stream.onAbort(() => wake());
+  try {
+    while (!stream.aborted && Date.now() < until) {
+      const changed = dirty; dirty = false;
+      const next = await step(changed);
+      await new Promise<void>(resolve => { const timer = setTimeout(resolve, Math.min(next ?? BEAT_MS, BEAT_MS)); wake = () => { clearTimeout(timer); resolve(); }; if (dirty || stream.aborted) wake(); });
+      await stream.write(': still here\n\n');
+    }
+  } finally { stop(); }
+}
+
+function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const issue = result.error.issues[0]!;
+  throw new DomainError('INVALID_INPUT', `${issue.path.join('.') || 'Request'}: ${issue.message}`);
+}
+async function body(c: Context): Promise<Record<string, unknown>> {
+  const text = await c.req.text();
+  if (!text.trim()) return {};
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
+  } catch { /* fall through to the same answer */ }
+  throw new DomainError('INVALID_INPUT', 'Send a JSON object.');
+}
+function clientIp(c: Context): string {
+  if (config.trustProxy) { const last = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim(); if (last) return last; }
+  try { return getConnInfo(c).remote.address ?? 'unknown'; } catch { return 'unknown'; }
+}
+
+export function createApi(ctx: Ctx, genie: Genie) {
+  const api = new Hono<Env>();
+  const limits = { login: limiter(10), signup: limiter(20), evalToken: limiter(300), chat: limiter(30), chatAddress: limiter(300), join: limiter(60) };
+
+  api.use(bodyLimit({ maxSize: 64 * 1024, onError: c => c.json({ error: 'INVALID_INPUT', message: 'That request is too large.' }, 413) }));
+
+  /* ---------- contract endpoint used by the automated tests ---------- */
+  api.use('/eval/token', cors());
+  api.post('/eval/token', async c => {
+    limits.evalToken(clientIp(c));
+    const { token } = await accounts.createEvalUser(ctx, await body(c));
+    return c.json({ token });
+  });
+
+  api.get('/health', c => c.json({ ok: true, genie: genie.ready }));
+
+  /* ---------- accounts ---------- */
+  api.use(csrf()); // the browser signs in with a cookie, so cross-site forms must be refused
+  const credentials = z.object({ email: z.string().max(254), password: z.string().max(200) });
+
+  const signedIn = async (c: Context<Env>, account: { userId: string; token: string; expiresAt: Date }, status: 200 | 201) => {
+    setCookie(c, COOKIE, account.token, { httpOnly: true, secure: config.production, sameSite: 'Lax', path: '/', expires: account.expiresAt });
+    return c.json({ token: account.token, user: await accounts.getUser(ctx, account.userId), profile: await accounts.getProfile(ctx, account.userId) }, status);
+  };
+  api.post('/auth/signup', async c => {
+    limits.signup(clientIp(c));
+    const input = parse(credentials.extend({ name: z.string().max(80).optional(), profile: z.record(z.string(), z.unknown()).optional() }), await body(c));
+    return signedIn(c, await accounts.signUp(ctx, input), 201);
+  });
+  api.post('/auth/login', async c => {
+    const input = parse(credentials, await body(c));
+    limits.login(`${clientIp(c)} ${input.email.trim().toLowerCase()}`);
+    return signedIn(c, await accounts.logIn(ctx, input), 200);
+  });
+
+  api.post('/auth/trial', async c => {
+    limits.signup(clientIp(c));
+    return signedIn(c, await accounts.startTrial(ctx, await body(c)), 201);
+  });
+
+  /* ---------- friends with a link: no account, their own rules, never the address ---------- */
+  const guest = (c: Context) => getCookie(c, GUEST), link = (c: Context) => parse(z.string().max(20), c.req.param('code'));
+  api.get('/join/:code', async c => c.json(await groups.guestPage(ctx, link(c), guest(c)).catch(error => {
+    if (error instanceof DomainError && error.code === 'UNAUTHORIZED') return groups.guestPage(ctx, link(c)); // a cookie from an older group
+    throw error;
+  })));
+  api.post('/join/:code', async c => {
+    limits.join(clientIp(c));
+    const input = parse(z.object({ name: z.string().trim().min(1).max(40), diet: z.string().max(30).default('nonveg'), allergens: z.array(z.string().max(40)).max(20).default([]) }), await body(c));
+    const { token, ...joined } = await groups.joinGroup(ctx, link(c), input);
+    setCookie(c, GUEST, token, { httpOnly: true, secure: config.production, sameSite: 'Lax', path: `/api/join/${link(c)}`, maxAge: 86_400 });
+    return c.json(joined, 201);
+  });
+  api.put('/join/:code/items', async c => {
+    const input = parse(z.object({ dish_id: z.string().max(60), quantity: z.number().int().min(0) }), await body(c));
+    return c.json(await groups.setGuestItem(ctx, link(c), guest(c), { dishId: input.dish_id, quantity: input.quantity }));
+  });
+  api.get('/join/:code/live', async c => {
+    const group = await groups.findGroup(ctx, link(c));
+    return streamSSE(c, async stream => {
+      let sent = '';
+      await follow(stream, wake => ctx.live.on(group.hostId, wake), async () => {
+        const { group: view } = await groups.guestPage(ctx, group.code, guest(c)), data = JSON.stringify(view);
+        if (data !== sent) await stream.writeSSE({ event: 'group', data: sent = data });
+        return view.order && !['DELIVERED', 'CANCELLED'].includes(view.order.status) ? 2000 : null;
+      });
+    });
+  });
+
+  /* ---------- everything below needs a user ---------- */
+  api.use(createMiddleware<Env>(async (c, next) => {
+    const token = c.req.header('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1] ?? getCookie(c, COOKIE);
+    const caller = token ? await accounts.verifyToken(ctx, token) : undefined;
+    if (!token || !caller) throw new DomainError('UNAUTHORIZED', 'Log in first.');
+    c.set('caller', caller); c.set('token', token);
+    await next();
+  }));
+  /** A token handed to an assistant can order food. It cannot switch off the allergy rules or make more tokens. */
+  const ownerOnly = createMiddleware<Env>(async (c, next) => {
+    if (c.get('caller').kind !== 'session') return c.json({ error: 'FORBIDDEN', message: 'Log in on the website to change this.' }, 403);
+    await next();
+  });
+  const me = (c: Context<Env>) => c.get('caller').userId;
+
+  api.post('/auth/keep', ownerOnly, async c => signedIn(c, await accounts.keepTrial(ctx, me(c), parse(credentials.extend({ name: z.string().max(80).optional() }), await body(c))), 200));
+  api.post('/auth/logout', async c => {
+    if (c.get('caller').kind === 'session') await accounts.revokeToken(ctx, c.get('token'));
+    deleteCookie(c, COOKIE, { path: '/' });
+    return c.json({ ok: true });
+  });
+  api.get('/me', async c => c.json({ user: await accounts.getUser(ctx, me(c)), profile: await accounts.getProfile(ctx, me(c)) }));
+  api.put('/me/profile', ownerOnly, async c => c.json({ profile: await accounts.updateProfile(ctx, me(c), await body(c)) }));
+
+  api.get('/tokens', ownerOnly, async c => c.json({ tokens: await accounts.listTokens(ctx, me(c)) }));
+  api.post('/tokens', ownerOnly, async c => {
+    const { label } = parse(z.object({ label: z.string().trim().max(60).optional() }), await body(c));
+    const { token, expiresAt } = await accounts.issueToken(ctx, me(c), 'mcp', label);
+    return c.json({ token, expires_at: expiresAt }, 201);
+  });
+  api.delete('/tokens/:id', ownerOnly, async c => {
+    await accounts.deleteToken(ctx, me(c), parse(z.uuid(), c.req.param('id')));
+    return c.json({ ok: true });
+  });
+
+  /* ---------- food: the same operations the MCP tools call ---------- */
+  const run = async (c: Context<Env>, name: OperationName, input: unknown, status: 200 | 201 = 200) => {
+    const op = operations[name] as (typeof operations)['view_cart'];
+    return c.json(await op.run(ctx, me(c), parse(op.input, input)), status);
+  };
+  /** Instant matches for the bar, and ideas for right now. Neither uses the AI. */
+  api.get('/look', async c => c.json(await look(ctx, me(c), c.req.query('q') ?? '')));
+  api.get('/moment', async c => c.json(await moment(ctx, me(c))));
+  api.get('/restaurants', c => run(c, 'search_restaurants', c.req.query()));
+  api.get('/restaurants/:id/menu', c => run(c, 'get_menu', { restaurant_id: c.req.param('id') }));
+  api.get('/cart', c => run(c, 'view_cart', {}));
+  api.post('/cart/items', async c => run(c, 'add_to_cart', await body(c)));
+  api.delete('/cart', async c => c.json(await clearCart(ctx, me(c))));
+  api.post('/orders/preview', async c => {
+    const response = await run(c, 'preview_order', await body(c));
+    // The website now shows this preview, so a "yes" typed or spoken to Genie can only mean this order.
+    if (c.get('caller').kind === 'session') await genie.previewed(me(c), await response.clone().json() as { confirmation_id: string; total: number });
+    return response;
+  });
+  api.post('/orders', async c => run(c, 'place_order', await body(c), 201));
+  api.get('/orders', async c => c.json({ orders: await listOrders(ctx, me(c)) }));
+  api.get('/orders/:id', c => run(c, 'track_order', { order_id: c.req.param('id') }));
+  api.post('/orders/:id/cancel', c => run(c, 'cancel_order', { order_id: c.req.param('id') }));
+
+  /* ---------- Genie ---------- */
+  api.get('/chat', async c => c.json(await genie.history(me(c))));
+  api.delete('/chat', async c => { await genie.forget(me(c)); return c.json({ ok: true }); });
+  /** Streams one reply. The turn finishes and is saved even if the browser goes away, so a reload shows the result. */
+  api.post('/chat', async c => {
+    // Many phones can share one address, so the tight limit is per person and the loose one per address.
+    limits.chatAddress(clientIp(c)); limits.chat(me(c));
+    const input = parse(z.object({ message: z.string().trim().min(1).max(1000), confirmation_id: z.string().max(60).optional() }), await body(c));
+    const turn = await genie.begin({ userId: me(c), token: c.get('token'), message: input.message, confirmationId: input.confirmation_id });
+    c.header('X-Accel-Buffering', 'no');
+    return streamSSE(c, async stream => {
+      let sending = Promise.resolve();
+      const emit = (event: string, data: object) => { sending = sending.then(() => stream.writeSSE({ event, data: JSON.stringify(data) })).catch(() => {}); };
+      await turn(emit).catch(error => {
+        if (error instanceof DomainError) return emit('error', error.toJSON());
+        console.error('Genie failed:', error);
+        emit('error', { error: 'INTERNAL', message: 'Something went wrong on our side. Nothing was ordered by this message.' });
+      });
+      await sending;
+    });
+  });
+
+  /* ---------- group orders, for the host ---------- */
+  api.get('/group', async c => c.json({ group: await groups.currentGroup(ctx, me(c)) }));
+  api.post('/group', ownerOnly, async c => {
+    const input = parse(z.object({ restaurant_id: z.string().max(60).optional(), host_rules: z.boolean().default(true), name: z.string().max(80).optional() }), await body(c));
+    if (input.name) await accounts.nameTrial(ctx, me(c), input.name);
+    return c.json({ group: await groups.openGroup(ctx, me(c), { restaurantId: input.restaurant_id, hostRules: input.host_rules }) }, 201);
+  });
+  api.delete('/group', ownerOnly, async c => { await groups.closeGroup(ctx, me(c)); return c.json({ group: null }); });
+  api.delete('/group/items', ownerOnly, async c => {
+    const input = parse(z.object({ guest_id: z.uuid(), dish_id: z.string().max(60) }), c.req.query());
+    await groups.removeGuestItem(ctx, me(c), { guestId: input.guest_id, dishId: input.dish_id });
+    return c.json(await viewCart(ctx, me(c)));
+  });
+
+  /* ---------- live updates ---------- */
+  /**
+   * One stream for the whole page: the cart (which friends or another assistant may change), the group, and every
+   * stage of every running order. `first` marks what was already true when the page opened.
+   */
+  api.get('/live', c => {
+    const userId = me(c);
+    return streamSSE(c, async stream => {
+      const sent = new Map<string, string>(); let first = true;
+      const push = async (event: string, key: string, value: string, data: object) => { if (sent.get(key) !== value) { sent.set(key, value); await stream.writeSSE({ event, data: JSON.stringify(data) }); } };
+      await follow(stream, wake => ctx.live.on(userId, wake), async changed => {
+        if (changed) {
+          const [cart, group] = await Promise.all([viewCart(ctx, userId), groups.currentGroup(ctx, userId)]);
+          await push('cart', 'cart', JSON.stringify(cart), cart); await push('group', 'group', JSON.stringify(group), { group });
+        }
+        const orders = await recentOrders(ctx, userId);
+        for (const order of orders.reverse()) await push('order', order.order_id, order.status, { order, first });
+        first = false;
+        const waits = orders.map(o => untilNextStage(o, ctx.now())).filter(ms => ms !== null);
+        return waits.length ? Math.min(...waits) + 20 : null;
+      });
+    });
+  });
+
+  /** Pushes each status as it happens, then closes when the order is finished. */
+  api.get('/orders/:id/events', async c => {
+    const userId = me(c), first = await getOrder(ctx, userId, c.req.param('id'));
+    return streamSSE(c, async stream => {
+      let sent = '', beat = Date.now();
+      for (let order = first; !stream.aborted; order = await getOrder(ctx, userId, first.order_id)) {
+        if (order.status !== sent) { await stream.writeSSE({ event: 'status', id: order.status, data: JSON.stringify(order) }); sent = order.status; beat = Date.now(); }
+        const next = untilNextStage(order, ctx.now());
+        if (next === null) return;
+        if (Date.now() - beat > 15_000) { await stream.write(': still here\n\n'); beat = Date.now(); }
+        await stream.sleep(Math.min(next + 20, 2000)); // at most 2 s, so a cancel from another device shows up
+      }
+    });
+  });
+
+  return api;
+}

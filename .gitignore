@@ -1,0 +1,10 @@
+node_modules/
+.data/
+.env
+.env.*
+!.env.example
+*.log
+dist/
+# The brief we were given, not ours to publish
+*.zip
+.claude/

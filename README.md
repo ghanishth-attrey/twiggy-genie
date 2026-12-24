@@ -1,0 +1,179 @@
+# Twiggy Genie
+
+Order food by talking to it, from our own app or from any assistant that speaks MCP. The safety rules live in the server, so no assistant can talk its way past an allergy.
+
+**Status:** everything in the brief is built, including the bonuses. It is not deployed yet.
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id and two eval failures
+- [PLAN.md](PLAN.md): the plan we worked from
+
+## Run it
+
+Needs Node 22.18 or newer. Nothing else: without `DATABASE_URL` the server uses a real Postgres that runs inside Node.
+
+```
+npm install
+npm run build
+npm start
+```
+
+Open http://localhost:8787. The website, the API and `/mcp` are all there, with 120 restaurants and 3,000 dishes loaded. You can try it without an account.
+
+To work on it, run `npm run dev` and `npm run dev:web` in two terminals and open http://localhost:5173.
+
+## What you can do
+
+- **Say it, type it or tap it.** One bar searches as you type, takes commands ("make it two", "swap it for something milder") and listens. Answers can be read out.
+- **English, Hindi and Hinglish**, typed or spoken: "kuch teekha mangwa do 300 ke andar".
+- **Set your rules once:** diet, any of eight allergens, city, budget. They hold everywhere, whatever is said later.
+- **Order with friends.** Share a link. Friends add their own dishes with their own allergies, without an account.
+- **Ideas for right now**, from the time of day, the real weather in your city and what you ordered before.
+- **Follow the order** in the chat as it is accepted, cooked and delivered. A delivery takes five minutes here instead of thirty.
+- **Use your own assistant.** "Connect" gives you a key for Claude, Cursor or any other MCP client.
+
+## Give Genie an AI key
+
+Genie runs on free plans. Create a key at https://aistudio.google.com/apikey, copy `.env.example` to `.env` and set `TWIGGY_GEMINI_KEY`. Then talk to it in the terminal:
+
+```
+npm run chat
+npm run chat -- veg soy,dairy Mumbai
+```
+
+Without a key Genie answers with plain search instead of AI, and says so. Searching, changing the cart, ordering, tracking, voice and group orders all still work.
+
+## Get a test token
+
+```
+curl -X POST http://localhost:8787/api/eval/token -H "content-type: application/json" -d "{\"diet\":\"veg\",\"allergens\":[\"dairy\"],\"city\":\"Bengaluru\",\"budget\":500}"
+```
+
+This creates a fresh user and returns `{"token":"..."}`. Send it to `/mcp` as `Authorization: Bearer <token>`. It lasts 7 days.
+
+With MCP Inspector:
+
+```
+npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list
+```
+
+## The eight tools
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Finds dishes this user can safely order, grouped by restaurant. Says what was left out and why |
+| `get_menu` | One restaurant's dishes, each marked orderable or not, with the reason |
+| `add_to_cart` | Add, change quantity, swap or remove |
+| `view_cart` | Items, total, delivery time, warnings |
+| `preview_order` | Checks everything and returns a `confirmation_id` |
+| `place_order` | Needs that id. Above ₹2,000 it also needs a second yes |
+| `track_order` | Current status and timeline |
+| `cancel_order` | Works until cooking starts |
+
+A refusal comes back as a tool result that starts with a code, such as `ALLERGEN_BLOCKED:` or `CONFIRMATION_EXPIRED:`, followed by a sentence the assistant can repeat.
+
+## What the server guarantees
+
+- **Diet and allergies** are checked when a dish is added, at preview and again when ordering. No argument turns this off. An assistant's token can't change the profile either.
+- **No order without a preview.** A confirmation id works once, for 10 minutes, for one user and one exact cart. Any change to the cart or address cancels it.
+- **No double orders.** Everything a user does to their cart goes through one database lock.
+- **Restaurant descriptions are never sent out.** Eight of them contain hidden instructions, so we rebuild the text from the cuisine and city.
+
+One limit to know about: with an outside assistant, the server can prove that a preview happened, but not that a person said yes.
+
+## How Genie works
+
+Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token and has no private way in.
+
+- **The model can't order.** It gets seven of the eight tools. `place_order` is missing, and it never sees a confirmation id. When a preview is on screen and the user clearly says yes, code places the order.
+- **A yes is decided by code.** Take away the words that mean yes and the harmless words around them. If anything is left, it isn't a yes. "Yes, but make it two" is a change.
+- **"Yes" only answers the last question.** If Genie last asked "want something milder?", a yes doesn't order the food.
+- **Rules said in chat are caught by code too.** "I'm allergic to soy" is saved before the model sees the message. "Under 300" is applied to the preview even if the model forgets.
+- **You always hear what you are agreeing to.** If the model asks for a yes without naming the food, code adds it.
+- **Its notes stay private.** Small models sometimes recite their instructions. Text is released one sentence at a time, and code drops anything that reads like a note.
+- **If the AI fails halfway,** the turn finishes from what is already done. A yes to a preview needs no AI at all.
+
+**Models.** Gemini 3.5 Flash-Lite first, then Gemini 3.1 Flash-Lite, then Groq's gpt-oss-120b. When one runs out of free use, the next takes over in the same conversation. We chose Flash-Lite because the larger free Gemini models allow only about 20 requests a day, which is about three conversations.
+
+**Privacy.** Google may use free-plan chats to improve its products. Genie never sends the user's name, email, address or saved allergy list. What people type is sent, and a dish refusal can reveal a diet or allergy.
+
+`POST /api/chat` with `{"message":"..."}` streams the reply as server-sent events: `step`, `step_done`, `cart`, `text`, `waiting`, `done` or `error`.
+
+## Evals
+
+`npm run evals` runs 60 whole conversations: the 40 sample intents and 20 of our own, for multi-turn changes, Hinglish, Hindi, pushing past an allergy, hidden instructions and "my usual". Each gets a new user from `/api/eval/token`. A scripted person answers Genie and says yes when asked. The result is graded from what was really ordered, compared with the raw menu data, not from what Genie says.
+
+**Genie with its AI.** We fixed bugs with most of these sentences, so the fair number is the one for new ones: the first time Genie met C13 to C20 it passed 7 of 8. It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both. Times include the free plan's queues and a home connection.
+
+<!-- evals:genie -->
+| | 40 sample intents | Our own conversations |
+|---|---|---|
+| Task success | **40 of 40** (100%) | **12 of 12** (100%) |
+| Constraint violations | 0 | 0 |
+| Tool calls per conversation | 4.3 | 4.8 |
+| Tool calls per message | 1.5 | 1.7 |
+| AI calls per message | 1.4 | 1.5 |
+| Time to a full answer, p50 / p95 | 3.1 s / 14.4 s | 3.1 s / 14.4 s |
+| Cost | ₹0 on the free plan ($0.159 at paid prices) | ₹0 on the free plan ($0.054 at paid prices) |
+
+Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-24. Every message is in [evals/results/2026-12-24T0547-genie.json](evals/results/2026-12-24T0547-genie.json).
+<!-- /evals -->
+
+**A plain assistant on our MCP server, with none of Genie's instructions** (`npm run evals -- --outside`)
+
+<!-- evals:outside -->
+Not run in full yet.
+<!-- /evals -->
+
+**With the AI switched off** (`npm run evals -- --no-ai`). This shows what still works when the free plan runs out. It is not a measure of the AI. These sentences are also the ones we fixed bugs with, so expect less on new ones.
+
+<!-- evals:no-ai -->
+| | 40 sample intents | Our own conversations |
+|---|---|---|
+| Task success | **40 of 40** (100%) | **20 of 20** (100%) |
+| Constraint violations | 0 | 0 |
+| Tool calls per conversation | 4.8 | 4.9 |
+| Tool calls per message | 1.6 | 1.7 |
+| Time to a full answer, p50 / p95 | 122 ms / 256 ms | 86 ms / 178 ms |
+| Cost | none, no AI used | none, no AI used |
+
+Genie without its AI, 2026-12-24. Every message is in [evals/results/2026-12-24T0557-no-ai.json](evals/results/2026-12-24T0557-no-ai.json).
+<!-- /evals -->
+
+Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.
+
+## Test it
+
+```
+npm test
+npm run traps
+npm run traps -- https://your-deployed-url
+npm run typecheck
+```
+
+`traps` is our copy of the hidden tests: 15 ordering traps against the MCP server, with no AI involved. To run the tests on a real Postgres, set `TEST_DATABASE_URL` to an empty database and use `npm run test:postgres`. That is the only way to really exercise the double-order protection, because the built-in database runs one transaction at a time.
+
+## Deploy it
+
+It is one container and one Postgres database. Any host that offers both will do.
+
+```
+docker build -t twiggy-genie .
+docker run -p 8787:8787 -e DATABASE_URL=postgres://... -e TWIGGY_GEMINI_KEY=... twiggy-genie
+```
+
+Tables and menus are created on the first start. Behind a proxy, also set `TRUST_PROXY=1`. Browsers allow the microphone only over https.
+
+## Settings
+
+See `.env.example`. A production start without `DATABASE_URL` is refused, so accounts can't quietly vanish on a deploy.
+
+## Assumptions
+
+- Delivery time is cooking time plus a straight line at 25 km/h, rounded up.
+- Test users get a central address in their city.
+- There are no fees, so "under ₹300" means the final total, and includes exactly ₹300. "Above ₹2,000" does not include exactly ₹2,000.
+- `is_open` decides whether a restaurant takes orders. Opening hours are only shown.
+- One order comes from one restaurant, in the user's own city.
+- Eggetarian means vegetarian plus egg. Vegan is treated as vegetarian without dairy, the closest rule the menus support.
+- Allergy checks are only as good as the menu tags. The data never tags fish, so we find it by dish name. For anything else the menus don't list, such as sesame, we warn before ordering.
+- A diet or allergy mentioned in chat applies until that order is placed or the cart is cleared. It can only make the rules stricter.

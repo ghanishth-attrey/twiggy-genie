@@ -1,0 +1,6 @@
+/** Tool messages are written for assistants, about "the user". This turns one round to speak to the person. Shared with the website. */
+export const toYou = (text: string) => text
+  .replace(/ \((?:R|D)\d+\)/g, '').replace(/ Safe alternatives are listed.*$/, '').replace(/ Tell them before ordering\./, '').replace(/ Ask the user to confirm the amount.*$/, ' It needs a second yes.').replace(/ Ask the user, then call again with replace_cart: true to start over with .*$/, '')
+  .replace(/, so the user must confirm a second time/, ', so I will ask you twice').replace(/ Call preview_order[^.]*\./g, ' Check the order again.')
+  .replace(/which (?:the|this) user must avoid/g, 'which you avoid').replace(/(?:the|this) user is in/g, 'you are in').replace(/do not fit their diet/g, 'do not fit your diet')
+  .replace(/(?:the|this) user's/g, 'your').replace(/The user avoids/g, 'You avoid').replace(/(?:the|this) user/g, 'you');

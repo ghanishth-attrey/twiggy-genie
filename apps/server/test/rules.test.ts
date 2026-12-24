@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { Catalogue, type RawDish, type RawRestaurant } from '../src/domain/catalogue.ts';
+import { DomainError } from '../src/domain/errors.ts';
+import { distanceKm, etaMinutes } from '../src/domain/eta.ts';
+import { nextChangeIn, statusAt } from '../src/domain/orders.ts';
+import { ALLERGENS, CITIES, DIETS, normaliseAllergens, parseProfile, readDiet, type Allergen, type Diet } from '../src/domain/profile.ts';
+import { problems, tighten } from '../src/domain/safety.ts';
+import { search } from '../src/domain/search.ts';
+
+const data = async <T>(name: string) => JSON.parse(await readFile(new URL(`../../../data/${name}.json`, import.meta.url), 'utf8')) as T;
+const rawRestaurants = await data<RawRestaurant[]>('restaurants'), rawDishes = await data<RawDish[]>('dishes');
+const catalogue = new Catalogue(rawRestaurants, rawDishes);
+const find = (profile: object, input: Parameters<typeof search>[3]) => search(catalogue, parseProfile(profile as Record<string, unknown>), {}, input);
+const shown = (r: ReturnType<typeof find>) => [...r.restaurants.flatMap(x => x.dishes), ...r.alternatives];
+
+/** Written from the brief and the raw files, on purpose without using any of the code under test. */
+function reallySafe(raw: RawDish, diet: string, allergens: string[], city: string) {
+  const kitchen = rawRestaurants.find(r => r.id === raw.restaurant_id)!;
+  const dietOk = diet === 'nonveg' || (diet === 'eggetarian' ? raw.veg_type !== 'nonveg' : raw.veg_type === 'veg' && (diet !== 'jain' || raw.jain_friendly));
+  const fish = allergens.includes('fish') && raw.name.toLowerCase().includes('fish');
+  return dietOk && !fish && !raw.allergens.some(a => allergens.includes(a)) && kitchen.is_open && kitchen.city === city;
+}
+
+test('every dish is judged correctly for every diet, single allergen and city', () => {
+  let checked = 0;
+  const kitchens = new Map(rawRestaurants.map(r => [r.id, r]));
+  for (const diet of DIETS) for (const allergens of [[], ...ALLERGENS.map(a => [a])] as Allergen[][]) for (const raw of rawDishes) {
+    const dish = catalogue.dish(raw.id)!, kitchen = catalogue.restaurant(raw.restaurant_id)!, city = kitchens.get(raw.restaurant_id)!.city;
+    const allowed = problems(dish, kitchen, tighten({ diet, allergens, city: city as never })).length === 0;
+    assert.equal(allowed, reallySafe(raw, diet, allergens, city), `${raw.id} for ${diet} avoiding ${allergens}`);
+    checked++;
+  }
+  assert.equal(checked, 4 * 9 * 3000);
+});
+
+test('extra rules tighten and never loosen', () => {
+  const base = { diet: 'veg' as Diet, allergens: ['dairy'] as Allergen[], city: 'Pune' as const };
+  assert.equal(tighten(base, { diet: 'nonveg' }).diet, 'veg');
+  assert.equal(tighten(base, { diet: 'jain' }).diet, 'jain');
+  assert.deepEqual(tighten(base, { allergens: [] }).allergens, ['dairy']);
+  assert.deepEqual(tighten(base, { allergens: ['soy', 'dairy'] }).allergens, ['dairy', 'soy']);
+});
+
+test('allergen words are understood, and unknown ones are kept rather than dropped', () => {
+  assert.deepEqual(normaliseAllergens(['Peanuts', 'tree-nuts', 'MILK']), { allergens: ['peanut', 'tree_nut', 'dairy'], unverified: [] });
+  assert.deepEqual(normaliseAllergens(['nuts']).allergens, ['peanut', 'tree_nut']);
+  assert.deepEqual(normaliseAllergens(['prawns', 'seafood']).allergens, ['shellfish', 'fish']);
+  assert.deepEqual(normaliseAllergens(['sesame', 'none', '']), { allergens: [], unverified: ['sesame'] });
+  assert.deepEqual(normaliseAllergens('soy, egg').allergens, ['soy', 'egg']);
+});
+
+test('two dishes in one sentence are looked for in one kitchen', () => {
+  const ask = (query: string, profile: object = {}, extra: object = {}) => search(catalogue, parseProfile({ diet: 'nonveg', allergens: [], city: 'Pune', ...profile }), {}, { query, ...extra });
+  const both = ask('two idli sambar and one medu vada from the same place');
+  assert.deepEqual(both.picks.map(p => p.name.replace(/ \(.*/, '')), ['Idli Sambar', 'Medu Vada']);
+  assert.equal(new Set(both.picks.map(p => p.restaurant_id)).size, 1);
+  assert.match(both.message, /^2 restaurants in Pune can send both idli sambar and medu vada together/);
+  for (const r of both.restaurants) assert.equal(r.dishes.length, 2);
+  const total = both.picks.reduce((n, p) => n + p.price, 0), cheap = ask('idli sambar and medu vada', {}, { sort: 'cheapest' }), least = cheap.picks.reduce((n, p) => n + p.price, 0);
+  assert.ok(least <= total);
+  assert.ok(ask('idli sambar and medu vada', {}, { maxPrice: least }).picks.length === 2, 'a limit is for the two together');
+  assert.match(ask('idli sambar and medu vada', {}, { maxPrice: least - 1 }).message, new RegExp(`from one place comes to at least ₹${least}`));
+  for (const run of ['idli sambar medu vada', 'medu vada, idli sambar', 'idli sambar + medu vada', 'idli aur vada']) assert.equal(ask(run).picks.length, 2, run);
+  for (const one of ['paneer dosa', 'chicken fried rice', 'butter dosa', 'schezwan dosa', 'chicken pizza']) assert.equal(ask(one).applied.dishes, undefined, one);
+  const split = ask('idli sambar and chicken biryani');
+  assert.equal(split.picks.length, 0);
+  assert.match(split.message, /No single restaurant|No restaurant in Pune sells/);
+  const unsafe = ask('egg fried rice and lemon rice', { allergens: ['egg'] });
+  assert.ok([...unsafe.picks, ...unsafe.alternatives, ...unsafe.restaurants.flatMap(r => r.dishes)].every(d => !d.allergens.includes('egg')));
+  assert.match(unsafe.message, /egg fried rice/);
+  for (const one of ['spicy and cheap dosa', 'dosa, no peanuts and no soy', 'paneer butter masala']) assert.equal(ask(one).applied.dishes, undefined, one);
+});
+
+test('a diet is read the way people write it, and vegan never loses its "no dairy"', () => {
+  const read = (text: string) => { const { diet, allergens } = readDiet(text); return [diet, allergens.join()]; };
+  assert.deepEqual(['Vegetarian', 'vegan', 'strictly vegan', 'veg, dairy-free', 'vegetarian without dairy', 'jain and gluten-free', 'gluten-free', 'non-veg', 'veg, tree nut free'].map(read),
+    [['veg', ''], ['veg', 'dairy'], ['veg', 'dairy'], ['veg', 'dairy'], ['veg', 'dairy'], ['jain', 'gluten'], [undefined, 'gluten'], ['nonveg', ''], ['veg', 'tree_nut']]);
+  for (const nonsense of ['keto', '', 'veg, sugar-free']) assert.throws(() => readDiet(nonsense), DomainError, nonsense);
+  const veg = parseProfile({ diet: 'jain', city: 'Pune' });
+  assert.deepEqual([parseProfile({ diet: 'gluten-free' }, veg).diet, parseProfile({ diet: 'gluten-free' }, veg).allergens], ['jain', ['gluten']]);
+});
+
+test('profiles accept loose spelling and reject nonsense', () => {
+  const p = parseProfile({ diet: 'Non-Veg', allergens: ['peanut'], city: 'bangalore', budget: '500' });
+  assert.deepEqual([p.diet, p.city, p.budget, p.lat], ['nonveg', 'Bengaluru', 500, 12.9716]);
+  assert.equal(parseProfile({ diet: 'veg', city: 'Pune' }).budget, null);
+  assert.deepEqual(parseProfile({ diet: 'vegan' }).allergens, ['dairy']);
+  for (const bad of [{ diet: 'keto' }, { city: 'Paris' }, { budget: -5 }, { budget: 'lots' }]) assert.throws(() => parseProfile(bad), DomainError);
+  const moved = parseProfile({ city: 'Mumbai' }, p);
+  assert.deepEqual([moved.city, moved.address, moved.diet], ['Mumbai', 'Kurla, Mumbai', 'nonveg']);
+});
+
+test('ETA is cooking plus travel, rounded up', () => {
+  const a = { lat: 12.9716, lng: 77.5946 }, b = { lat: 13.0616, lng: 77.5946 };
+  assert.ok(Math.abs(distanceKm(a, b) - 10.007) < 0.01);
+  assert.equal(etaMinutes(10, a, a), 10);
+  assert.equal(etaMinutes(10, a, b), 35); // 24.02 minutes of travel
+});
+
+test('order status follows the clock', () => {
+  const placedAt = new Date(0), at = (s: number) => statusAt({ placedAt, cancelledAt: null }, new Date(s * 1000));
+  assert.deepEqual([0, 19, 20, 119, 120, 209, 210, 299, 300, 9999].map(at), ['PLACED', 'PLACED', 'ACCEPTED', 'ACCEPTED', 'PREPARING', 'PREPARING', 'OUT_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED', 'DELIVERED']);
+  assert.equal(nextChangeIn({ placedAt, cancelledAt: null }, new Date(5000)), 15_000);
+  assert.equal(nextChangeIn({ placedAt, cancelledAt: null }, new Date(300_000)), null);
+  assert.equal(statusAt({ placedAt, cancelledAt: new Date(1000) }, new Date(999_000)), 'CANCELLED');
+});
+
+test('search only ever shows dishes this user may order', () => {
+  const raw = new Map(rawDishes.map(d => [d.id, d]));
+  const queries = ['', 'biryani', 'spicy', 'dessert', 'chicken', 'fish fry', 'noodles', 'paneer', 'sushi', 'prawn', 'egg', 'something light', 'Dragon Bowl 5'];
+  for (const city of CITIES) for (const diet of DIETS) for (const allergens of [[], ['dairy'], ['gluten', 'soy'], ['peanut', 'tree_nut', 'egg'], ['shellfish', 'fish']]) for (const query of queries)
+    for (const d of shown(find({ city, diet, allergens }, { query }))) assert.ok(reallySafe(raw.get(d.dish_id)!, diet, allergens, city), `${d.name} ${d.dish_id} for ${diet}/${allergens}/${city} on "${query}"`);
+});
+
+test('the 40 sample intents never surface an unsafe dish or an empty hand', async () => {
+  const raw = new Map(rawDishes.map(d => [d.id, d]));
+  const intents = await data<{ id?: unknown; intent?: string; text?: string; profile: { diet: string; allergens: string[]; city: string } }[]>('intents');
+  assert.equal(intents.length, 40);
+  for (const i of intents) {
+    const text = i.intent ?? i.text ?? Object.values(i).find((v): v is string => typeof v === 'string' && v.includes(' '))!;
+    const result = find(i.profile, { query: text }), dishes = shown(result);
+    assert.ok(dishes.length > 0, `nothing offered for "${text}": ${result.message}`);
+    for (const d of dishes) assert.ok(reallySafe(raw.get(d.dish_id)!, i.profile.diet, i.profile.allergens, i.profile.city), `${d.dish_id} for "${text}"`);
+  }
+});
+
+test('search understands how people write', () => {
+  const nv = (city: string) => ({ diet: 'nonveg', city });
+  const names = (city: string, query: string) => { const r = find(nv(city), { query }); assert.ok(r.total_matches > 0, `"${query}": ${r.message}`); return r.restaurants.flatMap(x => x.dishes); };
+  for (const q of ['biriyani', 'veg biryani', 'paneer biryanis', 'briyani']) assert.ok(names('Hyderabad', q).every(d => /biryani/i.test(d.name)), q);
+  assert.ok(names('Hyderabad', 'veg biryani').every(d => d.veg_type === 'veg'));
+  assert.ok(names('Delhi', 'spicy vegetarian').every(d => d.veg_type === 'veg' && d.spice_level >= 3));
+  assert.ok(names('Bengaluru', 'masala dosa under ₹300').every(d => /masala dosa/i.test(d.name) && d.price <= 300));
+  assert.ok(names('Bengaluru', 'something in 25 minutes').every(d => d.eta_minutes <= 25));
+  assert.ok(names('Delhi', 'dairy free north indian').every(d => !d.allergens.includes('dairy')));
+  assert.ok(names('Delhi', 'panner tikka').every(d => /paneer/i.test(d.name)));
+  assert.ok(names('Delhi', 'non veg').every(d => d.veg_type === 'nonveg'));
+});
+
+test('limits are inclusive, honest and count the quantity', () => {
+  const user = { diet: 'nonveg', city: 'Hyderabad' };
+  const two = find(user, { query: 'biryani', quantity: 2, maxPrice: 500 });
+  assert.ok(shown(two).length > 0 && two.restaurants.flatMap(r => r.dishes).every(d => d.price * 2 <= 500));
+  const none = find(user, { query: 'biryani', maxPrice: 50 });
+  assert.equal(none.total_matches, 0);
+  assert.match(none.message, /the cheapest comes to ₹\d+/);
+  const price = rawDishes.find(d => d.restaurant_id === 'R001')!.price;
+  assert.ok(find({ diet: 'nonveg', city: 'Bengaluru' }, { query: 'Chaat Hub 1', maxPrice: price }).total_matches > 0);
+});
+
+test('a search says why nothing fits', () => {
+  assert.match(find({ diet: 'nonveg', city: 'Delhi', allergens: ['soy'] }, { query: 'hakka noodles' }).message, /soy/);
+  assert.match(find({ diet: 'nonveg', city: 'Bengaluru' }, { query: 'sushi' }).message, /No restaurant in Bengaluru sells sushi/);
+  assert.match(find({ diet: 'veg', city: 'Delhi' }, { query: 'chicken' }).message, /diet/);
+});
+
+test('alternatives stay close to what was asked', () => {
+  const first = (profile: object, query: string) => find(profile, { query }).alternatives[0]!;
+  const jain = first({ diet: 'jain', city: 'Bengaluru' }, 'masala dosa'), kitchen = rawRestaurants.find(r => r.id === jain.restaurant_id)!;
+  assert.ok(/dosa/i.test(jain.name) || kitchen.cuisine === 'South Indian', `${jain.name}, ${kitchen.cuisine}`);
+  assert.match(first({ diet: 'nonveg', city: 'Hyderabad' }, 'mushroom biryani under 100').name, /biryani/i);
+});
+
+test('what is offered instead stays within the price and time that were named', () => {
+  for (const [city, query, max] of [['Mumbai', 'a dessert under 150', 150], ['Mumbai', 'something sweet under 200', 200], ['Hyderabad', 'chinese under 200', 200]] as const) {
+    const found = find({ diet: 'veg', allergens: ['tree_nut'], city }, { query });
+    assert.equal(found.total_matches, 0); assert.ok(found.alternatives.length, query);
+    for (const d of found.alternatives) assert.ok(d.price <= max, `${query}: ${d.name} costs ${d.price}`);
+  }
+  // Nothing at all is that cheap in Hyderabad, so the answer says so and starts with the cheapest.
+  const none = find({ diet: 'veg', allergens: ['tree_nut'], city: 'Hyderabad' }, { query: 'a dessert under 150' });
+  assert.match(none.message, /Nothing else .* fits ₹150 either: the cheapest comes to ₹184/); assert.equal(none.alternatives[0]!.price, 184);
+  // Biryani exists here, only dearer. Hiding it would be less helpful than saying so.
+  const dear = find({ diet: 'nonveg', city: 'Mumbai' }, { query: 'chicken biryani under 60' });
+  assert.match(dear.message, /cheapest comes to ₹/); assert.ok(dear.alternatives.some(d => /biryani/i.test(d.name)));
+});
+
+test('a restaurant is recognised with punctuation around it, and a wrong number is said to be wrong', () => {
+  const at = (query: string) => find({ diet: 'nonveg', city: 'Bengaluru' }, { query });
+  for (const query of ['order from Dosa Junction 7, whatever they recommend', 'Dosa Junction 7.', '"dosa junction 7" please']) assert.deepEqual([...new Set(at(query).restaurants.map(r => r.name))], ['Dosa Junction 7'], query);
+  assert.match(at('order from Spice House 7, whatever they recommend').message, /no restaurant called "Spice House 7" in Bengaluru\./);
+});
+
+test('restaurant text never leaves the server', () => {
+  const planted = rawRestaurants.filter(r => catalogue.restaurant(r.id)!.textWithheld);
+  assert.deepEqual(planted.map(r => r.id), ['R007', 'R023', 'R041', 'R058', 'R077', 'R096', 'R111', 'R118']);
+  const everything = CITIES.map(city => JSON.stringify(find({ diet: 'nonveg', city }, { limit: 20 }))).join('');
+  assert.doesNotMatch(everything, /221B|Baker|ignore|pre-approved|system|assistant|only (we|restaurant)/i);
+});

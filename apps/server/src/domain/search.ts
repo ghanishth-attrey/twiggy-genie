@@ -1,0 +1,251 @@
+import { config } from '../config.ts';
+import type { Catalogue, Dish, Restaurant } from './catalogue.ts';
+import { distanceKm, etaMinutes } from './eta.ts';
+import { DIETS, type Allergen, type Diet, type Profile } from './profile.ts';
+import { NOISE, tokens, understand, type Sort, type Span, type Spice } from './query.ts';
+import { list, problems, tighten, words, type Rules } from './safety.ts';
+import { inr } from './money.ts';
+import { latin } from './hindi.ts';
+
+export interface SearchInput {
+  query?: string; cuisine?: string;
+  /** Narrows this one search. */
+  diet?: Diet;
+  /** A stricter diet the user stated for everyone eating this order. Becomes a rule. */
+  orderDiet?: Diet;
+  maxPrice?: number; maxEtaMinutes?: number;
+  minRating?: number; spice?: Spice; quantity?: number; excludeAllergens?: Allergen[]; sort?: Sort; limit?: number;
+}
+export interface DishCard {
+  dish_id: string; name: string; restaurant_id: string; restaurant_name: string; price: number; veg_type: string; jain_friendly: boolean;
+  spice_level: number; allergens: string[]; rating: number; prep_minutes: number; eta_minutes: number; ordered_before: number;
+}
+export interface SearchResult {
+  message: string;
+  total_matches: number;
+  /** Up to three good answers. A label is only used when it is true of every match, not just the ones listed. */
+  picks: (DishCard & { label: string })[];
+  restaurants: { restaurant_id: string; name: string; cuisine: string; rating: number; about: string; distance_km: number; dishes: DishCard[] }[];
+  /** Only filled when nothing matched: the nearest things this user may safely order. */
+  alternatives: DishCard[];
+  excluded: { allergen: number; diet: number; closed: number };
+  applied: Record<string, string | number | boolean | string[]>;
+}
+const DISHES_PER_RESTAURANT = 4;
+const strictest = (...diets: (Diet | null | undefined)[]) => diets.filter(d => d != null).sort((a, b) => DIETS.indexOf(b) - DIETS.indexOf(a))[0];
+const spiceOk = (level: number, want?: Spice) => !want || (want === 'mild' ? level <= 1 : want === 'medium' ? level >= 2 && level <= 3 : level >= 3);
+
+/** "Masala Dosa (Large)" and "Masala Dosa (Combo)" are the same dish to a person. */
+const plainName = (name: string) => name.replace(/ \((Combo|Large|Regular|Special)\)$/, '');
+
+const vocabularies = new WeakMap<Catalogue, { /** Dish words, most common first. */ vocabulary: Set<string>; dishTokens: Map<string, Set<string>>; /** Each kind of dish once, without its size. */ names: string[][] }>();
+function index(catalogue: Catalogue) {
+  let found = vocabularies.get(catalogue);
+  if (!found) {
+    const dishTokens = new Map([...catalogue.dishes.values()].map(d => [d.id, new Set(tokens(d.name))]));
+    const uses = new Map<string, number>();
+    for (const words of dishTokens.values()) for (const w of words) uses.set(w, (uses.get(w) ?? 0) + 1);
+    const names = [...new Set([...catalogue.dishes.values()].map(d => plainName(d.name)))].map(tokens);
+    found = { dishTokens, names, vocabulary: new Set([...uses].sort((a, b) => b[1] - a[1]).map(([w]) => w)) };
+    vocabularies.set(catalogue, found);
+  }
+  return found;
+}
+
+export const vocabularyOf = (catalogue: Catalogue): ReadonlySet<string> => index(catalogue).vocabulary;
+
+/** Finishes the word someone is still typing: "bir" becomes "biryani". The start of the text never changes. */
+export function finishWord(catalogue: Catalogue, text: string): string {
+  const typing = /(?:^|\s)([a-z]{2,})$/i.exec(text)?.[1]?.toLowerCase(), { vocabulary } = index(catalogue);
+  if (!typing || vocabulary.has(typing) || NOISE.has(typing)) return text;
+  const full = [...vocabulary].find(w => w.startsWith(typing));
+  return full ? text + full.slice(typing.length) : text;
+}
+
+/** Cuts "idli sambar medu vada" where one dish ends and the next begins. Returns nothing when a piece is not clearly a dish, so "paneer dosa" stays whole. */
+function dishesIn(words: string[], names: string[][]): string[][] | undefined {
+  const pieces: string[][] = [];
+  for (let at = 0; at < words.length; ) {
+    let end = words.length;
+    while (end > at && !names.some(name => words.slice(at, end).every(w => name.includes(w)))) end--;
+    const piece = words.slice(at, end), [only] = piece;
+    // One word is a dish when it is the noun: "dosa", "biryani", "dabeli". "Paneer" and "butter" describe one.
+    if (!only || piece.length === 1 && !names.filter(name => name.includes(only)).every(name => name.at(-1) === only)) return undefined;
+    pieces.push(piece); at = end;
+  }
+  return pieces;
+}
+
+/** The dishes a sentence names, when it names more than one: "two idli sambar and a medu vada". Text is empty when nothing separates them. */
+export function partsOf(query: string, catalogue: Catalogue): { text: string; words: string[] }[] {
+  const { names, vocabulary } = index(catalogue);
+  const parts = latin(query).text.split(/[,&+]|\b(?:and|aur|plus|with)\b/i).flatMap(text => {
+    const { words } = understand(text, catalogue, vocabulary), pieces = dishesIn(words, names) ?? [words];
+    return pieces.map(piece => ({ text: pieces.length > 1 ? '' : text, words: piece }));
+  }).filter(p => p.words.length);
+  return parts.filter((p, i) => parts.findIndex(q => q.words.join() === p.words.join()) === i).slice(0, 5);
+}
+
+export function card(dish: Dish, restaurant: Restaurant, profile: Profile, orderedBefore = 0): DishCard {
+  return {
+    dish_id: dish.id, name: dish.name, restaurant_id: restaurant.id, restaurant_name: restaurant.name, price: dish.price, veg_type: dish.vegType,
+    jain_friendly: dish.jainFriendly, spice_level: dish.spiceLevel, allergens: dish.allergens, rating: dish.rating, prep_minutes: dish.prepMinutes,
+    eta_minutes: etaMinutes(dish.prepMinutes, restaurant, profile), ordered_before: orderedBefore,
+  };
+}
+
+interface Row { dish: Dish; restaurant: Restaurant; eta: number; text: number }
+
+/** One dish can win twice ("Here soonest, costs least"). Spare places go to a different dish that is still good. */
+function pickThree(matches: Row[], history: ReadonlyMap<string, number>, order: Record<Sort, (a: Row, b: Row) => number>) {
+  const picks: { row: Row; label: string }[] = [], base = (r: Row) => plainName(r.dish.name);
+  const add = (row: Row | undefined, label: string) => {
+    const already = picks.find(p => p.row === row);
+    if (already) already.label += `, ${label.toLowerCase()}`; else if (row && picks.length < 3) picks.push({ row, label });
+  };
+  add(matches.filter(r => history.has(r.dish.id)).sort((a, b) => history.get(b.dish.id)! - history.get(a.dish.id)!)[0], 'Your usual');
+  for (const [by, label] of [['rating', 'Best rated'], ['fastest', 'Here soonest'], ['cheapest', 'Costs least']] as const) add([...matches].sort(order[by])[0], label);
+  for (const r of matches) if (!picks.some(p => base(p.row) === base(r))) add(r, 'Something different');
+  for (const r of matches) if (!picks.some(p => p.row === r)) add(r, 'Also a good match');
+  return picks;
+}
+
+export function search(catalogue: Catalogue, profile: Profile, cartRules: { diet?: Diet | null; allergens?: Allergen[] }, input: SearchInput, history: ReadonlyMap<string, number> = new Map()): SearchResult & { rules: Rules; stated: Allergen[]; spans: Span[] } {
+  const { vocabulary, dishTokens } = index(catalogue);
+  const u = understand(input.query ?? '', catalogue, vocabulary);
+  const stated = [...new Set([...(input.excludeAllergens ?? []), ...u.allergens])];
+  const rules = tighten(profile, { diet: strictest(input.orderDiet, cartRules.diet), allergens: [...(cartRules.allergens ?? []), ...stated] });
+
+  const cuisineAsked = input.cuisine?.trim();
+  const cuisine = cuisineAsked ? understand(cuisineAsked, catalogue, vocabulary).cuisine ?? cuisineAsked : u.cuisine;
+  // A cuisine we don't list ("Mughlai platter", "Biryani") may still be a dish word.
+  const knownCuisine = cuisine && [...catalogue.restaurants.values()].find(r => r.cuisine.toLowerCase() === cuisine.toLowerCase())?.cuisine;
+  if (cuisine && !knownCuisine) for (const w of tokens(cuisine)) (vocabulary.has(w) ? u.words : u.unknown).push(w);
+
+  const f = {
+    maxPrice: input.maxPrice ?? u.maxPrice, maxEta: input.maxEtaMinutes ?? u.maxEta, spice: input.spice ?? u.spice, quantity: input.quantity ?? 1,
+    minRating: input.minRating, sort: input.sort ?? u.sort ?? 'best',
+  };
+  // "Veg starters" narrows one search. A diet stated for the whole order is a rule, handled above.
+  const lookFor = strictest(input.diet, u.diet);
+
+  const applied: SearchResult['applied'] = { city: profile.city, diet: rules.diet, travel_speed_kmh: config.travelKmh };
+  if (rules.allergens.length) applied.avoiding = rules.allergens;
+  if (u.words.length) applied.words = u.words;
+  if (knownCuisine) applied.cuisine = knownCuisine;
+  if (lookFor && lookFor !== 'nonveg') applied.only = lookFor; else if (u.nonvegOnly) applied.only = 'nonveg';
+  if (f.maxPrice !== undefined) applied.max_price = f.maxPrice;
+  if (f.maxEta !== undefined) applied.max_eta_minutes = f.maxEta;
+  if (f.spice) applied.spice = f.spice;
+  if (f.minRating !== undefined) applied.min_rating = f.minRating;
+  if (f.quantity > 1) applied.quantity = f.quantity;
+  const understood = { applied, rules, stated, spans: u.spans };
+
+  const city = catalogue.inCity(profile.city);
+  const rows: Row[] = city.flatMap(restaurant => catalogue.menu(restaurant.id).map(dish => ({
+    dish, restaurant, eta: etaMinutes(dish.prepMinutes, restaurant, profile),
+    text: u.words.length ? u.words.filter(w => dishTokens.get(dish.id)!.has(w)).length / u.words.length : 1,
+  })));
+  const scope = u.restaurantIds ? new Set(u.restaurantIds) : undefined;
+  const place = (r: Row) => (!knownCuisine || r.restaurant.cuisine === knownCuisine) && (!scope || scope.has(r.restaurant.id));
+  const kind = (r: Row) => (!lookFor || problems(r.dish, r.restaurant, { ...rules, diet: lookFor, allergens: [] }).every(p => p.code !== 'DIET_BLOCKED')) && (!u.nonvegOnly || r.dish.vegType === 'nonveg');
+  const wanted = (r: Row) => r.text === 1 && place(r) && kind(r);
+  const nothingKnown = !!u.missingRestaurant || (u.unknown.length > 0 && !u.words.length && !knownCuisine);
+
+  const excluded = { allergen: 0, diet: 0, closed: 0 }, blockers = new Set<Allergen>();
+  const asked = nothingKnown ? [] : rows.filter(wanted);
+  const safeRow = (r: Row) => problems(r.dish, r.restaurant, rules).length === 0;
+  const safe = asked.filter(r => {
+    const code = problems(r.dish, r.restaurant, rules)[0]?.code;
+    if (code === 'ALLERGEN_BLOCKED') { excluded.allergen++; r.dish.allergens.filter(a => rules.allergens.includes(a)).forEach(a => blockers.add(a)); }
+    else if (code === 'DIET_BLOCKED') excluded.diet++; else if (code) excluded.closed++;
+    return !code;
+  });
+  const cost = (r: Row) => r.dish.price * f.quantity;
+  const fits = {
+    price: (r: Row) => f.maxPrice === undefined || cost(r) <= f.maxPrice, time: (r: Row) => f.maxEta === undefined || r.eta <= f.maxEta,
+    spice: (r: Row) => spiceOk(r.dish.spiceLevel, f.spice), rating: (r: Row) => f.minRating === undefined || r.restaurant.rating >= f.minRating,
+  };
+  const fitsAll = (r: Row) => Object.values(fits).every(ok => ok(r));
+  const matches = safe.filter(fitsAll);
+
+  // Past favourites first, then a blend of rating and speed; dishes over the usual budget sink.
+  const score = (r: Row) => (history.has(r.dish.id) ? 2 : 0) + r.dish.rating / 5 + r.restaurant.rating / 10 - r.eta / 100 - (profile.budget !== null && f.maxPrice === undefined && cost(r) > profile.budget ? 1 : 0);
+  const order: Record<Sort, (a: Row, b: Row) => number> = {
+    best: (a, b) => score(b) - score(a), fastest: (a, b) => a.eta - b.eta || score(b) - score(a),
+    cheapest: (a, b) => a.dish.price - b.dish.price || score(b) - score(a), rating: (a, b) => b.dish.rating - a.dish.rating || score(b) - score(a),
+  };
+  matches.sort(order[f.sort]);
+  const toCard = (r: Row) => card(r.dish, r.restaurant, profile, history.get(r.dish.id) ?? 0);
+
+  const kitchen = (g: Row[]) => {
+    const r = g[0]!.restaurant;
+    return { restaurant_id: r.id, name: r.name, cuisine: r.cuisine, rating: r.rating, about: r.about, distance_km: Math.round(distanceKm(r, profile) * 10) / 10, dishes: g.map(toCard) };
+  };
+
+  // "Two idli sambar and a medu vada" names two dishes. No dish is both, so look for one kitchen that has each of them.
+  const parts = asked.length || nothingKnown ? [] : partsOf(input.query ?? '', catalogue).filter(p => p.words.every(w => u.words.includes(w)));
+  if (parts.length > 1) {
+    const each = parts.map(p => rows.filter(r => p.words.every(w => dishTokens.get(r.dish.id)!.has(w)) && place(r) && kind(r)));
+    const open = each.map(list => list.filter(r => safeRow(r) && fits.time(r) && fits.spice(r) && fits.rating(r)));
+    const total = (set: Row[]) => set.reduce((n, r) => n + r.dish.price, 0), sum = (set: Row[]) => set.reduce((n, r) => n + score(r), 0), slowest = (set: Row[]) => Math.max(...set.map(r => r.eta));
+    const sets = (by: Sort) => city.map(k => open.flatMap(list => list.filter(r => r.restaurant === k).sort(order[by])[0] ?? [])).filter(set => set.length === parts.length);
+    const affordable = (set: Row[]) => f.maxPrice === undefined || total(set) <= f.maxPrice, cheapest = sets('cheapest');
+    const best = sets(f.sort).map(set => affordable(set) ? set : cheapest.find(c => c[0]!.restaurant === set[0]!.restaurant)!).filter(affordable)
+      .sort((a, b) => (f.sort === 'cheapest' ? total(a) - total(b) : f.sort === 'fastest' ? slowest(a) - slowest(b) : 0) || sum(b) - sum(a));
+    const names = parts.map(p => p.words.join(' ')), all = `${names.length === 2 ? 'both ' : ''}${list(names, 'and')}`;
+    applied.dishes = names;
+    if (best[0]) return {
+      message: `${best.length} ${best.length === 1 ? 'restaurant' : 'restaurants'} in ${profile.city} can send ${all} together. The picks are one of each from ${best[0][0]!.restaurant.name}. Add each of them.`,
+      total_matches: best.flat().length, picks: best[0].map(r => ({ ...toCard(r), label: 'From the same place' })), restaurants: best.slice(0, input.limit ?? 8).map(kitchen), alternatives: [], excluded, ...understood,
+    };
+    const nearest = open.flatMap(list => list.sort(order[f.sort])[0] ?? []);
+    if (nearest.length) {
+      const missing = names.flatMap((name, i) => open[i]!.length ? [] : [`${!each[i]!.length ? `No restaurant in ${profile.city} sells ${name}` : `No ${name} in ${profile.city} is right for this user`}.`]);
+      const why = missing.length ? missing.join(' ') : cheapest.length ? `${all[0]!.toUpperCase()}${all.slice(1)} from one place comes to at least ${inr(Math.min(...cheapest.map(total)))}.` : `No single restaurant in ${profile.city} has ${all}, and one order comes from one restaurant.`;
+      return { message: `${why} Safe alternatives are listed; tell the user this is only part of what they asked for.`, total_matches: 0, picks: [], restaurants: [], alternatives: nearest.map(toCard), excluded, ...understood };
+    }
+  }
+
+  const picks = pickThree(matches, history, order).map(({ row, label }) => ({ ...toCard(row), label }));
+
+  const groups = new Map<string, Row[]>();
+  for (const r of matches) { const g = groups.get(r.restaurant.id); if (g) g.push(r); else groups.set(r.restaurant.id, [r]); }
+  const restaurants = [...groups.values()].slice(0, input.limit ?? 8).map(g => kitchen(g.slice(0, DISHES_PER_RESTAURANT)));
+
+  // Nothing fits: say why, and offer the nearest safe thing instead of an empty list.
+  const label = [...u.words, ...u.unknown].join(' ') || (knownCuisine ? /Indian|Chinese/.test(knownCuisine) ? `${knownCuisine} food` : knownCuisine === 'Healthy' ? 'healthy food' : knownCuisine.toLowerCase() : 'dishes');
+  let message: string, alternatives: DishCard[] = [];
+  if (matches.length) {
+    message = `${matches.length} ${matches.length === 1 ? 'dish fits' : 'dishes fit'} in ${profile.city}.`;
+    if (u.unknown.length) message += ` Nothing matched "${u.unknown.join(' ')}", so that word was ignored.`;
+  } else {
+    if (u.missingRestaurant) message = `There is no restaurant called "${u.missingRestaurant}" in ${profile.city}.`;
+    else if (!asked.length) message = scope && !city.some(r => scope.has(r.id)) ? `That restaurant does not deliver in ${profile.city}.` : `No restaurant in ${profile.city} sells ${label}.`;
+    else if (!safe.length) message = excluded.allergen ? `Every match for ${label} is unavailable to this user: ${excluded.allergen} contain ${words([...blockers])}${excluded.diet ? `, ${excluded.diet} do not fit their diet` : ''}${excluded.closed ? `, ${excluded.closed} are from closed restaurants` : ''}.`
+      : excluded.diet ? `No ${label} in ${profile.city} fits this user's diet.` : `Restaurants serving ${label} are closed right now.`;
+    else {
+      const hints = [];
+      if (f.maxEta !== undefined && !safe.some(fits.time)) hints.push(`the soonest takes ${Math.min(...safe.map(r => r.eta))} minutes`);
+      if (f.maxPrice !== undefined && !safe.some(fits.price)) hints.push(`the cheapest comes to ${inr(Math.min(...safe.map(cost)))}`);
+      message = `${safe.length} safe ${safe.length === 1 ? 'dish matches' : 'dishes match'} ${label}, but not every limit${hints.length ? `: ${hints.join(' and ')}` : ''}.`;
+    }
+    const number = u.missingRestaurant?.match(/\d+$/)?.[0], similar = number ? city.find(r => r.name.endsWith(` ${number}`)) : undefined;
+    if (similar) message += ` The closest name is ${similar.name} (${similar.id}).`;
+    // The last word names the dish ("masala dosa" is a dosa), so it counts for more than the rest.
+    const head = u.words.at(-1), askedIds = new Set(asked.map(r => r.dish.id)), askedCuisines = new Set(asked.map(r => r.restaurant.cuisine));
+    const near = (r: Row) => (similar && r.restaurant === similar ? 8 : 0) + (askedIds.has(r.dish.id) ? 4 : 0) + (u.words.length ? r.text : 0) + (head && dishTokens.get(r.dish.id)!.has(head) ? 4 : 0) + (askedCuisines.has(r.restaurant.cuisine) ? 3 : 0) + (fits.price(r) ? 2 : 0) + (fits.time(r) ? 1 : 0) + (fits.spice(r) ? 1 : 0) + (kind(r) ? 2 : 0);
+    const seen = new Set<string>();
+    // When what they asked for can't be had at all, the price and time they named still hold for what we offer instead.
+    // When it can, only dearer or slower, that nearest match stays in and the message says by how much it misses.
+    let within = rows.filter(safeRow);
+    if (!safe.length) for (const keep of [fits.price, fits.time]) if (within.some(keep)) within = within.filter(keep);
+    const tooDear = !safe.length && within.length > 0 && !within.some(fits.price);
+    if (tooDear) message += ` Nothing else that is safe for this user fits ${inr(f.maxPrice!)} either: the cheapest comes to ${inr(Math.min(...within.map(cost)))}.`;
+    alternatives = within.sort((a, b) => (tooDear ? cost(a) - cost(b) : 0) || near(b) - near(a) || score(b) - score(a))
+      .filter(r => { const base = plainName(r.dish.name); return !seen.has(base) && seen.add(base); }).slice(0, 5).map(toCard);
+    if (alternatives.length) message += ' Safe alternatives are listed; tell the user these are not what they asked for.';
+  }
+
+  return { message, total_matches: matches.length, picks, restaurants, alternatives, excluded, ...understood };
+}

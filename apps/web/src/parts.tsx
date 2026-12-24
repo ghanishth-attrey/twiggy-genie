@@ -1,0 +1,67 @@
+import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
+import { bowlMarkup } from './bowls.ts';
+import { ALLERGENS, CITIES, DIETS, inr, phone, still } from './format.ts';
+import { set } from './store.ts';
+import type { Profile } from './types.ts';
+
+/** Every dish is drawn, looking straight down into a steel katori. */
+export function Bowl({ dish, className = 'bowl' }: { dish: string; className?: string }) {
+  const id = useId(), html = useMemo(() => ({ __html: bowlMarkup(dish, id) }), [dish, id]);
+  return <svg className={className} viewBox="0 0 100 104" aria-hidden="true" dangerouslySetInnerHTML={html} />;
+}
+export const Mark = ({ type }: { type: string }) => <span className={type === 'veg' ? 'veg' : type === 'egg' ? 'nv egg' : 'nv'} role="img" aria-label={type === 'veg' ? 'Vegetarian' : type === 'egg' ? 'Contains egg' : 'Non-vegetarian'} />;
+
+/** Sends a copy of the drawing in an arc to the tiffin, or to the bar that stands for it on a phone. */
+export function fly(from: Element | null | undefined) {
+  const to = document.querySelector(phone() ? '.peek' : '#tiers');
+  if (still() || !from || !to) return;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect(), copy = from.cloneNode(true) as SVGElement;
+  copy.classList.add('fly'); Object.assign(copy.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px` });
+  document.body.append(copy);
+  const x = b.left + b.width / 2 - a.left - a.width / 2, y = b.top - a.top - a.height / 2;
+  copy.animate([{ transform: 'none' }, { transform: `translate(${x * .55}px,${Math.min(y, 0) - 110}px) scale(1.05) rotate(70deg)`, offset: .5 }, { transform: `translate(${x}px,${y}px) scale(.45) rotate(170deg)` }], { duration: 560, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'forwards' });
+  setTimeout(() => copy.remove(), 560);
+}
+
+export function Sheet({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null), id = useId();
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className={wide ? 'sheet wide' : 'sheet'} aria-labelledby={id} onClose={() => set({ dialog: null, menu: null })} onClick={e => { if (e.target === ref.current) ref.current?.close(); }}>
+      <div className="inner">
+        <header><h2 id={id}>{title}</h2><button type="button" className="quiet" onClick={() => ref.current?.close()}>Close</button></header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+const Option = ({ type, name, value, label, on, onChange }: { type: 'radio' | 'checkbox'; name: string; value: string; label: string; on: boolean; onChange: (on: boolean) => void }) =>
+  <label><input type={type} name={name} value={value} checked={on} onChange={e => onChange(e.target.checked)} /><span>{label}</span></label>;
+
+export interface Rules { diet: string; allergens: string[]; other: string; city: string; budget: number; address?: string }
+export const rulesFrom = (p: Profile): Rules => ({ diet: p.diet, allergens: [...p.allergens], other: p.unverifiedAllergens.join(', '), city: p.city, budget: p.budget ?? 500, address: p.address });
+export const toProfile = (r: Rules) => ({ diet: r.diet, allergens: [...r.allergens, ...r.other.split(',').map(x => x.trim()).filter(Boolean)], city: r.city, budget: r.budget, ...(r.address && { address: r.address }) });
+
+/** Shared by the first screen, the rules sheet and the page friends see. */
+export function RulesFields({ rules, onChange, parts = ['diet', 'allergens', 'city', 'budget'] }: { rules: Rules; onChange: (r: Rules) => void; parts?: string[] }) {
+  const id = useId();
+  return <>
+    {parts.includes('diet') && <fieldset><legend>What you eat</legend><div className="opts">{Object.entries(DIETS).map(([k, l]) => <Option key={k} type="radio" name={`${id}diet`} value={k} label={l} on={rules.diet === k} onChange={() => onChange({ ...rules, diet: k })} />)}</div></fieldset>}
+    {parts.includes('allergens') && <fieldset><legend>Never include</legend>
+      <div className="opts">{Object.entries(ALLERGENS).map(([k, l]) => <Option key={k} type="checkbox" name={`${id}allergen`} value={k} label={l} on={rules.allergens.includes(k)} onChange={on => onChange({ ...rules, allergens: on ? [...rules.allergens, k] : rules.allergens.filter(a => a !== k) })} />)}</div>
+      <label className="line" htmlFor={`${id}other`}>Anything else you must avoid</label>
+      <input id={`${id}other`} className="field" value={rules.other} maxLength={120} placeholder="Sesame, mustard" autoComplete="off" onChange={e => onChange({ ...rules, other: e.target.value })} />
+      {rules.other.trim() && <p className="hint">Menus don't list these, so Genie can't check for them. It will tell you each time.</p>}
+    </fieldset>}
+    {parts.includes('city') && <fieldset><legend>Deliver to</legend><div className="opts">{CITIES.map(c => <Option key={c} type="radio" name={`${id}city`} value={c} label={c} on={rules.city === c} onChange={() => onChange({ ...rules, city: c, address: undefined })} />)}</div></fieldset>}
+    {parts.includes('address') && <div><label className="line" htmlFor={`${id}address`}>Address in {rules.city}</label>
+      <input id={`${id}address`} className="field" value={rules.address ?? ''} maxLength={200} placeholder="House, street, area" autoComplete="street-address" onChange={e => onChange({ ...rules, address: e.target.value })} /></div>}
+    {parts.includes('budget') && <fieldset><legend><label htmlFor={`${id}budget`}>Usual budget: <output>{inr(rules.budget)}</output></label></legend><input id={`${id}budget`} type="range" min="100" max="2000" step="50" value={rules.budget} onChange={e => onChange({ ...rules, budget: Number(e.target.value) })} /></fieldset>}
+  </>;
+}
+
+const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+export const Send = () => <Icon d="M4 12h15M13 5.5 19.5 12 13 18.500" />;
+export const Mic = () => <Icon d="M12 3.200a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3ZM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" />;
+export const Stop = () => <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="6.500" y="6.500" width="11" height="11" rx="2" fill="currentColor" /></svg>;

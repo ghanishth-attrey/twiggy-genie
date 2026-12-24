@@ -1,0 +1,215 @@
+import { useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
+import { api, Refused, stream } from './api.ts';
+import { clink, list, still, toYou } from './format.ts';
+import type { Cart, Dish, Group, Look, Menu, Moment, Order, Preview, Profile, SearchData, Step, Turn, User } from './types.ts';
+import { voice } from './voice.ts';
+
+/** Everything the page knows. Components read it with useApp; only the functions below change it. */
+export interface State {
+  stage: 'loading' | 'out' | 'in' | 'unreachable'; genie: boolean;
+  user: User; profile: Profile; cart: Cart; preview: (Preview & { signature: string; secondLatch?: boolean }) | null; order: Order | null; group: Group | null;
+  turns: Turn[]; busy: boolean; moment: Moment | null; sound: boolean; dialog: Dialog | null; tiffinUp: boolean; menu: Menu | null; toast: string;
+  /** The last message was spoken, so the reply is spoken too. */
+  aloud: boolean; draft: string;
+  /** Has an account, so the first screen opens on "Log in". */
+  member: boolean;
+}
+export type Dialog = 'rules' | 'friends' | 'connect' | 'orders' | 'keep' | 'menu';
+
+const EMPTY: Cart = { message: '', restaurant_id: null, restaurant_name: null, items: [], item_count: 0, total: 0, eta_minutes: null, warnings: [], version: -1 };
+let state: State = {
+  stage: 'loading', genie: true, user: { name: '', email: null }, profile: undefined as unknown as Profile, cart: EMPTY, preview: null, order: null, group: null, turns: [], busy: false, moment: null,
+  sound: localStorage.getItem('twiggy-sound') === 'on', dialog: null, tiffinUp: false, menu: null, toast: '', aloud: false, draft: '', member: false,
+};
+const listeners = new Set<() => void>();
+export const get = () => state;
+export function set(patch: Partial<State>) { state = { ...state, ...patch }; listeners.forEach(l => l()); }
+export const useApp = <T>(pick: (s: State) => T): T => useSyncExternalStore(l => { listeners.add(l); return () => listeners.delete(l); }, () => pick(state));
+
+/* ---------- small helpers ---------- */
+const newTurn = (said: string, extra: Partial<Turn> = {}): Turn => ({ id: crypto.randomUUID(), said, spans: [], reply: '', steps: [], news: [], at: Date.now(), ...extra });
+const patchTurn = (id: string, change: (t: Turn) => Partial<Turn>) => set({ turns: state.turns.map(t => t.id === id ? { ...t, ...change(t) } : t) });
+const signature = (c: Pick<Cart, 'items' | 'total'>) => JSON.stringify([c.total, c.items.map(i => [i.dish_id, i.quantity, i.for ?? ''])]);
+const finished = (o: Order | null) => !o || o.status === 'DELIVERED' || o.status === 'CANCELLED';
+let toastTimer = 0;
+export function toast(text: string) { clearTimeout(toastTimer); set({ toast: text }); toastTimer = window.setTimeout(() => set({ toast: '' }), 6000); }
+
+/** Any change to the tiffin wipes the painted code, because that preview can no longer be ordered. */
+function setCart(cart: Cart) {
+  // Genie's reply and the live feed both bring the tiffin, and the slower one can be out of date by the time it lands.
+  if (cart.version < state.cart.version) return;
+  set({ cart, ...(state.preview && state.preview.signature !== signature(cart) && { preview: null }) });
+}
+function setPreview(p: Preview) { set({ preview: { ...p, signature: signature(p) } }); clink(state.sound, 1300); }
+
+/** Runs an action, and turns a refusal into a sentence on the page. */
+async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
+  try { return await work(); } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    if (error.status === 401) signedOut(true); else toast(toYou(error.message));
+    return undefined;
+  }
+}
+
+/* ---------- arriving and leaving ---------- */
+let live: EventSource | undefined;
+export async function arrive() {
+  try {
+    const [{ user, profile }, health] = await Promise.all([api<{ user: User; profile: Profile }>('/me'), api<{ genie: boolean }>('/health')]);
+    set({ user, profile, genie: health.genie });
+    const [cart, chat] = await Promise.all([api<Cart>('/cart'), api<{ confirmation_id: string | null; turns: { id: string; text: string; reply: string; steps: Step[]; at: string }[] }>('/chat')]);
+    const turns = chat.turns.map(t => newTurn(t.text, { id: t.id, reply: t.reply, steps: t.steps, at: Date.parse(t.at) })), kept = turns.at(-1)?.steps.findLast(s => s.tool === 'preview_order' && s.ok)?.data as Preview | undefined;
+    set({ stage: 'in', turns, cart, preview: kept && kept.confirmation_id === chat.confirmation_id && Date.parse(kept.expires_at) > Date.now() && signature(kept) === signature(cart) ? { ...kept, signature: signature(kept) } : null });
+    follow(); void refreshMoment();
+  } catch (error) { set({ stage: error instanceof Refused && error.status === 401 ? 'out' : 'unreachable' }); }
+}
+function signedOut(expired = false) {
+  const member = !!state.user.email;
+  live?.close(); voice.quiet(); set({ stage: 'out', member, turns: [], cart: EMPTY, preview: null, order: null, group: null, dialog: null, moment: null, draft: '', toast: '' });
+  if (expired) toast(member ? 'Your session ended. Log in to carry on. Your tiffin is safe.' : 'Your trial ended. Start again whenever you like.');
+}
+export async function signIn(path: 'signup' | 'login' | 'trial', body: object) { await api(`/auth/${path}`, { body }); set({ stage: 'loading' }); await arrive(); }
+export async function keepAccount(body: object) { const { user } = await api<{ user: User }>('/auth/keep', { body }); set({ user, dialog: null }); toast('Saved. Your rules, tiffin and past orders are yours now.'); }
+export async function signOut() { await attempt(() => api('/auth/logout', { method: 'POST' })); signedOut(); }
+export const refreshMoment = async () => { const moment = await api<Moment>('/moment').catch(() => null); if (moment) set({ moment }); };
+
+/* ---------- live: friends, other assistants and every stage of an order ---------- */
+const NEWS: Record<string, (o: Order) => string> = {
+  ACCEPTED: o => `${o.restaurant_name} accepted your order.`, PREPARING: () => "They're cooking now, so it can't be cancelled any more.",
+  OUT_FOR_DELIVERY: () => 'Your food is on the way.', DELIVERED: () => 'Delivered. Enjoy your meal.', CANCELLED: () => 'Your order was cancelled.',
+};
+function follow() {
+  live?.close();
+  live = new EventSource('/api/live');
+  const on = (event: string, use: (data: any) => void) => live!.addEventListener(event, e => use(JSON.parse((e as MessageEvent<string>).data)));
+  on('cart', (cart: Cart) => { const more = cart.version > state.cart.version && state.cart.items.length && cart.item_count > state.cart.item_count && cart.items.find(i => i.for && !state.cart.items.some(j => j.dish_id === i.dish_id && j.for === i.for && j.quantity >= i.quantity)); setCart(cart); if (more) { toast(`${more.for} added ${more.name}.`); clink(state.sound); } });
+  on('group', ({ group }: { group: Group | null }) => set({ group }));
+  on('order', ({ order, first }: { order: Order; first: boolean }) => {
+    if (first && finished(order)) return;
+    const known = state.order?.order_id === order.order_id;
+    set({ order, ...(!known && { preview: null }) });
+    const line = !first && NEWS[order.status]?.(order), last = state.turns.at(-1);
+    if (!line) return;
+    clink(state.sound, 1700, .06);
+    if (last) patchTurn(last.id, t => ({ news: [...t.news, line] })); else set({ turns: [newTurn('', { news: [line] })] });
+    if (state.aloud && voiceFree()) voice.say(line);
+  });
+  live.onerror = () => { if (live?.readyState === EventSource.CLOSED) window.setTimeout(() => { if (state.stage === 'in') void arrive(); }, 3000); };
+}
+const voiceFree = () => !state.busy && !document.querySelector('.bar[data-phase=listening], .bar[data-phase=heard], .bar[data-phase=speaking]');
+
+/* ---------- talking to Genie ---------- */
+export async function ask(text: string, options: { aloud?: boolean; confirmationId?: string } = {}) {
+  const message = text.trim();
+  if (!message || state.busy) return;
+  voice.quiet(); // a tapped button answers for you, so the microphone closes
+  const turn = newTurn(message, { working: true }), first = !state.turns.length;
+  const begin = () => set({ turns: [...state.turns, turn], busy: true, aloud: !!options.aloud, draft: '', tiffinUp: false, dialog: null });
+  if (first && document.startViewTransition && !still()) document.startViewTransition(() => flushSync(begin)); else begin();
+  void api<Look>(`/look?q=${encodeURIComponent(message)}`).then(({ spans }) => patchTurn(turn.id, () => ({ spans }))).catch(() => {});
+
+  const change = (use: (t: Turn) => Partial<Turn>) => patchTurn(turn.id, use);
+  let reply = '', expects = false;
+  try {
+    await stream('/chat', { message, ...(options.confirmationId && { confirmation_id: options.confirmationId }) }, (event, data) => {
+      switch (event) {
+        case 'step': change(t => ({ steps: [...t.steps, data], waiting: undefined })); break;
+        case 'step_done':
+          change(t => ({ steps: t.steps.map(s => s.id === data.id ? data : s) }));
+          if (data.ok && data.tool === 'preview_order') setPreview(data.data);
+          if (data.tool === 'place_order') {
+            // Above the high-value line the first yes closes one latch and the server asks again.
+            if (data.ok) { set({ order: data.data, preview: null }); clink(state.sound, 1500); } else set({ preview: state.preview && /^Not ordered yet/.test(data.say) ? { ...state.preview, secondLatch: true } : null });
+          }
+          break;
+        case 'cart': setCart(data); break;
+        case 'text': reply += data.delta; change(t => ({ reply: t.reply + data.delta, waiting: undefined })); break;
+        case 'waiting': change(() => ({ waiting: data.seconds })); break;
+        case 'done':
+          expects = data.awaiting_yes || /\?\s*$/.test(data.reply);
+          change(() => ({ reply: data.reply, simple: data.simple, stats: data.stats }));
+          break;
+        case 'error': reply = data.message; change(() => ({ problem: data.message })); break;
+      }
+    });
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    if (error.status === 401) return signedOut(true);
+    change(() => ({ problem: error.message }));
+  } finally { change(() => ({ working: false, waiting: undefined })); set({ busy: false }); }
+  // A spoken question gets a spoken answer, and if Genie asked something, it listens for the reply.
+  if (options.aloud && reply) voice.say(reply, () => { if (expects) voice.listen(words => void ask(words, { aloud: true })); });
+}
+/** The button and a spoken yes take the same road: Genie's code checks the id on the button and orders. */
+export const place = () => state.preview && ask('Yes, place the order', { confirmationId: state.preview.confirmation_id });
+export async function forget() { await attempt(() => api('/chat', { method: 'DELETE' })); set({ turns: [], dialog: null }); void refreshMoment(); }
+
+/** Runs the sentence again after someone drags a number or drops a word. No AI, so it can keep up with a finger. */
+let tuning: AbortController | undefined;
+export async function tune(id: string, text: string) {
+  tuning?.abort(); tuning = new AbortController();
+  try {
+    const { signal } = tuning, found = await api<Look>(`/look?q=${encodeURIComponent(text)}`, { signal });
+    patchTurn(id, () => ({ tuned: { note: toYou(found.message), dishes: found.dishes.length ? found.dishes.slice(0, 3) : found.alternatives, more: found.dishes.slice(3) } }));
+  } catch (error) { if (error instanceof Refused) toast(error.message); }
+}
+
+/* ---------- the tiffin ---------- */
+type AddOptions = { quantity?: number; mode?: 'add' | 'set'; replace_cart?: boolean };
+export async function pack(dish: Pick<Dish, 'dish_id' | 'name' | 'restaurant_name'>, options: AddOptions = {}): Promise<boolean> {
+  try {
+    const cart = await api<Cart>('/cart/items', { body: { dish_id: dish.dish_id, ...options } });
+    if (finished(state.order)) set({ order: null });
+    setCart(cart); clink(state.sound, options.mode === 'set' ? 2300 : 1900);
+    return true;
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    if (error.code !== 'DIFFERENT_RESTAURANT' || state.group) { toast(toYou(error.message)); return false; }
+    const ask = {
+      text: `Your tiffin is from ${state.cart.restaurant_name}, and one order comes from one kitchen. Start again with ${dish.restaurant_name}?`,
+      options: [{ label: 'Start again', dish: dish.name, run: () => { clearAsks(); void pack(dish, { ...options, replace_cart: true }); } }, { label: 'Keep my tiffin', run: clearAsks }],
+    }, last = state.turns.at(-1);
+    if (last) patchTurn(last.id, () => ({ asks: ask })); else set({ turns: [newTurn('', { asks: ask })] });
+    return false;
+  }
+}
+const clearAsks = () => set({ turns: state.turns.map(t => ({ ...t, asks: undefined })).filter(t => t.said || t.news.length) });
+export const setQuantity = (dish: Pick<Dish, 'dish_id' | 'name'>, quantity: number) => pack({ ...dish, restaurant_name: '' }, { quantity, mode: 'set' });
+export async function check() { const p = await attempt(() => api<Preview>('/orders/preview', { method: 'POST' })); if (p) setPreview(p); }
+export const reopen = () => set({ preview: null });
+export async function empty() { const cart = await attempt(() => api<Cart>('/cart', { method: 'DELETE' })); if (cart) setCart(cart); }
+export async function cancel() { const order = state.order && await attempt(() => api<Order>(`/orders/${state.order!.order_id}/cancel`, { method: 'POST' })); if (order) set({ order }); }
+export const clearOrder = () => { set({ order: null }); void refreshMoment(); };
+/** Packs a past order again. Each dish is checked against today's rules, menus and opening hours. */
+export async function again(order: Order) {
+  const mine = order.items.filter(i => !i.for), missed: string[] = []; let first = true;
+  for (const i of mine) {
+    try { setCart(await api<Cart>('/cart/items', { body: { dish_id: i.dish_id, quantity: i.quantity, ...(first && { replace_cart: true }) } })); first = false; }
+    catch (error) { if (!(error instanceof Refused)) throw error; missed.push(toYou(error.message)); }
+  }
+  set({ dialog: null, ...(finished(state.order) && { order: null }) });
+  toast(missed.length ? missed[0]! : `Packed your order from ${order.restaurant_name} again.`);
+}
+
+/* ---------- rules, menus, friends ---------- */
+export async function saveRules(rules: object) {
+  const saved = await attempt(() => api<{ profile: Profile }>('/me/profile', { method: 'PUT', body: rules }));
+  if (!saved) return;
+  set({ profile: saved.profile, dialog: null });
+  const cart = await attempt(() => api<Cart>('/cart')); if (cart) { set({ preview: null }); setCart(cart); }
+  if (saved.profile.unverifiedAllergens.length) toast(`Our menus don't list ${list(saved.profile.unverifiedAllergens, 'or')}, so Genie will remind you to ask the restaurant.`);
+  void refreshMoment();
+}
+export async function openMenu(restaurantId: string) { const menu = await attempt(() => api<Menu>(`/restaurants/${restaurantId}/menu`)); if (menu) set({ menu, dialog: 'menu', draft: '' }); }
+export async function openGroup(hostRules: boolean, name = '') { const r = await attempt(() => api<{ group: Group }>('/group', { body: { host_rules: hostRules, ...(name.trim() && { name }) } })); if (r) set({ group: r.group, ...(name.trim() && { user: { ...state.user, name: name.trim() } }) }); }
+export async function closeGroup() { if (await attempt(() => api('/group', { method: 'DELETE' }))) set({ group: null }); }
+export async function takeOut(guestId: string, dishId: string) { const cart = await attempt(() => api<Cart>(`/group/items?guest_id=${guestId}&dish_id=${dishId}`, { method: 'DELETE' })); if (cart) setCart(cart); }
+export function toggleSound() { const sound = !state.sound; localStorage.setItem('twiggy-sound', sound ? 'on' : 'off'); set({ sound }); clink(sound); }
+
+/* ---------- what each turn shows ---------- */
+export function cardsOf(turn: Turn): { note?: string; dishes: Dish[]; more: Dish[]; excluded?: SearchData['excluded']; packed: Cart['items'] } {
+  const search = turn.steps.findLast(s => s.tool === 'search_restaurants' && s.ok)?.data as SearchData | undefined, cart = turn.steps.findLast(s => s.tool === 'add_to_cart' && s.ok)?.data as Cart | undefined;
+  if (turn.tuned) return { ...turn.tuned, packed: [] };
+  return { dishes: search ? (search.picks.length ? search.picks : search.alternatives.slice(0, 3)) : [], more: [], excluded: search?.excluded, packed: cart?.items ?? [] };
+}
