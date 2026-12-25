@@ -46,6 +46,8 @@ const BUSY_FOR_MS = 180_000;
 const ASKS_TO_PLACE = /\b(((shall|should|can|may) i|(want|like) me to) (go ahead and )?(place|confirm|order|book) (it|this|that|(the|this|your) order)(?! (in|on|to|into|with|from))|(shall|should) i go ahead(?=\?)|order kar (du|doon|dun|doo))\b[^?]*\?\s*$/i;
 /** The model has no way to order, so if it says it did, that is wrong. */
 const CLAIMS_ORDERED = /\b(i('ve| have) (just )?(placed|ordered|confirmed)|(your |the )?order (has been|is|was) (now )?(placed|confirmed)|order placed|successfully (placed|ordered))\b/i;
+/** Saying food was added is only true if add_to_cart ran. */
+const CLAIMS_ADDED = /\b(i(['’]ve| have)?( just| now| also)? (added|packed|put|swapped)|(has|have) been (added|packed|swapped)|(add|pack) kar (diya|di|diye)|daal (diya|di|diye))\b/i;
 const WANTS_VEGAN = /(?<!\b(?:not|isn't|aren't|non)[ -](?:a |strictly )?)\bvegan\b/i;
 /** Wider than what the plain helper acts on: a reminder of past orders costs the model little. */
 const PAST = /\b(again|last|same|previous|regular|before|always|usually|normally|phir se|dobara|wahi|vahi)\b/;
@@ -172,11 +174,12 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           else if (usual) notes.push(`Their usual is ${name(usual)}.${others.length ? ` Less often they order ${others.map(name).join(' and ')}.` : ''} "My usual" means the ${usual.dish.name}: add one of it and preview it without asking which, unless they name another place. If any of these fits another request, offer it first.`);
         }
         messages.push({ role: 'user', content: `${situation({ now: ctx.now(), city: weather ? `${profile.city}, ${weather.say}` : profile.city, cart: brief('view_cart', cart), notes })}\n${message}` });
-        const history = past.flatMap(t => t.messages as Message[]), done = new Set<string>();
+        const history = past.flatMap(t => t.messages as Message[]), done = new Set<string>(), changed = () => steps.some(step => step.tool === 'add_to_cart' && step.ok);
+        let sentBack = false;
 
         for (let round = 1; ; round++) {
           let spoken = '', unchanged = false;
-          const voice = aloud(text => { const add = !spoken && reply && !/\s$/.test(reply) ? ` ${text}` : text; spoken += text; reply += add; emit('text', { delta: add }); });
+          const voice = aloud(text => { if (sentBack) return; const add = !spoken && reply && !/\s$/.test(reply) ? ` ${text}` : text; spoken += text; reply += add; emit('text', { delta: add }); });
           const allowTools = stats.tool_calls < config.genie.maxToolCalls && round < config.genie.maxModelCalls;
           const answer = await model.complete({ messages: [{ role: 'system', content: PROMPT }, ...history, ...messages], tools: link.tools, allowTools }, {
             onText: voice.hear, onWait: seconds => emit('waiting', { seconds }),
@@ -192,7 +195,17 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           stats.model = answer.model; stats.model_calls++; stats.tokens_in += answer.usage.input; stats.tokens_out += answer.usage.output;
           if (answer.usage.usd !== null) stats.usd = (stats.usd ?? 0) + answer.usage.usd;
           const calls = allowTools ? answer.calls : [];
-          if (!calls.length) break;
+          if (!calls.length) {
+            // It said it added a dish and didn't. The words are on screen already, so have it done, once, without saying it again.
+            const untrue = CLAIMS_ADDED.test(reply) && !changed() && !(cart.items.length && names(reply, cart.items));
+            if (untrue && allowTools && !sentBack) {
+              sentBack = true;
+              messages.push({ role: 'assistant', content: text }, { role: 'user', content: '[Twiggy: you said food was added, but add_to_cart was not called, so the cart has not changed. Call add_to_cart for exactly what you said, then preview_order.]' });
+              continue;
+            }
+            if (untrue) speak(hinglish ? 'Maaf kijiye, abhi tiffin mein kuch nahi daala hai.' : 'Sorry, nothing has been added to your tiffin yet.');
+            break;
+          }
           messages.push({ role: 'assistant', content: text || null, tool_calls: calls });
           for (const call of calls) {
             const { name, arguments: raw } = call.function;

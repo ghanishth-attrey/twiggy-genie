@@ -303,6 +303,22 @@ test('an allergy no menu lists is always admitted', async () => {
   assert.match((await say(u, 'biryani please, I am allergic to sesame')).reply, /menus don't list sesame, so I can't check for it.+Shall I place it/);
 });
 
+test('if the AI says it added food and did not, it is sent back to do it, or the truth is told', async () => {
+  const u = await user(), dish = await find(u, { query: 'chicken biryani' });
+  ai.next({ say: "I've added a chicken biryani to your cart." }, { use: [['add_to_cart', { dish_id: dish.dish_id }], ['preview_order']] }, { say: 'I have added a chicken biryani.' });
+  const mended = await say(u, 'a chicken biryani please');
+  assert.match(ai.seen.at(-2)!.messages.at(-1)!.content!, /add_to_cart was not called/);
+  assert.match(mended.reply, /^I've added a chicken biryani to your cart\. .*Shall I place it for ₹\d+\?$/); assert.equal(mended.reply.match(/added/g)!.length, 1, 'said once');
+  assert.equal((await u.must('view_cart')).item_count, 1); assert.equal(mended.done.awaiting_yes, true);
+
+  ai.next({ say: "Yes, I've added the chicken biryani." });
+  assert.doesNotMatch((await say(u, 'did you add it?')).reply, /nothing has been added/, 'true about what is already there'); assert.equal((await u.must('view_cart')).item_count, 1);
+
+  const other = await user(); ai.next({ say: "I've packed a biryani." }, { say: 'It is packed.' });
+  const corrected = await say(other, 'pack me a biryani');
+  assert.equal(corrected.reply, "I've packed a biryani. Sorry, nothing has been added to your tiffin yet."); assert.equal(corrected.done.awaiting_yes, false);
+});
+
 test('a model stuck in a loop is stopped', async () => {
   const u = await user();
   ai.next(...Array.from({ length: 7 }, (_, i) => ({ use: [['search_restaurants', { query: 'biryani' }], ['search_restaurants', { query: `dish ${i}`, limit: 1 }]] as [string, object][] })), { use: [['view_cart']] });
