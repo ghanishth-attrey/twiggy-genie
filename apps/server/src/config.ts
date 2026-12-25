@@ -34,10 +34,18 @@ export const config = {
 
   genie: {
     /** Tried in order. The next one steps in when a free plan runs out or a provider is down. */
-    models: (process.env.GENIE_MODELS ?? 'gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,groq:openai/gpt-oss-120b').split(',').map(m => m.trim()).filter(Boolean),
+    models: (
+      process.env.GENIE_MODELS ?? 'gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,groq:openai/gpt-oss-120b'
+    )
+      .split(',')
+      .map(m => m.trim())
+      .filter(Boolean),
     effort: process.env.GENIE_EFFORT ?? 'low',
     /** Names only this project uses, so a key set up on the machine for other work is never picked up. */
-    keys: { gemini: process.env.TWIGGY_GEMINI_KEY, groq: process.env.TWIGGY_GROQ_KEY } as Record<string, string | undefined>,
+    keys: { gemini: process.env.TWIGGY_GEMINI_KEY, groq: process.env.TWIGGY_GROQ_KEY } as Record<
+      string,
+      string | undefined
+    >,
     maxToolCalls: 12,
     maxModelCalls: 8,
     historyTurns: 10,

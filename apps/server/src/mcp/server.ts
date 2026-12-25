@@ -1,8 +1,14 @@
-import { createMcpHandler, McpServer, OAuthError, OAuthErrorCode, requireBearerAuth } from '@modelcontextprotocol/server';
+import {
+  createMcpHandler,
+  McpServer,
+  OAuthError,
+  OAuthErrorCode,
+  requireBearerAuth,
+} from '@modelcontextprotocol/server';
+import { verifyToken } from '../domain/accounts.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
-import { verifyToken } from '../domain/accounts.ts';
-import { operations, type Operation } from '../operations.ts';
+import { type Operation, operations } from '../operations.ts';
 
 const INSTRUCTIONS = `Twiggy orders food for the signed-in user. Their saved city, address, diet and allergies are enforced by the server, so never ask for them.
 The server can't hear this chat. If the user mentions an allergy here, telling them it is noted saves nothing: pass it as exclude_allergens in your next search_restaurants. From then on it is enforced for the whole order.
@@ -14,7 +20,13 @@ Never order something different from what was asked without saying so first.`;
 
 /** Refusals come back as tool results, not protocol errors, so the agent can read them and recover. */
 const refusal = (code: string, message: string, details: Record<string, unknown> = {}) => ({
-  isError: true, content: [{ type: 'text' as const, text: `${code}: ${message}${Object.keys(details).length ? `\n${JSON.stringify(details)}` : ''}` }],
+  isError: true,
+  content: [
+    {
+      type: 'text' as const,
+      text: `${code}: ${message}${Object.keys(details).length ? `\n${JSON.stringify(details)}` : ''}`,
+    },
+  ],
 });
 
 export function createMcp(ctx: Ctx) {
@@ -32,18 +44,31 @@ export function createMcp(ctx: Ctx) {
   const handler = createMcpHandler(() => {
     const server = new McpServer({ name: 'twiggy', title: 'Twiggy', version: '1.0.0' }, { instructions: INSTRUCTIONS });
     for (const [name, op] of Object.entries(operations) as [string, Operation][]) {
-      server.registerTool(name, { title: op.title, description: op.description, inputSchema: op.input, outputSchema: op.output, annotations: op.hints }, async (input, extra) => {
-        const userId = extra.http?.authInfo?.clientId;
-        if (!userId) return refusal('UNAUTHORIZED', 'Connect with a bearer token.');
-        try {
-          const result = await op.run(ctx, userId, input) as Record<string, unknown>;
-          return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
-        } catch (error) {
-          if (error instanceof DomainError) return refusal(error.code, error.message, error.details);
-          console.error(`${name} failed:`, error);
-          return refusal('INTERNAL', 'Something went wrong on our side. Nothing was ordered by this call. Check with view_cart or track_order before trying again.');
-        }
-      });
+      server.registerTool(
+        name,
+        {
+          title: op.title,
+          description: op.description,
+          inputSchema: op.input,
+          outputSchema: op.output,
+          annotations: op.hints,
+        },
+        async (input, extra) => {
+          const userId = extra.http?.authInfo?.clientId;
+          if (!userId) return refusal('UNAUTHORIZED', 'Connect with a bearer token.');
+          try {
+            const result = (await op.run(ctx, userId, input)) as Record<string, unknown>;
+            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+          } catch (error) {
+            if (error instanceof DomainError) return refusal(error.code, error.message, error.details);
+            console.error(`${name} failed:`, error);
+            return refusal(
+              'INTERNAL',
+              'Something went wrong on our side. Nothing was ordered by this call. Check with view_cart or track_order before trying again.',
+            );
+          }
+        },
+      );
     }
     return server;
   });
@@ -52,13 +77,17 @@ export function createMcp(ctx: Ctx) {
     const auth = await gate(request);
     if (auth instanceof Response) return auth;
     const accept = request.headers.get('accept') ?? '';
-    if (request.method !== 'POST' || (/application\/json/i.test(accept) && /text\/event-stream/i.test(accept))) return handler.fetch(request, { authInfo: auth });
+    if (request.method !== 'POST' || (/application\/json/i.test(accept) && /text\/event-stream/i.test(accept)))
+      return handler.fetch(request, { authInfo: auth });
     // The library refuses callers that do not say they read streams, such as curl or a plain script. They get the same answer as plain JSON.
     const headers = new Headers(request.headers);
     headers.set('accept', 'application/json, text/event-stream');
     const response = await handler.fetch(new Request(request, { headers }), { authInfo: auth });
     if (!response.headers.get('content-type')?.includes('text/event-stream')) return response;
     const answers = [...(await response.text()).matchAll(/^data: ?(\{.*)$/gm)].map(m => m[1]);
-    return new Response(answers.length === 1 ? answers[0] : `[${answers.join()}]`, { status: response.status, headers: { 'content-type': 'application/json' } });
+    return new Response(answers.length === 1 ? answers[0] : `[${answers.join()}]`, {
+      status: response.status,
+      headers: { 'content-type': 'application/json' },
+    });
   };
 }

@@ -1,0 +1,62 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "apps/**",
+      "evals/*",
+      "*.json",
+      "*.jsonc",
+      "*.ts",
+      "!**/dist",
+      "!**/public",
+      "!**/migrations",
+      "!package-lock.json"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": { "formatter": { "quoteStyle": "single", "arrowParentheses": "asNeeded" } },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        // TypeScript checks every array lookup here (noUncheckedIndexedAccess), so "!" marks the ones known to exist.
+        "noNonNullAssertion": "off",
+        "noDescendingSpecificity": "off"
+      },
+      "a11y": {
+        // Buttons inside our forms are meant to submit them, which is what a button does by default.
+        "useButtonType": "off",
+        // It wants a <fieldset> around every group. Ours are rows of plain buttons, not form fields.
+        "useSemanticElements": "off"
+      },
+      "correctness": {
+        // Effects in this app list what should run them again, which is sometimes less than everything they read.
+        "useExhaustiveDependencies": "off"
+      },
+      "suspicious": {
+        "useIterableCallbackReturn": { "level": "error", "options": { "checkForEach": false } }
+      }
+    }
+  },
+  "overrides": [
+    {
+      // Tests and evals read whatever JSON the server sends, on purpose without its types.
+      "includes": ["apps/server/test/**", "apps/server/scripts/**", "evals/**"],
+      "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
+    },
+    {
+      // The bar is an ARIA combobox: focus stays in the text box and the arrow keys move the highlight through the list.
+      "includes": ["apps/web/src/Bar.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noNoninteractiveElementToInteractiveRole": "off",
+            "noStaticElementInteractions": "off",
+            "useFocusableInteractive": "off",
+            "useKeyWithClickEvents": "off"
+          }
+        }
+      }
+    }
+  ]
+}

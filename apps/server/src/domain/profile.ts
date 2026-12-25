@@ -30,27 +30,62 @@ export interface Profile {
   budget: number | null;
 }
 
-const key = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{M}]+/gu, ' ').trim();
+const key = (s: unknown) =>
+  String(s ?? '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}]+/gu, ' ')
+    .trim();
 
 const DIET_WORDS: Record<string, Diet> = {
-  veg: 'veg', vegetarian: 'veg', 'pure veg': 'veg', vegan: 'veg', jain: 'jain', eggetarian: 'eggetarian', eggitarian: 'eggetarian',
-  nonveg: 'nonveg', 'non veg': 'nonveg', 'non vegetarian': 'nonveg', nonvegetarian: 'nonveg', omnivore: 'nonveg', any: 'nonveg', everything: 'nonveg', none: 'nonveg',
+  veg: 'veg',
+  vegetarian: 'veg',
+  'pure veg': 'veg',
+  vegan: 'veg',
+  jain: 'jain',
+  eggetarian: 'eggetarian',
+  eggitarian: 'eggetarian',
+  nonveg: 'nonveg',
+  'non veg': 'nonveg',
+  'non vegetarian': 'nonveg',
+  nonvegetarian: 'nonveg',
+  omnivore: 'nonveg',
+  any: 'nonveg',
+  everything: 'nonveg',
+  none: 'nonveg',
 };
 const CITY_WORDS: Record<string, City> = {
-  bangalore: 'Bengaluru', bengaluru: 'Bengaluru', bombay: 'Mumbai', mumbai: 'Mumbai', delhi: 'Delhi', 'new delhi': 'Delhi',
-  hyderabad: 'Hyderabad', madras: 'Chennai', chennai: 'Chennai', poona: 'Pune', pune: 'Pune',
+  bangalore: 'Bengaluru',
+  bengaluru: 'Bengaluru',
+  bombay: 'Mumbai',
+  mumbai: 'Mumbai',
+  delhi: 'Delhi',
+  'new delhi': 'Delhi',
+  hyderabad: 'Hyderabad',
+  madras: 'Chennai',
+  chennai: 'Chennai',
+  poona: 'Pune',
+  pune: 'Pune',
 };
 /** English, Hinglish and Hindi names for the things people avoid. */
 const NAMES: Record<Allergen, string> = {
   peanut: 'peanut groundnut moongfali mungfali moongphali singdana मूंगफली मूँगफली',
   tree_nut: 'cashew almond pistachio pista walnut hazelnut kaju badam akhrot काजू बादाम पिस्ता अखरोट',
-  dairy: 'dairy milk lactose paneer cheese butter cream curd yogurt yoghurt ghee doodh dahi malai makhan दूध दही घी मक्खन मलाई',
-  gluten: 'gluten wheat maida atta gehu गेहूं गेहूँ मैदा', soy: 'soy soya soybean सोया', egg: 'egg anda ande अंडा अंडे अण्डा',
-  shellfish: 'shellfish prawn shrimp crab lobster crustacean jhinga kekda झींगा केकड़ा', fish: 'fish machli machhli macchi मछली',
+  dairy:
+    'dairy milk lactose paneer cheese butter cream curd yogurt yoghurt ghee doodh dahi malai makhan दूध दही घी मक्खन मलाई',
+  gluten: 'gluten wheat maida atta gehu गेहूं गेहूँ मैदा',
+  soy: 'soy soya soybean सोया',
+  egg: 'egg anda ande अंडा अंडे अण्डा',
+  shellfish: 'shellfish prawn shrimp crab lobster crustacean jhinga kekda झींगा केकड़ा',
+  fish: 'fish machli machhli macchi मछली',
 };
 const ALLERGEN_WORDS: Record<string, Allergen[]> = {
-  'tree nut': ['tree_nut'], nut: ['peanut', 'tree_nut'], 'dry fruit': ['tree_nut'], seafood: ['shellfish', 'fish'],
-  ...Object.fromEntries(Object.entries(NAMES).flatMap(([allergen, names]) => names.split(' ').map(name => [name, [allergen as Allergen]]))),
+  'tree nut': ['tree_nut'],
+  nut: ['peanut', 'tree_nut'],
+  'dry fruit': ['tree_nut'],
+  seafood: ['shellfish', 'fish'],
+  ...Object.fromEntries(
+    Object.entries(NAMES).flatMap(([allergen, names]) => names.split(' ').map(name => [name, [allergen as Allergen]])),
+  ),
 };
 export const ALLERGEN_NAMES = Object.keys(ALLERGEN_WORDS);
 
@@ -62,12 +97,14 @@ export function allergenFor(word: string): Allergen[] | undefined {
 
 export function normaliseAllergens(input: unknown): { allergens: Allergen[]; unverified: string[] } {
   const words = Array.isArray(input) ? input : typeof input === 'string' ? input.split(/[,;]/) : [];
-  const allergens = new Set<Allergen>(), unverified = new Set<string>();
+  const allergens = new Set<Allergen>(),
+    unverified = new Set<string>();
   for (const word of words) {
     const k = key(word);
     if (!k || k === 'none' || k === 'no' || k === 'nil') continue;
     const known = allergenFor(k);
-    if (known) known.forEach(a => allergens.add(a)); else unverified.add(k.slice(0, 40));
+    if (known) known.forEach(a => allergens.add(a));
+    else unverified.add(k.slice(0, 40));
   }
   return { allergens: ALLERGENS.filter(a => allergens.has(a)), unverified: [...unverified].slice(0, 20) };
 }
@@ -78,14 +115,24 @@ export function normaliseAllergens(input: unknown): { allergens: Allergen[]; unv
  */
 export function readDiet(input: unknown): { diet?: Diet; allergens: Allergen[] } {
   const allergens = new Set<Allergen>();
-  const rest = ` ${key(input)} `.replace(/ (?:no|without) (tree nuts?|\S+)(?= )| (tree nut|\S+) free(?= )/g, (all, without?: string, free?: string) => {
-    const found = allergenFor(without ?? free!);
-    found?.forEach(a => allergens.add(a));
-    return found ? ' ' : all;
-  }).replace(/ (?:and|with|only|strict|strictly|food|diet)(?= )/g, '').trim();
+  const rest = ` ${key(input)} `
+    .replace(
+      / (?:no|without) (tree nuts?|\S+)(?= )| (tree nut|\S+) free(?= )/g,
+      (all, without?: string, free?: string) => {
+        const found = allergenFor(without ?? free!);
+        found?.forEach(a => allergens.add(a));
+        return found ? ' ' : all;
+      },
+    )
+    .replace(/ (?:and|with|only|strict|strictly|food|diet)(?= )/g, '')
+    .trim();
   if (!rest && allergens.size) return { allergens: [...allergens] };
   const diet = DIET_WORDS[rest];
-  if (!diet) throw new DomainError('INVALID_INPUT', `diet must be one of: ${DIETS.join(', ')}, vegan. Allergies go in the list of allergens.`);
+  if (!diet)
+    throw new DomainError(
+      'INVALID_INPUT',
+      `diet must be one of: ${DIETS.join(', ')}, vegan. Allergies go in the list of allergens.`,
+    );
   if (rest === 'vegan') allergens.add('dairy');
   return { diet, allergens: [...allergens] };
 }
@@ -98,27 +145,38 @@ export function normaliseCity(input: unknown): City {
 
 /** Turns whatever a client sends into a profile. Tolerant of spelling, never silent about safety. */
 export function parseProfile(raw: Record<string, unknown>, base?: Profile): Profile {
-  const stated = raw.diet == null ? undefined : readDiet(raw.diet), diet = stated?.diet ?? base?.diet ?? 'nonveg';
-  let { allergens, unverified } = raw.allergens == null
-    ? { allergens: base?.allergens ?? [], unverified: base?.unverifiedAllergens ?? [] }
-    : normaliseAllergens(raw.allergens);
-  if (stated?.allergens.length) allergens = ALLERGENS.filter(a => stated.allergens.includes(a) || allergens.includes(a));
+  const stated = raw.diet == null ? undefined : readDiet(raw.diet),
+    diet = stated?.diet ?? base?.diet ?? 'nonveg';
+  let { allergens, unverified } =
+    raw.allergens == null
+      ? { allergens: base?.allergens ?? [], unverified: base?.unverifiedAllergens ?? [] }
+      : normaliseAllergens(raw.allergens);
+  if (stated?.allergens.length)
+    allergens = ALLERGENS.filter(a => stated.allergens.includes(a) || allergens.includes(a));
 
-  const city = raw.city == null ? base?.city ?? 'Bengaluru' : normaliseCity(raw.city);
-  const moved = city !== base?.city, centre = CITY_CENTRE[city];
-  const coord = (v: unknown, limit: number) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit ? v : undefined;
-  const lat = coord(raw.lat, 90), lng = coord(raw.lng, 180);
+  const city = raw.city == null ? (base?.city ?? 'Bengaluru') : normaliseCity(raw.city);
+  const moved = city !== base?.city,
+    centre = CITY_CENTRE[city];
+  const coord = (v: unknown, limit: number) =>
+    typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit ? v : undefined;
+  const lat = coord(raw.lat, 90),
+    lng = coord(raw.lng, 180);
   const address = typeof raw.address === 'string' && raw.address.trim() ? raw.address.trim().slice(0, 200) : undefined;
 
   let budget = base?.budget ?? null;
   if (raw.budget !== undefined) {
     const n = raw.budget === null || raw.budget === '' ? null : Number(raw.budget);
-    if (n !== null && (!Number.isFinite(n) || n < 0)) throw new DomainError('INVALID_INPUT', 'budget must be a positive number of rupees.');
+    if (n !== null && (!Number.isFinite(n) || n < 0))
+      throw new DomainError('INVALID_INPUT', 'budget must be a positive number of rupees.');
     budget = n === null ? null : Math.round(n);
   }
   const here = lat !== undefined && lng !== undefined;
   return {
-    diet, allergens, unverifiedAllergens: unverified, city, budget,
+    diet,
+    allergens,
+    unverifiedAllergens: unverified,
+    city,
+    budget,
     address: address ?? (moved ? centre.address : base!.address),
     lat: here ? lat : moved ? centre.lat : base!.lat,
     lng: here ? lng : moved ? centre.lng : base!.lng,

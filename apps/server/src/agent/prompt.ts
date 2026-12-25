@@ -32,7 +32,12 @@ HOW YOU TALK
 - Answer in the user's language and script. If they write Hindi in English letters, do the same.
 - One order comes from one restaurant. If they want dishes no single restaurant has, say so and offer two orders.`;
 
-const clock = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', weekday: 'long' });
+const clock = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour: 'numeric',
+  minute: '2-digit',
+  weekday: 'long',
+});
 
 /** What changed since the model last looked. The user can edit the cart by hand between messages. */
 export function situation(s: { now: Date; city: string; cart: string; notes: string[] }): string {

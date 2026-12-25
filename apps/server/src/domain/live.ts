@@ -4,7 +4,12 @@ export class Live {
   on(userId: string, listener: () => void): () => void {
     const set = this.#listeners.get(userId) ?? new Set();
     this.#listeners.set(userId, set.add(listener));
-    return () => { set.delete(listener); if (!set.size && this.#listeners.get(userId) === set) this.#listeners.delete(userId); };
+    return () => {
+      set.delete(listener);
+      if (!set.size && this.#listeners.get(userId) === set) this.#listeners.delete(userId);
+    };
   }
-  changed(userId: string) { for (const listener of this.#listeners.get(userId) ?? []) listener(); }
+  changed(userId: string) {
+    for (const listener of this.#listeners.get(userId) ?? []) listener();
+  }
 }

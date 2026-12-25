@@ -3,7 +3,8 @@
  * Food and ordering words come from this list. Anything else is spelled out letter by letter, which is close
  * enough for the fuzzy dish search to recognise.
  */
-const WORDS: Record<string, string> = Object.fromEntries(`
+const WORDS: Record<string, string> = Object.fromEntries(
+  `
 आलू aloo|भाजी bhaji|भटूरे bhature|भटूरा bhature|भेल bhel|बिरयानी biryani|बिरियानी biryani|बाउल bowl|ब्राउनी brownie|बटर butter|चाट chaat|चिकन chicken|मुर्गा chicken|मुर्गी chicken|चिक्की chikki|चिली chilli|चॉकलेट chocolate|छोले chole|चना chole
 करी curry|कस्टर्ड custard|दाबेली dabeli|दाल dal|डोसा dosa|डोसे dosa|दम dum|फ्राइड fried|फ्रूट fruit|फल fruit|फ्राई fry|ग्रिल्ड grilled|गुलाब gulab|हक्का hakka|इडली idli|जामुन jamun|जीरा jeera|कडाही kadai|कढाई kadai|काठी kathi|खिचडी khichdi|नींबू lemon|मखनी makhani
 मंचूरियन manchurian|मसाला masala|मेदु medu|मटन mutton|नूडल्स noodles|नूडल noodles|पनीर paneer|पानी pani|पाव pav|पराठा paratha|पराठे paratha|परांठा paratha|प्रॉन prawn|पूरी puri|रसमलाई rasmalai|रवा rava|चावल rice|राइस rice|रोल roll|सलाद salad|सांभर sambar
@@ -13,35 +14,63 @@ const WORDS: Record<string, string> = Object.fromEntries(`
 कुछ kuch|खाना khana|ऑर्डर order|आर्डर order|मंगवा mangwa|मंगा manga|मंगाओ mangao|भेज bhej|भेजो bhejo|कर kar|करो karo|दो do|दीजिए dijiye|दीजिये dijiye|लो lo|एक ek|तीन teen|चार char|पांच paanch|और aur|या ya|वाला wala|वाली wala|हटा hata|हटाओ hatao|निकालो hatao
 बदल badal|बदलो badlo|जगह jagah|कहां kahan|कितना kitna|टाइम time|रद्द cancel|कैंसिल cancel|खाली empty|चेक check|नहीं nahi|बिना bina|एलर्जी allergy|है hai|हूं hoon|मैं main|हम hum|हां haan|जी ji|ठीक theek|वेज veg|शाकाहारी vegetarian|जैन jain|नॉनवेज nonveg|मांसाहारी nonveg
 सबसे sabse|बेस्ट best|ज्यादा zyada|थोडा thoda|आज aaj|अभी abhi|रात raat|डिनर dinner|लंच lunch|नाश्ता nashta|प्लीज please|भाई bhai|यार yaar|मेरा mera|मेरे mere|लिए liye|चाइनीज chinese|साउथ south|नॉर्थ north|इंडियन indian|स्ट्रीट street|फूड food|यह yeh|ये ye|इसे ise|इसको isko
-`.trim().split(/[|\n]/).map(pair => { const [hindi, latin] = pair.split(' '); return [hindi, latin]; }));
+`
+    .trim()
+    .split(/[|\n]/)
+    .map(pair => {
+      const [hindi, latin] = pair.split(' ');
+      return [hindi, latin];
+    }),
+);
 
-const LETTERS: Record<string, string> = Object.fromEntries(('क k ख kh ग g घ gh च ch छ chh ज j झ jh ट t ठ th ड d ढ dh ण n त t थ th द d ध dh न n प p फ f ब b भ bh म m य y र r ल l व v श sh ष sh स s ह h ' +
-  'अ a आ aa इ i ई i उ u ऊ u ए e ऐ ai ओ o औ au ऑ o ा a ि i ी i ु u ू u े e ै ai ो o ौ au ॉ o ं n').split(' ').reduce<string[][]>((all, x, i) => { if (i % 2) all.at(-1)!.push(x); else all.push([x]); return all; }, []));
-const spell = (word: string) => [...word].map((c, i, all) => {
-  const own = LETTERS[c] ?? '', next = all[i + 1];
-  // A consonant carries an "a" unless a vowel sign, a halant or the end of the word follows it.
-  return own + (/[क-ह]/.test(c) && next && /[क-हं]/.test(next) && i < all.length - 1 ? 'a' : '');
-}).join('');
+const LETTERS: Record<string, string> = Object.fromEntries(
+  (
+    'क k ख kh ग g घ gh च ch छ chh ज j झ jh ट t ठ th ड d ढ dh ण n त t थ th द d ध dh न n प p फ f ब b भ bh म m य y र r ल l व v श sh ष sh स s ह h ' +
+    'अ a आ aa इ i ई i उ u ऊ u ए e ऐ ai ओ o औ au ऑ o ा a ि i ी i ु u ू u े e ै ai ो o ौ au ॉ o ं n'
+  )
+    .split(' ')
+    .reduce<string[][]>((all, x, i) => {
+      if (i % 2) all.at(-1)!.push(x);
+      else all.push([x]);
+      return all;
+    }, []),
+);
+const spell = (word: string) =>
+  [...word]
+    .map((c, i, all) => {
+      const own = LETTERS[c] ?? '',
+        next = all[i + 1];
+      // A consonant carries an "a" unless a vowel sign, a halant or the end of the word follows it.
+      return own + (/[क-ह]/.test(c) && next && /[क-हं]/.test(next) && i < all.length - 1 ? 'a' : '');
+    })
+    .join('');
 /** One spelling for letters that can be typed in two ways. */
-const plainLetters = (word: string) => word.normalize('NFD').replace(/[\u093c\u200c\u200d]/g, '').replace(/ँ/g, 'ं');
+const plainLetters = (word: string) =>
+  word
+    .normalize('NFD')
+    .replace(/[\u093c\u200c\u200d]/g, '')
+    .replace(/ँ/g, 'ं');
 
 export const isHindi = (text: string) => /[\u0900-\u097f]/.test(text);
 
 /** Also returns a way back, so a word found in the new text can be underlined in the one the person wrote. */
 export function latin(text: string): { text: string; back: (start: number, end: number) => [number, number] } {
   if (!isHindi(text)) return { text, back: (start, end) => [start, end] };
-  let out = '', at = 0;
+  let out = '',
+    at = 0;
   const moved: { from: number; to: number; start: number; end: number }[] = [];
   for (const m of text.matchAll(/[०-९]|[\u0900-\u0963\u0970-\u097f\u200c\u200d]+/g)) {
-    const digit = /[०-९]/.test(m[0]), key = plainLetters(m[0]);
-    out += text.slice(at, m.index); at = m.index + m[0].length;
+    const digit = /[०-९]/.test(m[0]),
+      key = plainLetters(m[0]);
+    out += text.slice(at, m.index);
+    at = m.index + m[0].length;
     const from = out.length;
-    out += digit ? String(m[0].charCodeAt(0) - 0x966) : WORDS[key] ?? spell(key);
+    out += digit ? String(m[0].charCodeAt(0) - 0x966) : (WORDS[key] ?? spell(key));
     moved.push({ from, to: out.length, start: m.index, end: at });
   }
   out += text.slice(at);
   const place = (n: number, edge: 'start' | 'end') => {
-    const inside = moved.find(w => edge === 'start' ? n >= w.from && n < w.to : n > w.from && n <= w.to);
+    const inside = moved.find(w => (edge === 'start' ? n >= w.from && n < w.to : n > w.from && n <= w.to));
     if (inside) return inside[edge];
     const before = moved.findLast(w => w.to <= n);
     return before ? before.end + n - before.to : n;

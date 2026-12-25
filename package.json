@@ -16,11 +16,14 @@
     "test": "npm test -w apps/server",
     "test:postgres": "npm run test:postgres -w apps/server",
     "typecheck": "npm run typecheck --workspaces",
+    "lint": "biome check",
+    "format": "biome check --write",
     "traps": "npm run traps -w apps/server",
     "evals": "node --env-file-if-exists=.env evals/run.ts",
     "chat": "npm run chat -w apps/server --"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@neon/config": "^1.19.0",
     "@neon/env": "^2.1.32"
   }

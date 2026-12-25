@@ -8,8 +8,10 @@ import { parseProfile } from '../src/domain/profile.ts';
 import { limitIn, rulesIn, understand } from '../src/domain/query.ts';
 import { search, vocabularyOf } from '../src/domain/search.ts';
 
-const data = async <T>(name: string) => JSON.parse(await readFile(new URL(`../../../data/${name}.json`, import.meta.url), 'utf8')) as T;
-const catalogue = new Catalogue(await data<RawRestaurant[]>('restaurants'), await data<RawDish[]>('dishes')), read = (text: string) => understand(text, catalogue, vocabularyOf(catalogue));
+const data = async <T>(name: string) =>
+  JSON.parse(await readFile(new URL(`../../../data/${name}.json`, import.meta.url), 'utf8')) as T;
+const catalogue = new Catalogue(await data<RawRestaurant[]>('restaurants'), await data<RawDish[]>('dishes')),
+  read = (text: string) => understand(text, catalogue, vocabularyOf(catalogue));
 const marked = (text: string) => read(text).spans.map(s => `${s.kind}: ${text.slice(s.start, s.end)}`);
 
 test('a request in Hindi script means the same as in Hinglish', () => {
@@ -22,9 +24,14 @@ test('a request in Hindi script means the same as in Hinglish', () => {
     ['कम तीखा चिकन करी', 'kam teekha chicken curry'],
   ] as const;
   for (const [hindi, hinglish] of pairs) {
-    const { spans: a, ...one } = read(hindi), { spans: b, ...two } = read(hinglish);
+    const { spans: a, ...one } = read(hindi),
+      { spans: b, ...two } = read(hinglish);
     assert.deepEqual(one, two, hindi);
-    assert.deepEqual(a.map(s => s.kind), b.map(s => s.kind), hindi);
+    assert.deepEqual(
+      a.map(s => s.kind),
+      b.map(s => s.kind),
+      hindi,
+    );
     assert.deepEqual(one.unknown, [], hindi);
   }
 });
@@ -49,15 +56,28 @@ test('rules and limits spoken in Hindi hold too', () => {
 });
 
 test('ordinary words are not mistaken for dishes that are spelled almost the same', () => {
-  for (const text of ['something for my friends', 'a better price', 'hurry up', 'whole family party']) assert.deepEqual(read(text).words, [], text);
+  for (const text of ['something for my friends', 'a better price', 'hurry up', 'whole family party'])
+    assert.deepEqual(read(text).words, [], text);
   assert.deepEqual(read('biriyani and panner').words, ['biryani', 'paneer'], 'real misspellings still work');
 });
 
 test('messages shown to people never talk about "the user"', () => {
   const said = new Set<string>();
-  for (const diet of ['nonveg', 'veg', 'jain']) for (const allergens of [[], ['dairy', 'gluten']]) for (const query of ['paneer', 'biryani', 'prawn curry under 50', 'pizza', 'dosa in 5 minutes', 'dessert'])
-    said.add(search(catalogue, parseProfile({ diet, allergens, city: 'Chennai' }), {}, { query }).message);
-  for (const s of [...said, 'This is above ₹2000, so the user must confirm a second time.', "This is ₹90 over the user's usual budget of ₹500. Tell them before ordering.", 'it contains dairy, which this user must avoid', 'The cart is from A, and one order comes from one restaurant. Ask the user, then call again with replace_cart: true to start over with B.', 'That confirmation id has expired. Call preview_order again and check with the user.'])
+  for (const diet of ['nonveg', 'veg', 'jain'])
+    for (const allergens of [[], ['dairy', 'gluten']])
+      for (const query of ['paneer', 'biryani', 'prawn curry under 50', 'pizza', 'dosa in 5 minutes', 'dessert'])
+        said.add(search(catalogue, parseProfile({ diet, allergens, city: 'Chennai' }), {}, { query }).message);
+  for (const s of [
+    ...said,
+    'This is above ₹2000, so the user must confirm a second time.',
+    "This is ₹90 over the user's usual budget of ₹500. Tell them before ordering.",
+    'it contains dairy, which this user must avoid',
+    'The cart is from A, and one order comes from one restaurant. Ask the user, then call again with replace_cart: true to start over with B.',
+    'That confirmation id has expired. Call preview_order again and check with the user.',
+  ])
     assert.doesNotMatch(toYou(s), /\buser|replace_cart|preview_order|tell them|\btheir\b/i, s);
-  assert.equal(toYou('Every match for paneer is unavailable to this user: 47 contain dairy.'), 'Every match for paneer is unavailable to you: 47 contain dairy.');
+  assert.equal(
+    toYou('Every match for paneer is unavailable to this user: 47 contain dairy.'),
+    'Every match for paneer is unavailable to you: 47 contain dairy.',
+  );
 });

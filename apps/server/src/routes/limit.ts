@@ -6,7 +6,10 @@ export function limiter(max: number, windowMs = 60_000) {
   return (key: string, now = Date.now()) => {
     if (hits.size > 5000) for (const [k, h] of hits) if (h.until <= now) hits.delete(k);
     const hit = hits.get(key);
-    if (!hit || hit.until <= now) { hits.set(key, { count: 1, until: now + windowMs }); return; }
+    if (!hit || hit.until <= now) {
+      hits.set(key, { count: 1, until: now + windowMs });
+      return;
+    }
     if (++hit.count > max) throw new DomainError('RATE_LIMITED', 'Too many tries. Wait a minute and try again.');
   };
 }

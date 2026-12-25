@@ -2,14 +2,16 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { config } from '../config.ts';
 import * as s from '../db/schema.ts';
+import { getProfile } from '../domain/accounts.ts';
 import { rememberRules, viewCart } from '../domain/cart.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
-import { getProfile } from '../domain/accounts.ts';
 import { latin } from '../domain/hindi.ts';
-import { pastFood, type PastFood } from '../domain/orders.ts';
-import { LAST_ORDER, limitIn, rulesIn, understand, USUAL } from '../domain/query.ts';
-import { list, tighten, words } from '../domain/safety.ts';
+import type { Json } from '../domain/json.ts';
+import { inr } from '../domain/money.ts';
+import { type PastFood, pastFood } from '../domain/orders.ts';
+import { LAST_ORDER, limitIn, rulesIn, USUAL, understand } from '../domain/query.ts';
+import { list, words } from '../domain/safety.ts';
 import { vocabularyOf } from '../domain/search.ts';
 import type { OperationName } from '../operations.ts';
 import { aloud } from './aloud.ts';
@@ -18,7 +20,6 @@ import { consent, speaksHinglish } from './consent.ts';
 import type { Message, Model, ToolDefinition } from './model.ts';
 import { plain } from './plain.ts';
 import { PROMPT, situation } from './prompt.ts';
-import { inr } from '../domain/money.ts';
 
 /**
  * Genie is an ordinary MCP client that signs in to /mcp with the user's own token. It has no private way in.
@@ -27,85 +28,171 @@ import { inr } from '../domain/money.ts';
  * clearly says yes, the code below places the order. Anything short of a clear yes goes to the model as conversation.
  */
 
-export interface Step { id: number; tool: string; say: string; ok: boolean; data?: unknown }
-export interface Stats { model: string | null; model_calls: number; tool_calls: number; ms: number; tokens_in: number; tokens_out: number; usd: number | null }
+export interface Step {
+  id: number;
+  tool: string;
+  say: string;
+  ok: boolean;
+  data?: unknown;
+}
+export interface Stats {
+  model: string | null;
+  model_calls: number;
+  tool_calls: number;
+  ms: number;
+  tokens_in: number;
+  tokens_out: number;
+  usd: number | null;
+}
 /** What the app receives while a turn runs. */
 export type Emit = (event: 'step' | 'step_done' | 'text' | 'cart' | 'waiting' | 'done', data: object) => void;
 
 interface Pending {
-  confirmationId: string; total: number;
+  confirmationId: string;
+  total: number;
   /** True when Genie's last words were "shall I place it?", so a bare "yes" can only mean that. */
   armed: boolean;
   highValueToken?: string;
 }
-type Result = { ok: true; data: any } | { ok: false; code: string; text: string };
-export interface TurnInput { userId: string; token: string; message: string; confirmationId?: string }
+type Result = { ok: true; data: Json } | { ok: false; code: string; text: string };
+export interface TurnInput {
+  userId: string;
+  token: string;
+  message: string;
+  confirmationId?: string;
+}
 
 const BUSY_FOR_MS = 180_000;
 /** Questions that can only mean "place this order". "Want to order anything else?" is not one. */
-const ASKS_TO_PLACE = /\b(((shall|should|can|may) i|(want|like) me to) (go ahead and )?(place|confirm|order|book) (it|this|that|(the|this|your) order)(?! (in|on|to|into|with|from))|(shall|should) i go ahead(?=\?)|order kar (du|doon|dun|doo))\b[^?]*\?\s*$/i;
+const ASKS_TO_PLACE =
+  /\b(((shall|should|can|may) i|(want|like) me to) (go ahead and )?(place|confirm|order|book) (it|this|that|(the|this|your) order)(?! (in|on|to|into|with|from))|(shall|should) i go ahead(?=\?)|order kar (du|doon|dun|doo))\b[^?]*\?\s*$/i;
 /** The model has no way to order, so if it says it did, that is wrong. */
-const CLAIMS_ORDERED = /\b(i('ve| have) (just )?(placed|ordered|confirmed)|(your |the )?order (has been|is|was) (now )?(placed|confirmed)|order placed|successfully (placed|ordered))\b/i;
+const CLAIMS_ORDERED =
+  /\b(i('ve| have) (just )?(placed|ordered|confirmed)|(your |the )?order (has been|is|was) (now )?(placed|confirmed)|order placed|successfully (placed|ordered))\b/i;
 /** Saying food was added is only true if add_to_cart ran. */
-const CLAIMS_ADDED = /\b(i(['’]ve| have)?( just| now| also)? (added|packed|put|swapped)|(has|have) been (added|packed|swapped)|(add|pack) kar (diya|di|diye)|daal (diya|di|diye))\b/i;
+const CLAIMS_ADDED =
+  /\b(i(['’]ve| have)?( just| now| also)? (added|packed|put|swapped)|(has|have) been (added|packed|swapped)|(add|pack) kar (diya|di|diye)|daal (diya|di|diye))\b/i;
 const WANTS_VEGAN = /(?<!\b(?:not|isn't|aren't|non)[ -](?:a |strictly )?)\bvegan\b/i;
 /** Wider than what the plain helper acts on: a reminder of past orders costs the model little. */
 const PAST = /\b(again|last|same|previous|regular|before|always|usually|normally|phir se|dobara|wahi|vahi)\b/;
 
 /** The public wording tells an outside assistant how to order. Genie's model has no such step. */
-const REWORDED: Record<string, string> = { preview_order: 'Check the cart and put the preview on the user\'s screen: dishes, total, address and delivery time. Twiggy then asks them to confirm. This does not order anything.' };
+const REWORDED: Record<string, string> = {
+  preview_order:
+    "Check the cart and put the preview on the user's screen: dishes, total, address and delivery time. Twiggy then asks them to confirm. This does not order anything.",
+};
 const DROP = new Set(['$schema', 'maxLength', 'minLength', 'maxItems', 'additionalProperties']);
-const slim = (schema: unknown): unknown => Array.isArray(schema) ? schema.map(slim)
-  : schema && typeof schema === 'object' ? Object.fromEntries(Object.entries(schema).filter(([k]) => !DROP.has(k)).map(([k, v]) => [k, slim(v)])) : schema;
+const slim = (schema: unknown): unknown =>
+  Array.isArray(schema)
+    ? schema.map(slim)
+    : schema && typeof schema === 'object'
+      ? Object.fromEntries(
+          Object.entries(schema)
+            .filter(([k]) => !DROP.has(k))
+            .map(([k, v]) => [k, slim(v)]),
+        )
+      : schema;
 
 /** Results the app draws. Menus are left out: they are long, and nothing on screen uses them. */
-const shown = (tool: OperationName, data: any) => tool === 'get_menu' ? undefined : tool === 'search_restaurants' ? { ...data, restaurants: undefined } : data;
+const shown = (tool: OperationName, data: Json) =>
+  tool === 'get_menu' ? undefined : tool === 'search_restaurants' ? { ...data, restaurants: undefined } : data;
 
 export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Response>, model: Model) {
   const busy = new Map<string, { message: string; until: number }>();
-  const working = (userId: string) => { const turn = busy.get(userId); return turn && turn.until > Date.now() ? turn.message : null; };
+  const working = (userId: string) => {
+    const turn = busy.get(userId);
+    return turn && turn.until > Date.now() ? turn.message : null;
+  };
   let toolList: Promise<ToolDefinition[]> | undefined;
 
   async function connect(token: string) {
     const client = new Client({ name: 'genie', version: '1.0.0' });
-    await client.connect(new StreamableHTTPClientTransport(new URL('http://twiggy.internal/mcp'), {
-      fetch: (url, init) => mcp(new Request(url, init)), requestInit: { headers: { authorization: `Bearer ${token}` } },
-    }));
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('http://twiggy.internal/mcp'), {
+        fetch: (url, init) => mcp(new Request(url, init)),
+        requestInit: { headers: { authorization: `Bearer ${token}` } },
+      }),
+    );
     const call = async (name: string, input: Record<string, unknown>): Promise<Result> => {
       const result = await client.callTool({ name, arguments: input });
       if (!result.isError) return { ok: true, data: result.structuredContent };
       const text = (result.content[0] as { text?: string } | undefined)?.text ?? 'INTERNAL: Something went wrong.';
       return { ok: false, code: /^([A-Z_]+):/.exec(text)?.[1] ?? 'INVALID_INPUT', text };
     };
-    toolList ??= client.listTools().then(({ tools }) => tools.filter(t => t.name !== 'place_order')
-      .map(t => ({ type: 'function' as const, function: { name: t.name, description: REWORDED[t.name] ?? t.description ?? '', parameters: slim(t.inputSchema) as object } })));
-    return { call, tools: await toolList.catch(error => { toolList = undefined; throw error; }), close: () => client.close() };
+    toolList ??= client.listTools().then(({ tools }) =>
+      tools
+        .filter(t => t.name !== 'place_order')
+        .map(t => ({
+          type: 'function' as const,
+          function: {
+            name: t.name,
+            description: REWORDED[t.name] ?? t.description ?? '',
+            parameters: slim(t.inputSchema) as object,
+          },
+        })),
+    );
+    return {
+      call,
+      tools: await toolList.catch(error => {
+        toolList = undefined;
+        throw error;
+      }),
+      close: () => client.close(),
+    };
   }
 
   async function currentConversation(userId: string) {
     const fresh = new Date(ctx.now().getTime() - config.genie.idleHours * 3_600_000);
-    return (await ctx.db.select().from(s.conversations).where(and(eq(s.conversations.userId, userId), gt(s.conversations.updatedAt, fresh))).orderBy(desc(s.conversations.updatedAt)).limit(1))[0];
+    return (
+      await ctx.db
+        .select()
+        .from(s.conversations)
+        .where(and(eq(s.conversations.userId, userId), gt(s.conversations.updatedAt, fresh)))
+        .orderBy(desc(s.conversations.updatedAt))
+        .limit(1)
+    )[0];
   }
   async function openConversation(userId: string) {
-    const found = await currentConversation(userId), now = ctx.now();
+    const found = await currentConversation(userId),
+      now = ctx.now();
     if (found) return found;
     const [made] = await ctx.db.insert(s.conversations).values({ userId, createdAt: now, updatedAt: now }).returning();
     return made!;
   }
   const lastTurns = async (conversationId: string, count: number) =>
-    (await ctx.db.select().from(s.turns).where(eq(s.turns.conversationId, conversationId)).orderBy(desc(s.turns.createdAt)).limit(count)).reverse();
+    (
+      await ctx.db
+        .select()
+        .from(s.turns)
+        .where(eq(s.turns.conversationId, conversationId))
+        .orderBy(desc(s.turns.createdAt))
+        .limit(count)
+    ).reverse();
 
   async function run({ userId, token, message, confirmationId }: TurnInput, emit: Emit) {
-    const began = performance.now(), conversation = await openConversation(userId), past = await lastTurns(conversation.id, config.genie.historyTurns);
+    const began = performance.now(),
+      conversation = await openConversation(userId),
+      past = await lastTurns(conversation.id, config.genie.historyTurns);
     const hinglish = speaksHinglish([message, ...past.map(t => t.text).reverse()]);
-    let pending = conversation.pending as Pending | null, limit = limitIn(message) ?? conversation.spendLimit, ordered = false, freshPreview = false, looked = false, simple = false;
-    const steps: Step[] = [], stats: Stats = { model: null, model_calls: 0, tool_calls: 0, ms: 0, tokens_in: 0, tokens_out: 0, usd: null }, notes: string[] = [];
+    let pending = conversation.pending as Pending | null,
+      limit = limitIn(message) ?? conversation.spendLimit,
+      ordered = false,
+      freshPreview = false,
+      looked = false,
+      simple = false;
+    const steps: Step[] = [],
+      stats: Stats = { model: null, model_calls: 0, tool_calls: 0, ms: 0, tokens_in: 0, tokens_out: 0, usd: null },
+      notes: string[] = [];
 
     // A rule the user states holds from this moment, whether or not the model notices it.
     const said = rulesIn(message);
     await rememberRules(ctx, userId, said);
-    if (said.allergens.length) notes.push(`Avoiding ${words(said.allergens)} for this whole order, as the user just said.`);
-    if (said.unknown.length) notes.push(`The user avoids ${words(said.unknown)}. No Twiggy menu lists that, so nothing can be checked for it. Say so.`);
+    if (said.allergens.length)
+      notes.push(`Avoiding ${words(said.allergens)} for this whole order, as the user just said.`);
+    if (said.unknown.length)
+      notes.push(
+        `The user avoids ${words(said.unknown)}. No Twiggy menu lists that, so nothing can be checked for it. Say so.`,
+      );
     if (hinglish) notes.push('The user speaks Hinglish, so answer in Hindi written in English letters.');
     if (said.diet) notes.push(`This whole order is ${said.diet}, as the user just said.`);
 
@@ -116,12 +203,26 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         const id = steps.length + 1;
         emit('step', { id, tool, say: starting(tool, input) });
         const result = await link.call(tool, input);
-        const step: Step = { id, tool, ok: result.ok, say: result.ok ? finished(tool, result.data) : result.text.split('\n')[0]!.replace(/^[A-Z_]+: /, ''), ...(result.ok && { data: shown(tool, result.data) }) };
-        steps.push(step); stats.tool_calls++;
+        const step: Step = {
+          id,
+          tool,
+          ok: result.ok,
+          say: result.ok ? finished(tool, result.data) : result.text.split('\n')[0]!.replace(/^[A-Z_]+: /, ''),
+          ...(result.ok && { data: shown(tool, result.data) }),
+        };
+        steps.push(step);
+        stats.tool_calls++;
         emit('step_done', step);
         if (result.ok) {
-          if (tool === 'add_to_cart') { pending = null; freshPreview = false; emit('cart', result.data); }
-          if (tool === 'preview_order') { pending = { confirmationId: result.data.confirmation_id, total: result.data.total, armed: false }; freshPreview = true; }
+          if (tool === 'add_to_cart') {
+            pending = null;
+            freshPreview = false;
+            emit('cart', result.data);
+          }
+          if (tool === 'preview_order') {
+            pending = { confirmationId: result.data.confirmation_id, total: result.data.total, armed: false };
+            freshPreview = true;
+          }
           if (tool === 'search_restaurants') looked = true;
         }
         return result;
@@ -129,28 +230,54 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
 
       const messages: Message[] = [];
       let reply = '';
-      const speak = (text: string) => { const add = reply && !/\s$/.test(reply) ? ` ${text}` : text; reply += add; emit('text', { delta: add }); };
+      const speak = (text: string) => {
+        const add = reply && !/\s$/.test(reply) ? ` ${text}` : text;
+        reply += add;
+        emit('text', { delta: add });
+      };
 
       /* ---------- a clear yes to the preview on screen ---------- */
       const answer = consent(message);
       // The button on screen carries the id of the preview it was drawn for. The server still checks that id.
-      if (confirmationId && confirmationId !== pending?.confirmationId) pending = { confirmationId, total: 0, armed: true };
+      if (confirmationId && confirmationId !== pending?.confirmationId)
+        pending = { confirmationId, total: 0, armed: true };
       if (pending && (confirmationId || answer === 'place' || (answer === 'yes' && pending.armed))) {
         const { confirmationId: id, highValueToken } = pending;
-        const result = await use('place_order', { confirmation_id: id, ...(highValueToken && { high_value_token: highValueToken }) });
+        const result = await use('place_order', {
+          confirmation_id: id,
+          ...(highValueToken && { high_value_token: highValueToken }),
+        });
         if (result.ok) {
-          pending = null; limit = null; ordered = true;
+          pending = null;
+          limit = null;
+          ordered = true;
           emit('cart', await viewCart(ctx, userId));
           const { restaurant_name: from, eta_minutes: eta } = result.data;
-          speak(hinglish ? `Ho gaya! ${from} se aapka khana lagbhag ${eta} minute mein aa jayega. Jab tak pakna shuru nahi hota, aap cancel kar sakte hain.` : `Done! ${from} has your order, about ${eta} minutes away. You can cancel until they start cooking.`);
+          speak(
+            hinglish
+              ? `Ho gaya! ${from} se aapka khana lagbhag ${eta} minute mein aa jayega. Jab tak pakna shuru nahi hota, aap cancel kar sakte hain.`
+              : `Done! ${from} has your order, about ${eta} minutes away. You can cancel until they start cooking.`,
+          );
         } else if (result.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED') {
           const total = Number(/"total":(\d+)/.exec(result.text)?.[1] ?? pending.total);
-          pending = { confirmationId: id, total, armed: true, highValueToken: /"high_value_token":"([^"]+)"/.exec(result.text)?.[1] };
-          const amount = inr(total), line = inr(config.highValueAbove);
-          speak(hinglish ? `Ye ${amount} ka order hai. ${line} se upar main ek baar aur poochta hoon. Order kar doon?` : `This one is ${amount}, and above ${line} I always check twice. Shall I place it?`);
+          pending = {
+            confirmationId: id,
+            total,
+            armed: true,
+            highValueToken: /"high_value_token":"([^"]+)"/.exec(result.text)?.[1],
+          };
+          const amount = inr(total),
+            line = inr(config.highValueAbove);
+          speak(
+            hinglish
+              ? `Ye ${amount} ka order hai. ${line} se upar main ek baar aur poochta hoon. Order kar doon?`
+              : `This one is ${amount}, and above ${line} I always check twice. Shall I place it?`,
+          );
         } else {
           pending = null;
-          notes.push(`The user said yes, but the preview no longer holds (${result.text.split('\n')[0]}). Nothing was ordered. If the cart has food, preview it again.`);
+          notes.push(
+            `The user said yes, but the preview no longer holds (${result.text.split('\n')[0]}). Nothing was ordered. If the cart has food, preview it again.`,
+          );
         }
         if (reply) messages.push({ role: 'user', content: message }, { role: 'assistant', content: reply });
       }
@@ -158,41 +285,91 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
       /* ---------- everything else is conversation ---------- */
       if (!reply) {
         const [cart, profile] = await Promise.all([viewCart(ctx, userId), getProfile(ctx, userId)]);
-        const weather = await Promise.race([ctx.weather(profile.city), new Promise<null>(resolve => setTimeout(resolve, 300, null))]); // nice to have, never worth waiting for
+        const weather = await Promise.race([
+          ctx.weather(profile.city),
+          new Promise<null>(resolve => setTimeout(resolve, 300, null)),
+        ]); // nice to have, never worth waiting for
         if (pending) notes.push(`A preview for ${inr(pending.total)} is on screen, waiting for the user's yes.`);
         if (limit != null) notes.push(`The user's limit for this order is ${inr(limit)}.`);
         // Without this the model offers to look up the menu of a place that isn't here.
-        const { unknownPlace, missingRestaurant = unknownPlace } = understand(message, ctx.catalogue, vocabularyOf(ctx.catalogue));
-        if (missingRestaurant) notes.push(`If "${missingRestaurant}" is meant as a restaurant: Twiggy has none by that name in ${profile.city}. Say so and offer something else.`);
-        const heard = latin(message).text.toLowerCase(), repeats = LAST_ORDER.test(heard);
+        const { unknownPlace, missingRestaurant = unknownPlace } = understand(
+          message,
+          ctx.catalogue,
+          vocabularyOf(ctx.catalogue),
+        );
+        if (missingRestaurant)
+          notes.push(
+            `If "${missingRestaurant}" is meant as a restaurant: Twiggy has none by that name in ${profile.city}. Say so and offer something else.`,
+          );
+        const heard = latin(message).text.toLowerCase(),
+          repeats = LAST_ORDER.test(heard);
         let before: PastFood | undefined;
         if (!past.length || repeats || USUAL.test(heard) || PAST.test(heard)) {
           before = await pastFood(ctx, userId);
-          const name = ({ dish, restaurant, why }: PastFood['last'][number] | PastFood['favourites'][number]) => `${dish.name} (${dish.id}) from ${restaurant.name}${why ? ` (not possible now because ${why}: say so)` : ''}`, [usual, ...others] = before.favourites;
+          const name = ({ dish, restaurant, why }: PastFood['last'][number] | PastFood['favourites'][number]) =>
+              `${dish.name} (${dish.id}) from ${restaurant.name}${why ? ` (not possible now because ${why}: say so)` : ''}`,
+            [usual, ...others] = before.favourites;
           // One or the other: with both in front of it, the model mixes them up.
-          if (repeats && before.last.length) notes.push(`Their last order was ${before.last.map(l => `${l.quantity} of ${name(l)}`).join(' and ')}. If they want it again, add exactly that and preview it.`);
-          else if (usual) notes.push(`Their usual is ${name(usual)}.${others.length ? ` Less often they order ${others.map(name).join(' and ')}.` : ''} "My usual" means the ${usual.dish.name}: add one of it and preview it without asking which, unless they name another place. If any of these fits another request, offer it first.`);
+          if (repeats && before.last.length)
+            notes.push(
+              `Their last order was ${before.last.map(l => `${l.quantity} of ${name(l)}`).join(' and ')}. If they want it again, add exactly that and preview it.`,
+            );
+          else if (usual)
+            notes.push(
+              `Their usual is ${name(usual)}.${others.length ? ` Less often they order ${others.map(name).join(' and ')}.` : ''} "My usual" means the ${usual.dish.name}: add one of it and preview it without asking which, unless they name another place. If any of these fits another request, offer it first.`,
+            );
         }
-        messages.push({ role: 'user', content: `${situation({ now: ctx.now(), city: weather ? `${profile.city}, ${weather.say}` : profile.city, cart: brief('view_cart', cart), notes })}\n${message}` });
-        const history = past.flatMap(t => t.messages as Message[]), done = new Set<string>(), changed = () => steps.some(step => step.tool === 'add_to_cart' && step.ok);
+        messages.push({
+          role: 'user',
+          content: `${situation({ now: ctx.now(), city: weather ? `${profile.city}, ${weather.say}` : profile.city, cart: brief('view_cart', cart), notes })}\n${message}`,
+        });
+        const history = past.flatMap(t => t.messages as Message[]),
+          done = new Set<string>(),
+          changed = () => steps.some(step => step.tool === 'add_to_cart' && step.ok);
         let sentBack = false;
 
         for (let round = 1; ; round++) {
-          let spoken = '', unchanged = false;
-          const voice = aloud(text => { if (sentBack) return; const add = !spoken && reply && !/\s$/.test(reply) ? ` ${text}` : text; spoken += text; reply += add; emit('text', { delta: add }); });
-          const allowTools = stats.tool_calls < config.genie.maxToolCalls && round < config.genie.maxModelCalls;
-          const answer = await model.complete({ messages: [{ role: 'system', content: PROMPT }, ...history, ...messages], tools: link.tools, allowTools }, {
-            onText: voice.hear, onWait: seconds => emit('waiting', { seconds }),
-          }).catch(error => {
-            // The work already done is on screen and still useful, so finish in plain code instead of failing.
-            if (error instanceof DomainError && steps.some(step => step.ok)) return undefined;
-            if (error instanceof DomainError && !spoken) return 'plain' as const;
-            throw error;
+          let spoken = '',
+            unchanged = false;
+          const voice = aloud(text => {
+            if (sentBack) return;
+            const add = !spoken && reply && !/\s$/.test(reply) ? ` ${text}` : text;
+            spoken += text;
+            reply += add;
+            emit('text', { delta: add });
           });
-          if (answer === 'plain') { simple = true; speak(await plain(message, { use, cart, catalogue: ctx.catalogue, hinglish, previewed: !!pending, before })); break; }
+          const allowTools = stats.tool_calls < config.genie.maxToolCalls && round < config.genie.maxModelCalls;
+          const answer = await model
+            .complete(
+              {
+                messages: [{ role: 'system', content: PROMPT }, ...history, ...messages],
+                tools: link.tools,
+                allowTools,
+              },
+              {
+                onText: voice.hear,
+                onWait: seconds => emit('waiting', { seconds }),
+              },
+            )
+            .catch(error => {
+              // The work already done is on screen and still useful, so finish in plain code instead of failing.
+              if (error instanceof DomainError && steps.some(step => step.ok)) return undefined;
+              if (error instanceof DomainError && !spoken) return 'plain' as const;
+              throw error;
+            });
+          if (answer === 'plain') {
+            simple = true;
+            speak(
+              await plain(message, { use, cart, catalogue: ctx.catalogue, hinglish, previewed: !!pending, before }),
+            );
+            break;
+          }
           if (!answer) break;
           const text = voice.finish();
-          stats.model = answer.model; stats.model_calls++; stats.tokens_in += answer.usage.input; stats.tokens_out += answer.usage.output;
+          stats.model = answer.model;
+          stats.model_calls++;
+          stats.tokens_in += answer.usage.input;
+          stats.tokens_out += answer.usage.output;
           if (answer.usage.usd !== null) stats.usd = (stats.usd ?? 0) + answer.usage.usd;
           const calls = allowTools ? answer.calls : [];
           if (!calls.length) {
@@ -200,31 +377,59 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             const untrue = CLAIMS_ADDED.test(reply) && !changed() && !(cart.items.length && names(reply, cart.items));
             if (untrue && allowTools && !sentBack) {
               sentBack = true;
-              messages.push({ role: 'assistant', content: text }, { role: 'user', content: '[Twiggy: you said food was added, but add_to_cart was not called, so the cart has not changed. Call add_to_cart for exactly what you said, then preview_order.]' });
+              messages.push(
+                { role: 'assistant', content: text },
+                {
+                  role: 'user',
+                  content:
+                    '[Twiggy: you said food was added, but add_to_cart was not called, so the cart has not changed. Call add_to_cart for exactly what you said, then preview_order.]',
+                },
+              );
               continue;
             }
-            if (untrue) speak(hinglish ? 'Maaf kijiye, abhi tiffin mein kuch nahi daala hai.' : 'Sorry, nothing has been added to your tiffin yet.');
+            if (untrue)
+              speak(
+                hinglish
+                  ? 'Maaf kijiye, abhi tiffin mein kuch nahi daala hai.'
+                  : 'Sorry, nothing has been added to your tiffin yet.',
+              );
             break;
           }
           messages.push({ role: 'assistant', content: text || null, tool_calls: calls });
           for (const call of calls) {
             const { name, arguments: raw } = call.function;
             let content: string, input: Record<string, unknown> | undefined;
-            try { const parsed: unknown = JSON.parse(raw || '{}'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) input = parsed as Record<string, unknown>; } catch { /* answered below */ }
+            try {
+              const parsed: unknown = JSON.parse(raw || '{}');
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+                input = parsed as Record<string, unknown>;
+            } catch {
+              /* answered below */
+            }
             const once = `${name} ${raw}`;
             if (!input) content = 'INVALID_INPUT: The arguments were not valid JSON. Send them again.';
-            else if (!link.tools.some(t => t.function.name === name)) content = name === 'place_order' ? 'NOT_ALLOWED: You cannot place orders. After preview_order, Twiggy asks the user and orders when they say yes.' : `NOT_FOUND: There is no tool called ${name}.`;
-            else if (done.has(once)) content = 'You already did exactly this. Use the earlier result and answer the user.';
-            else if (unchanged && name === 'preview_order') content = 'SKIPPED: The dish was not added, so there is nothing new to check.';
-            else if (stats.tool_calls >= config.genie.maxToolCalls) content = 'LIMIT: No more tools this turn. Answer with what you have.';
+            else if (!link.tools.some(t => t.function.name === name))
+              content =
+                name === 'place_order'
+                  ? 'NOT_ALLOWED: You cannot place orders. After preview_order, Twiggy asks the user and orders when they say yes.'
+                  : `NOT_FOUND: There is no tool called ${name}.`;
+            else if (done.has(once))
+              content = 'You already did exactly this. Use the earlier result and answer the user.';
+            else if (unchanged && name === 'preview_order')
+              content = 'SKIPPED: The dish was not added, so there is nothing new to check.';
+            else if (stats.tool_calls >= config.genie.maxToolCalls)
+              content = 'LIMIT: No more tools this turn. Answer with what you have.';
             else {
               // Vegan means no dairy too, and models like to shorten it to vegetarian.
-              if (name === 'search_restaurants' && WANTS_VEGAN.test(message) && !/vegan/i.test(raw)) input.diet = 'vegan';
+              if (name === 'search_restaurants' && WANTS_VEGAN.test(message) && !/vegan/i.test(raw))
+                input.diet = 'vegan';
               // The limit the user named applies even if the model forgets to pass it.
-              if (name === 'preview_order' && limit != null && input.max_total == null && input.budget == null) input.max_total = limit;
+              if (name === 'preview_order' && limit != null && input.max_total == null && input.budget == null)
+                input.max_total = limit;
               const result = await use(name as ToolName, input);
               content = result.ok ? brief(name as ToolName, result.data) : result.text.split('\n')[0]!;
-              if (name === 'add_to_cart' && result.ok) done.clear(); else done.add(once);
+              if (name === 'add_to_cart' && result.ok) done.clear();
+              else done.add(once);
               if (name === 'add_to_cart') unchanged = !result.ok;
             }
             messages.push({ role: 'tool', tool_call_id: call.id, name, content });
@@ -233,59 +438,129 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
 
         reply = reply.trim();
         const missing = said.unknown.filter(name => !new RegExp(`\\b${name}`, 'i').test(reply));
-        if (missing.length) speak(hinglish ? `Hamare menu mein ${list(missing, 'aur')} ki jaankari nahi hoti, isliye restaurant se zaroor pooch lein.` : `Our menus don't list ${list(missing, 'or')}, so I can't check for it. Please ask the restaurant.`);
+        if (missing.length)
+          speak(
+            hinglish
+              ? `Hamare menu mein ${list(missing, 'aur')} ki jaankari nahi hoti, isliye restaurant se zaroor pooch lein.`
+              : `Our menus don't list ${list(missing, 'or')}, so I can't check for it. Please ask the restaurant.`,
+          );
         if (!reply && !pending) speak(fallback(steps, looked, hinglish));
         // Nobody should have to say yes to something they were not told, least of all someone who is only listening.
-        const preview = pending && steps.findLast(step => step.tool === 'preview_order' && step.ok)?.data as { items: { name: string; quantity: number }[]; restaurant_name: string } | undefined;
-        if (preview && !names(reply, preview.items)) speak(`${hinglish ? 'Aapka order' : 'Your order'}: ${preview.items.length > 3 ? `${preview.items.length} dishes` : list(preview.items.map(i => `${i.quantity} ${i.name}`), hinglish ? 'aur' : 'and')} ${hinglish ? `${preview.restaurant_name} se` : `from ${preview.restaurant_name}`}.`);
-        if (CLAIMS_ORDERED.test(reply) && !steps.some(step => step.tool === 'track_order' || step.tool === 'cancel_order')) speak(hinglish ? 'Abhi tak kuch order nahi hua hai.' : 'To be clear, nothing has been ordered yet.');
+        const preview =
+          pending &&
+          (steps.findLast(step => step.tool === 'preview_order' && step.ok)?.data as
+            | { items: { name: string; quantity: number }[]; restaurant_name: string }
+            | undefined);
+        if (preview && !names(reply, preview.items))
+          speak(
+            `${hinglish ? 'Aapka order' : 'Your order'}: ${
+              preview.items.length > 3
+                ? `${preview.items.length} dishes`
+                : list(
+                    preview.items.map(i => `${i.quantity} ${i.name}`),
+                    hinglish ? 'aur' : 'and',
+                  )
+            } ${hinglish ? `${preview.restaurant_name} se` : `from ${preview.restaurant_name}`}.`,
+          );
+        if (
+          CLAIMS_ORDERED.test(reply) &&
+          !steps.some(step => step.tool === 'track_order' || step.tool === 'cancel_order')
+        )
+          speak(hinglish ? 'Abhi tak kuch order nahi hua hai.' : 'To be clear, nothing has been ordered yet.');
         if (pending) {
-          const asking = ASKS_TO_PLACE.test(reply), asksOther = !asking && /\?\s*$/.test(reply);
+          const asking = ASKS_TO_PLACE.test(reply),
+            asksOther = !asking && /\?\s*$/.test(reply);
           // After a new preview the last words are always the question itself. Later on, another question takes over.
           pending = { ...pending, armed: asking || freshPreview || !asksOther };
           if (!asking && pending.armed) {
             const over = limit != null && pending.total > limit ? pending.total - limit : 0;
-            speak(hinglish ? `${over ? `Ye aapke ${inr(limit!)} se ${inr(over)} zyada hai. ` : ''}${inr(pending.total)} ka order kar doon?` : `${over ? `That is ${inr(over)} over the ${inr(limit!)} you mentioned. ` : ''}Shall I place it for ${inr(pending.total)}?`);
+            speak(
+              hinglish
+                ? `${over ? `Ye aapke ${inr(limit!)} se ${inr(over)} zyada hai. ` : ''}${inr(pending.total)} ka order kar doon?`
+                : `${over ? `That is ${inr(over)} over the ${inr(limit!)} you mentioned. ` : ''}Shall I place it for ${inr(pending.total)}?`,
+            );
           }
         }
         messages.push({ role: 'assistant', content: reply });
       }
 
       stats.ms = Math.round(performance.now() - began);
-      const now = ctx.now(), turnId = crypto.randomUUID();
+      const now = ctx.now(),
+        turnId = crypto.randomUUID();
       await ctx.db.transaction(async tx => {
-        await tx.insert(s.turns).values({ id: turnId, conversationId: conversation.id, text: message, reply, steps, messages, stats, createdAt: now });
-        await tx.update(s.conversations).set({ pending, spendLimit: limit, updatedAt: now }).where(eq(s.conversations.id, conversation.id));
+        await tx.insert(s.turns).values({
+          id: turnId,
+          conversationId: conversation.id,
+          text: message,
+          reply,
+          steps,
+          messages,
+          stats,
+          createdAt: now,
+        });
+        await tx
+          .update(s.conversations)
+          .set({ pending, spendLimit: limit, updatedAt: now })
+          .where(eq(s.conversations.id, conversation.id));
       });
       emit('done', { turn_id: turnId, reply, ordered, awaiting_yes: !!pending?.armed, simple, stats });
-    } finally { await link.close(); }
+    } finally {
+      await link.close();
+    }
   }
 
   return {
     ready: model.ready,
     /** Checks everything that can fail before the reply starts streaming, then hands back the turn to run. */
     async begin(input: TurnInput) {
-      const { userId } = input, since = new Date(ctx.now().getTime() - 86_400_000);
+      const { userId } = input,
+        since = new Date(ctx.now().getTime() - 86_400_000);
       if (working(userId) !== null) throw new DomainError('CONFLICT', 'Genie is still working on your last message.');
       busy.set(userId, { message: input.message, until: Date.now() + BUSY_FOR_MS });
       try {
-        const [row] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(s.turns).innerJoin(s.conversations, eq(s.conversations.id, s.turns.conversationId))
+        const [row] = await ctx.db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(s.turns)
+          .innerJoin(s.conversations, eq(s.conversations.id, s.turns.conversationId))
           .where(and(eq(s.conversations.userId, userId), gt(s.turns.createdAt, since)));
-        if (row!.count >= config.genie.messagesPerDay) throw new DomainError('RATE_LIMITED', 'That is all the messages for today. You can still browse and order yourself.');
-      } catch (error) { busy.delete(userId); throw error; }
+        if (row!.count >= config.genie.messagesPerDay)
+          throw new DomainError(
+            'RATE_LIMITED',
+            'That is all the messages for today. You can still browse and order yourself.',
+          );
+      } catch (error) {
+        busy.delete(userId);
+        throw error;
+      }
       return (emit: Emit) => run(input, emit).finally(() => busy.delete(userId));
     },
     /** The website showed a preview made with a button. From now on a "yes" means that order. */
     async previewed(userId: string, preview: { confirmation_id: string; total: number }) {
-      const conversation = await openConversation(userId), pending: Pending = { confirmationId: preview.confirmation_id, total: preview.total, armed: true };
-      await ctx.db.update(s.conversations).set({ pending, updatedAt: ctx.now() }).where(eq(s.conversations.id, conversation.id));
+      const conversation = await openConversation(userId),
+        pending: Pending = { confirmationId: preview.confirmation_id, total: preview.total, armed: true };
+      await ctx.db
+        .update(s.conversations)
+        .set({ pending, updatedAt: ctx.now() })
+        .where(eq(s.conversations.id, conversation.id));
     },
     /** The current conversation, for a page that reloads or lost the line. `working` is the message still being answered, read first so a turn can't fall between the two. */
     async history(userId: string) {
-      const unanswered = working(userId), conversation = await currentConversation(userId), pending = conversation?.pending as Pending | null | undefined;
+      const unanswered = working(userId),
+        conversation = await currentConversation(userId),
+        pending = conversation?.pending as Pending | null | undefined;
       return {
-        working: unanswered, awaiting_yes: !!pending?.armed, confirmation_id: pending?.confirmationId ?? null,
-        turns: !conversation ? [] : (await lastTurns(conversation.id, 50)).map(t => ({ id: t.id, text: t.text, reply: t.reply, steps: t.steps as Step[], at: t.createdAt.toISOString() })),
+        working: unanswered,
+        awaiting_yes: !!pending?.armed,
+        confirmation_id: pending?.confirmationId ?? null,
+        turns: !conversation
+          ? []
+          : (await lastTurns(conversation.id, 50)).map(t => ({
+              id: t.id,
+              text: t.text,
+              reply: t.reply,
+              steps: t.steps as Step[],
+              at: t.createdAt.toISOString(),
+            })),
       };
     },
     /** Deletes the chat for good. Orders are kept. */
@@ -295,12 +570,20 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
 export type Genie = ReturnType<typeof createGenie>;
 
 /** Whether a reply says which food it is about. One in another script can't be checked, so it is trusted. */
-const names = (reply: string, items: { name: string }[]) => /[^\p{Script=Latin}\p{Script=Common}\p{M}]/u.test(reply)
-  || items.some(i => i.name.replace(/\(.*\)/, '').toLowerCase().split(/\s+/).some(word => word.length > 3 && reply.toLowerCase().includes(word)));
+const names = (reply: string, items: { name: string }[]) =>
+  /[^\p{Script=Latin}\p{Script=Common}\p{M}]/u.test(reply) ||
+  items.some(i =>
+    i.name
+      .replace(/\(.*\)/, '')
+      .toLowerCase()
+      .split(/\s+/)
+      .some(word => word.length > 3 && reply.toLowerCase().includes(word)),
+  );
 
 /** Used when the AI goes quiet after doing useful work. */
 function fallback(steps: Step[], looked: boolean, hinglish: boolean): string {
-  if (looked) return hinglish ? 'Ye options mile hain. Kaunsa chahiye?' : 'Here is what I found. Which one would you like?';
+  if (looked)
+    return hinglish ? 'Ye options mile hain. Kaunsa chahiye?' : 'Here is what I found. Which one would you like?';
   const last = steps.at(-1);
   if (last) return last.say.replace(/\.?$/, '.');
   return hinglish ? 'Aaj kya khane ka mann hai?' : 'What are you in the mood for?';

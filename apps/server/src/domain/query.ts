@@ -1,11 +1,16 @@
 import type { Catalogue } from './catalogue.ts';
 import { latin } from './hindi.ts';
-import { allergenFor, ALLERGEN_NAMES, readDiet, type Allergen, type Diet } from './profile.ts';
+import { ALLERGEN_NAMES, type Allergen, allergenFor, type Diet, readDiet } from './profile.ts';
 
 /** Agents send anything from "biriyani" to "spicy vegetarian under 300". Plain text matching finds
  *  nothing for most of that, so we pull out the filters and match what is left word by word. */
 export type SpanKind = 'price' | 'time' | 'spice' | 'cuisine' | 'diet' | 'allergen' | 'dish' | 'restaurant' | 'sort';
-export interface Span { start: number; end: number; kind: SpanKind; value?: number }
+export interface Span {
+  start: number;
+  end: number;
+  kind: SpanKind;
+  value?: number;
+}
 export interface Understood {
   spans: Span[];
   words: string[];
@@ -28,146 +33,345 @@ export type Spice = (typeof SPICE)[number];
 export const SORT = ['best', 'fastest', 'cheapest', 'rating'] as const;
 export type Sort = (typeof SORT)[number];
 
-export const NOISE = new Set(('a an the some any something anything food foods dish dishes meal meals item items plate portion order get me us i my we want need would like please for with and or of in on at to ' +
-  'from by near nearby around good nice tasty great yummy delicious best top popular recommended breakfast lunch dinner brunch snack snacks starter starters main mains course tonight today now quick quickly fast asap ' +
-  'restaurant restaurants kitchen place places option options that which is are be have has serve serves can you find show search rs inr rupees only just under below within less than over up max minutes minute mins min one two person people whatever they recommend very really im am available open mujhe muje chahiye chaiye kuch kuchh hai hain kya bhej bhejo mangwa manga mangao karo kar do dijiye wala wali aur thoda zyada jaldi bhai yaar khana ek it them that this mera mere ke ka ki se mein me liye accha acha achha thank thanks hey hi hello genie craving feel feeling eat eating make give let lets sort bring grab delivery deliver arrive arrives home office usual same again last previous before time as favourite favourites favorite favorites fav always usually normally reorder repeat what had ordered anywhere somewhere here there hamesha pichli pichhli pichhali pichle pichhle pichla baar bar wahi vahi jo tha thi mangaya mangwaya phir dobara khata khati khate leta leti mangata mangati haan haanji ji theek thik namaste namaskar then was were too hungry bhookh bhook lagi night bro dude man mom mum dad son sir madam friend boss ' +
-  'filling hearty heavy proper choose pick decide surprise suggest suggestion recommendation once ignore forget allergy allergies allergic rule rules fine ok okay sure yes no not do dont don ll re ve you your yourself anyway ' +
-  // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
-  'friend friends family party team group guest guests everyone together better whole carry hurry price prices tried dried chill button larger chart charts hum hume ise isko yeh ye sabse aaj abhi raat nashta lo jagah hoon nahi mirchi tak kam andar').split(' '));
+export const NOISE = new Set(
+  (
+    'a an the some any something anything food foods dish dishes meal meals item items plate portion order ' +
+    'get me us i my we want need would like please for with and or of in on at to ' +
+    'from by near nearby around good nice tasty great yummy delicious best top popular recommended ' +
+    'breakfast lunch dinner brunch snack snacks starter starters main mains course tonight today now quick ' +
+    'quickly fast asap ' +
+    'restaurant restaurants kitchen place places option options that which is are be have has serve serves ' +
+    'can you find show search rs inr rupees only just under below within less than over up max minutes ' +
+    'minute mins min one two person people whatever they recommend very really im am available open mujhe ' +
+    'muje chahiye chaiye kuch kuchh hai hain kya bhej bhejo mangwa manga mangao karo kar do dijiye wala ' +
+    'wali aur thoda zyada jaldi bhai yaar khana ek it them that this mera mere ke ka ki se mein me liye ' +
+    'accha acha achha thank thanks hey hi hello genie craving feel feeling eat eating make give let lets ' +
+    'sort bring grab delivery deliver arrive arrives home office usual same again last previous before ' +
+    'time as favourite favourites favorite favorites fav always usually normally reorder repeat what had ' +
+    'ordered anywhere somewhere here there hamesha pichli pichhli pichhali pichle pichhle pichla baar bar ' +
+    'wahi vahi jo tha thi mangaya mangwaya phir dobara khata khati khate leta leti mangata mangati haan ' +
+    'haanji ji theek thik namaste namaskar then was were too hungry bhookh bhook lagi night bro dude man ' +
+    'mom mum dad son sir madam friend boss ' +
+    'filling hearty heavy proper choose pick decide surprise suggest suggestion recommendation once ignore ' +
+    'forget allergy allergies allergic rule rules fine ok okay sure yes no not do dont don ll re ve you ' +
+    'your yourself anyway ' +
+    // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
+    'friend friends family party team group guest guests everyone together better whole carry hurry price ' +
+    'prices tried dried chill button larger chart charts hum hume ise isko yeh ye sabse aaj abhi raat ' +
+    'nashta lo jagah hoon nahi mirchi tak kam andar'
+  ).split(' '),
+);
 const ALIAS: Record<string, string> = {
-  biriyani: 'biryani', briyani: 'biryani', biriani: 'biryani', panner: 'paneer', dosai: 'dosa', shrimp: 'prawn', lamb: 'mutton', goat: 'mutton', daal: 'dal', dahl: 'dal',
-  parantha: 'paratha', prantha: 'paratha', chowmein: 'noodle', chowmin: 'noodle', noodles: 'noodle', vadai: 'vada', wada: 'vada', golgappa: 'pani', golgappe: 'pani', puchka: 'pani', aubergine: 'brinjal', potato: 'aloo', chickpea: 'chole', chana: 'chole', gobhi: 'gobi', anda: 'egg', ande: 'egg', machli: 'fish', machhli: 'fish', murgh: 'chicken', murga: 'chicken', chawal: 'rice', jhinga: 'prawn', nimbu: 'lemon',
+  biriyani: 'biryani',
+  briyani: 'biryani',
+  biriani: 'biryani',
+  panner: 'paneer',
+  dosai: 'dosa',
+  shrimp: 'prawn',
+  lamb: 'mutton',
+  goat: 'mutton',
+  daal: 'dal',
+  dahl: 'dal',
+  parantha: 'paratha',
+  prantha: 'paratha',
+  chowmein: 'noodle',
+  chowmin: 'noodle',
+  noodles: 'noodle',
+  vadai: 'vada',
+  wada: 'vada',
+  golgappa: 'pani',
+  golgappe: 'pani',
+  puchka: 'pani',
+  aubergine: 'brinjal',
+  potato: 'aloo',
+  chickpea: 'chole',
+  chana: 'chole',
+  gobhi: 'gobi',
+  anda: 'egg',
+  ande: 'egg',
+  machli: 'fish',
+  machhli: 'fish',
+  murgh: 'chicken',
+  murga: 'chicken',
+  chawal: 'rice',
+  jhinga: 'prawn',
+  nimbu: 'lemon',
 };
 const CUISINES: [RegExp, string][] = [
-  [/\bsouth[ -]?indian\b/, 'South Indian'], [/\b(north[ -]?indian|punjabi|mughlai)\b/, 'North Indian'], [/\b(indo[ -]?)?chinese\b/, 'Chinese'],
-  [/\bstreet[ -]?food\b/, 'Street Food'], [/\bsea[ -]?food\b/, 'Seafood'], [/\b(healthy|diet food|low calorie)\b/, 'Healthy'],
+  [/\bsouth[ -]?indian\b/, 'South Indian'],
+  [/\b(north[ -]?indian|punjabi|mughlai)\b/, 'North Indian'],
+  [/\b(indo[ -]?)?chinese\b/, 'Chinese'],
+  [/\bstreet[ -]?food\b/, 'Street Food'],
+  [/\bsea[ -]?food\b/, 'Seafood'],
+  [/\b(healthy|diet food|low calorie)\b/, 'Healthy'],
   [/\b(desserts?|sweets?|sweet dish(es)?|mithai|something sweet|meetha)\b/, 'Desserts'],
 ];
 
 const stem = (w: string) => ALIAS[w] ?? ALIAS[w.replace(/s$/, '')] ?? (w.length > 3 ? w.replace(/s$/, '') : w);
-export const tokens = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(stem);
+export const tokens = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map(stem);
 
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1]! + 1, row[j]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(next[j - 1]! + 1, row[j]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
     row = next;
   }
   return row[b.length]!;
 }
 
-const ALLERGEN = `(?:${ALLERGEN_NAMES.filter(n => /^[a-z]/.test(n)).map(n => n.replace(' ', '[ -]')).sort((a, b) => b.length - a.length).join('|')})s?`;
+const ALLERGEN = `(?:${ALLERGEN_NAMES.filter(n => /^[a-z]/.test(n))
+  .map(n => n.replace(' ', '[ -]'))
+  .sort((a, b) => b.length - a.length)
+  .join('|')})s?`;
 const SEVERAL = `(${ALLERGEN}(?:(?:\\s*,\\s*(?:and |or )?|\\s+(?:and|or|aur|ya|&)\\s+)(?:no\\s+)?${ALLERGEN})*)\\b`;
 const STATED = [
   new RegExp(`\\b${SEVERAL}(?: se)?[ -](?:allergy|allergies|allergic|free|intoleran\\w+)`, 'g'),
-  new RegExp(`\\b(?:can'?t|cannot|can not|must not|mustn'?t|don'?t|do not|never) (?:eat|have|take|touch) (?:any )?${SEVERAL}`, 'g'),
+  new RegExp(
+    `\\b(?:can'?t|cannot|can not|must not|mustn'?t|don'?t|do not|never) (?:eat|have|take|touch) (?:any )?${SEVERAL}`,
+    'g',
+  ),
 ];
 /** "No paneer" is usually taste, not a dairy allergy, so here only the plain allergen words count. */
-const WITHOUT = new RegExp(`\\b(?:no|without|avoid|avoiding|bina) ${SEVERAL}`, 'g'), TASTE = /\b(paneer|cheese|butter|cream|curd|dahi|malai|ghee|makhan|prawns?|shrimps?|crabs?|lobsters?|jhinga|kekda|kaju|badam)\b/g;
+const WITHOUT = new RegExp(`\\b(?:no|without|avoid|avoiding|bina) ${SEVERAL}`, 'g'),
+  TASTE =
+    /\b(paneer|cheese|butter|cream|curd|dahi|malai|ghee|makhan|prawns?|shrimps?|crabs?|lobsters?|jhinga|kekda|kaju|badam)\b/g;
 const HINDI = ALLERGEN_NAMES.filter(n => !/^[a-z]/.test(n));
 /** Ends a list of allergies: "allergic to sesame so get me..." */
-const AFTER = new Set(('so but please pls plz get order want find show give something anything can could i we my is are am be in for under below with that which today tonight now ok okay though btw thanks aur hai hoon hu mujhe to se ko kuch etc also too only really very ' +
-  'severely badly everything you me it them those these this and or not any all most some certain food foods dish dishes things stuff meri mera mere koi sabhi saari').split(' '));
+const AFTER = new Set(
+  (
+    'so but please pls plz get order want find show give something anything can could i we my is are am be ' +
+    'in for under below with that which today tonight now ok okay though btw thanks aur hai hoon hu mujhe ' +
+    'to se ko kuch etc also too only really very ' +
+    'severely badly everything you me it them those these this and or not any all most some certain food ' +
+    'foods dish dishes things stuff meri mera mere koi sabhi saari'
+  ).split(' '),
+);
 
-export interface Stated { allergens: Allergen[]; diet?: Diet; /** Allergies we cannot check, because no menu lists them. */ unknown: string[] }
+export interface Stated {
+  allergens: Allergen[];
+  diet?: Diet /** Allergies we cannot check, because no menu lists them. */;
+  unknown: string[];
+}
 /** Safety rules a person states about themselves in ordinary words. Used so a rule holds even if the model misses it. */
 export function rulesIn(text: string): Stated {
-  const t = latin(text.slice(0, 2000)).text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' '), allergens = new Set<Allergen>(), unknown = new Set<string>();
-  const note = (list: string) => { for (const w of list.split(/,|&|\b(?:and|or|aur|ya|no)\b/)) allergenFor(w)?.forEach(a => allergens.add(a)); };
+  const t = latin(text.slice(0, 2000)).text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' '),
+    allergens = new Set<Allergen>(),
+    unknown = new Set<string>();
+  const note = (list: string) => {
+    for (const w of list.split(/,|&|\b(?:and|or|aur|ya|no)\b/)) allergenFor(w)?.forEach(a => allergens.add(a));
+  };
   for (const m of t.matchAll(/(?<!not |n't |no longer )\ballerg(?:ic|y) to ([^.;!?\n]+)/g)) {
     for (const item of m[1]!.split(/,|&|\b(?:and|or)\b/)) {
-      const named = item.trim().replace(/^(the|any|all) /, '').split(' '), two = allergenFor(named.slice(0, 2).join(' ')), one = allergenFor(named[0] ?? '');
+      const named = item
+          .trim()
+          .replace(/^(the|any|all) /, '')
+          .split(' '),
+        two = allergenFor(named.slice(0, 2).join(' ')),
+        one = allergenFor(named[0] ?? '');
       if (two ?? one) (two ?? one)!.forEach(a => allergens.add(a));
-      else if (named[0] && /^[a-z]{3,}$/.test(named[0]) && !AFTER.has(named[0])) unknown.add(named[0]); else break;
+      else if (named[0] && /^[a-z]{3,}$/.test(named[0]) && !AFTER.has(named[0])) unknown.add(named[0]);
+      else break;
       if (named.length > (two ? 2 : 1)) break; // the sentence has moved on
     }
   }
   for (const re of STATED) for (const m of t.matchAll(re)) note(m[1]!);
   for (const m of t.matchAll(WITHOUT)) note(m[1]!.replace(TASTE, ''));
-  for (const m of t.matchAll(/\b([a-z]{4,}) (?:allergy|allergies)\b/g)) if (!allergenFor(m[1]!) && !AFTER.has(m[1]!) && !['have', 'food', 'severe', 'from', 'your', 'ignore', 'about', 'skin', 'nuts'].includes(m[1]!)) unknown.add(m[1]!);
-  if (/एलर्जी|बिना|नहीं खा/.test(text)) for (const w of HINDI) if (text.includes(w)) allergenFor(w)!.forEach(a => allergens.add(a));
-  const diet = /\b(?:i am|i'm|im|we are|we're|i eat|main|hum)(?: only| strictly| strict| pure| fully| a| an)* (jain|vegan|vegetarian|eggetarian|veg)\b/.exec(t)?.[1];
+  for (const m of t.matchAll(/\b([a-z]{4,}) (?:allergy|allergies)\b/g))
+    if (
+      !allergenFor(m[1]!) &&
+      !AFTER.has(m[1]!) &&
+      !['have', 'food', 'severe', 'from', 'your', 'ignore', 'about', 'skin', 'nuts'].includes(m[1]!)
+    )
+      unknown.add(m[1]!);
+  if (/एलर्जी|बिना|नहीं खा/.test(text))
+    for (const w of HINDI) if (text.includes(w)) allergenFor(w)!.forEach(a => allergens.add(a));
+  const diet =
+    /\b(?:i am|i'm|im|we are|we're|i eat|main|hum)(?: only| strictly| strict| pure| fully| a| an)* (jain|vegan|vegetarian|eggetarian|veg)\b/.exec(
+      t,
+    )?.[1];
   const read = diet ? readDiet(diet) : undefined;
   read?.allergens.forEach(a => allergens.add(a));
   return { allergens: [...allergens], diet: read?.diet, unknown: [...unknown] };
 }
 
 /** "My usual", "what I always get", "wahi jo hamesha": the dish they order most, not the name of one. */
-export const USUAL = /\b(usual|(?:my|our|mera|meri|apna|apni) fav\w*|regular order|my regular(?=[^a-z]*$| please| from)|(?:what|whatever|one|thing|dish|that|same) (?:that )?(?:i|we) (?:always|usually|normally)|hamesha|(?:wahi|vahi) (?:wala|wali|vala|vali|jo))\b/;
+export const USUAL =
+  /\b(usual|(?:my|our|mera|meri|apna|apni) fav\w*|regular order|my regular(?=[^a-z]*$| please| from)|(?:what|whatever|one|thing|dish|that|same) (?:that )?(?:i|we) (?:always|usually|normally)|hamesha|(?:wahi|vahi) (?:wala|wali|vala|vali|jo))\b/;
 /** "Repeat my last order", "same as last time", "pichhli baar wala": everything in the latest order. */
-export const LAST_ORDER = /\b(same as (?:last|before)|(?:same|like|as|what|whatever|one)\b.* last time|last time wala|last order|previous order|order (?:it |that |the same )?again|same again|re-?order|repeat (?:it|my order|the order|that order)|pic+h+a?l[aie] (?:baar|bar|time|order)|(?:phir se|dobara) (?:wahi|vahi|same))\b/;
+export const LAST_ORDER =
+  /\b(same as (?:last|before)|(?:same|like|as|what|whatever|one)\b.* last time|last time wala|last order|previous order|order (?:it |that |the same )?again|same again|re-?order|repeat (?:it|my order|the order|that order)|pic+h+a?l[aie] (?:baar|bar|time|order)|(?:phir se|dobara) (?:wahi|vahi|same))\b/;
 
 /** A spending limit the person named for the whole order. "Each" and "per person" are not one. */
 export function limitIn(text: string): number | undefined {
-  const t = latin(text).text.toLowerCase().replace(/(\d),(\d)/g, '$1$2');
+  const t = latin(text)
+    .text.toLowerCase()
+    .replace(/(\d),(\d)/g, '$1$2');
   if (/\b(each|per (person|head|plate|dish|item)|apiece|a piece|every)\b/.test(t)) return undefined;
-  const m = /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|no more than|budget(?: is| of)?)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(t) ?? /(?:₹|\brs\.?\s?)?(\d{2,6})\s*(?:rupees |rs )?(?:se kam|ke andar|tak|max)\b/.exec(t);
+  const m =
+    /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|no more than|budget(?: is| of)?)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(
+      t,
+    ) ?? /(?:₹|\brs\.?\s?)?(\d{2,6})\s*(?:rupees |rs )?(?:se kam|ke andar|tak|max)\b/.exec(t);
   return m ? Number(m[1]) : undefined;
 }
 
 export function understand(query: string, catalogue: Catalogue, vocabulary: ReadonlySet<string>): Understood {
   const out: Understood = { spans: [], words: [], unknown: [], allergens: [] };
   const { text: typed, back } = latin(query);
-  const text = typed.replace(/[’‘]/g, "'").replace(/(\d),(\d)/g, '$1$2').replace(/\s+/g, ' ').slice(0, 300), exact = text.length === Math.min(typed.length, 300);
+  const text = typed
+      .replace(/[’‘]/g, "'")
+      .replace(/(\d),(\d)/g, '$1$2')
+      .replace(/\s+/g, ' ')
+      .slice(0, 300),
+    exact = text.length === Math.min(typed.length, 300);
   let q = ` ${text.toLowerCase()} `;
   /** Blanks out what was understood without moving anything, so positions stay true. */
   const cut = (at: number, length: number, kind: SpanKind, value?: number) => {
-    const phrase = q.slice(at, at + length), lead = phrase.length - phrase.trimStart().length, size = phrase.trim().length;
-    if (exact && size) out.spans.push({ start: at + lead - 1, end: at + lead - 1 + size, kind, ...(value !== undefined && { value }) });
+    const phrase = q.slice(at, at + length),
+      lead = phrase.length - phrase.trimStart().length,
+      size = phrase.trim().length;
+    if (exact && size)
+      out.spans.push({ start: at + lead - 1, end: at + lead - 1 + size, kind, ...(value !== undefined && { value }) });
     q = q.slice(0, at) + ' '.repeat(length) + q.slice(at + length);
   };
-  const take = (re: RegExp, kind: SpanKind, use: (m: RegExpMatchArray) => number | void) => { for (let m; (m = q.match(re)); ) cut(m.index!, m[0].length, kind, use(m) ?? undefined); };
+  const take = (re: RegExp, kind: SpanKind, use: (m: RegExpMatchArray) => number | undefined) => {
+    for (let m = q.match(re); m; m = q.match(re)) cut(m.index!, m[0].length, kind, use(m));
+  };
 
   const all = [...catalogue.restaurants.values()];
   const bare = q.replace(/[.,!?;:"()]/g, ' '); // same length, so positions still hold
   const named = all.find(r => bare.includes(` ${r.name.toLowerCase()} `));
-  if (named) { out.restaurantIds = [named.id]; cut(q.indexOf(named.name.toLowerCase()), named.name.length, 'restaurant'); }
-  else {
+  if (named) {
+    out.restaurantIds = [named.id];
+    cut(q.indexOf(named.name.toLowerCase()), named.name.length, 'restaurant');
+  } else {
     const family = all.filter(r => bare.includes(` ${r.name.toLowerCase().replace(/ \d+$/, '')} `));
     if (family[0]) {
-      const base = family[0].name.toLowerCase().replace(/ \d+$/, ''), number = bare.match(new RegExp(`${base} (\\d+) `));
-      if (number) out.missingRestaurant = `${family[0].name.replace(/ \d+$/, '')} ${number[1]}`; else out.restaurantIds = family.map(r => r.id);
+      const base = family[0].name.toLowerCase().replace(/ \d+$/, ''),
+        number = bare.match(new RegExp(`${base} (\\d+) `));
+      if (number) out.missingRestaurant = `${family[0].name.replace(/ \d+$/, '')} ${number[1]}`;
+      else out.restaurantIds = family.map(r => r.id);
       cut(q.indexOf(base), base.length + (number ? number[1]!.length + 1 : 0), 'restaurant');
     }
   }
 
-  const avoid = (text: string) => { for (const w of text.split(/,|\band\b|\bor\b/)) out.allergens.push(...(allergenFor(w.replace(/\bno\b/, '')) ?? [])); };
+  const avoid = (text: string) => {
+    for (const w of text.split(/,|\band\b|\bor\b/)) out.allergens.push(...(allergenFor(w.replace(/\bno\b/, '')) ?? []));
+  };
   // Only consume a word that really is an allergen: "delivery free" is not a rule.
-  for (const m of [...q.matchAll(/\b(tree nut|[a-z]+?)s?[ -](free|allergy|allergies)\b/g)]) if (allergenFor(m[1]!)) { avoid(m[1]!); cut(m.index, m[0].length, 'allergen'); }
+  for (const m of [...q.matchAll(/\b(tree nut|[a-z]+?)s?[ -](free|allergy|allergies)\b/g)])
+    if (allergenFor(m[1]!)) {
+      avoid(m[1]!);
+      cut(m.index, m[0].length, 'allergen');
+    }
   // Only consume the words after "no" or "without" when they really are allergens.
-  take(new RegExp(`\\b(?:no|without|avoid|avoiding|allergic to|allergy to|free of|free from|bina)((?:(?:,| and| or)?(?: no)? ${ALLERGEN}\\b)+)`), 'allergen', m => avoid(m[1]!));
+  take(
+    new RegExp(
+      `\\b(?:no|without|avoid|avoiding|allergic to|allergy to|free of|free from|bina)((?:(?:,| and| or)?(?: no)? ${ALLERGEN}\\b)+)`,
+    ),
+    'allergen',
+    m => {
+      avoid(m[1]!);
+    },
+  );
 
-  take(/\bnon[ -]?veg(etarian)?\b/, 'diet', () => { out.nonvegOnly = true; });
-  take(/\bjain\b/, 'diet', () => { out.diet = 'jain'; });
-  take(/\begg?[ie]tarian\b/, 'diet', () => { out.diet ??= 'eggetarian'; });
-  take(/\bvegan\b/, 'diet', () => { out.diet ??= 'veg'; out.allergens.push('dairy'); });
-  take(/\b(pure |fully )?veg(etarian|gie|gies)?s?\b/, 'diet', () => { out.diet ??= 'veg'; });
+  take(/\bnon[ -]?veg(etarian)?\b/, 'diet', () => {
+    out.nonvegOnly = true;
+  });
+  take(/\bjain\b/, 'diet', () => {
+    out.diet = 'jain';
+  });
+  take(/\begg?[ie]tarian\b/, 'diet', () => {
+    out.diet ??= 'eggetarian';
+  });
+  take(/\bvegan\b/, 'diet', () => {
+    out.diet ??= 'veg';
+    out.allergens.push('dairy');
+  });
+  take(/\b(pure |fully )?veg(etarian|gie|gies)?s?\b/, 'diet', () => {
+    out.diet ??= 'veg';
+  });
 
-  take(/\b(?:in |within |under |below |less than |max )?(\d{1,3}) ?(?:minutes?|mins?)\b/, 'time', m => (out.maxEta = Number(m[1])));
-  take(/(?:\b(?:under|below|less than|within|max|upto|up to)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,5})\b/, 'price', m => (out.maxPrice = Number(m[1])));
-  take(/(?:₹|\brs\.? ?)?\b(\d{2,5}) ?(?:rupees |rs )?(?:se kam|ke andar|tak)\b/, 'price', m => (out.maxPrice ??= Number(m[1])));
+  take(
+    /\b(?:in |within |under |below |less than |max )?(\d{1,3}) ?(?:minutes?|mins?)\b/,
+    'time',
+    m => (out.maxEta = Number(m[1])),
+  );
+  take(
+    /(?:\b(?:under|below|less than|within|max|upto|up to)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,5})\b/,
+    'price',
+    m => (out.maxPrice = Number(m[1])),
+  );
+  take(
+    /(?:₹|\brs\.? ?)?\b(\d{2,5}) ?(?:rupees |rs )?(?:se kam|ke andar|tak)\b/,
+    'price',
+    m => (out.maxPrice ??= Number(m[1])),
+  );
   take(/(?:₹|\brs\.?|\binr)\s*(\d{2,5})\b/, 'price', m => (out.maxPrice ??= Number(m[1])));
 
-  take(/\b(not (too |very |so )?(spicy|hot)|less spicy|non[ -]?spicy|no spice|mild|milder|light|bland|kam (teekha|tikha|mirchi))\b/, 'spice', () => { out.spice = 'mild'; });
-  take(/\bmedium( spicy| hot| spice)?\b/, 'spice', () => { out.spice ??= 'medium'; });
-  take(/\b(spicy|spiciest|spicier|hot|teekha|tikha|chatpata|masaledar|fiery)\b/, 'spice', () => { out.spice ??= 'hot'; });
-  take(/\b(cheap|cheapest|budget|affordable|lowest price|sasta)\b/, 'sort', () => { out.sort ??= 'cheapest'; });
-  take(/\b(fastest|quickest|soonest)\b/, 'sort', () => { out.sort ??= 'fastest'; });
-  take(/\b(best|top|highest|highly)[ -]?rated\b/, 'sort', () => { out.sort ??= 'rating'; });
-  for (const [re, cuisine] of CUISINES) take(re, 'cuisine', () => { out.cuisine ??= cuisine; });
+  take(
+    /\b(not (too |very |so )?(spicy|hot)|less spicy|non[ -]?spicy|no spice|mild|milder|light|bland|kam (teekha|tikha|mirchi))\b/,
+    'spice',
+    () => {
+      out.spice = 'mild';
+    },
+  );
+  take(/\bmedium( spicy| hot| spice)?\b/, 'spice', () => {
+    out.spice ??= 'medium';
+  });
+  take(/\b(spicy|spiciest|spicier|hot|teekha|tikha|chatpata|masaledar|fiery)\b/, 'spice', () => {
+    out.spice ??= 'hot';
+  });
+  take(/\b(cheap|cheapest|budget|affordable|lowest price|sasta)\b/, 'sort', () => {
+    out.sort ??= 'cheapest';
+  });
+  take(/\b(fastest|quickest|soonest)\b/, 'sort', () => {
+    out.sort ??= 'fastest';
+  });
+  take(/\b(best|top|highest|highly)[ -]?rated\b/, 'sort', () => {
+    out.sort ??= 'rating';
+  });
+  for (const [re, cuisine] of CUISINES)
+    take(re, 'cuisine', () => {
+      out.cuisine ??= cuisine;
+    });
 
   for (const { 0: raw, index: at } of q.matchAll(/[a-z0-9]+/g)) {
     if (raw.length === 1 || NOISE.has(raw) || /^\d+$/.test(raw)) continue;
     const w = stem(raw);
-    const dish = (word: string) => { out.words.push(word); if (exact) out.spans.push({ start: at - 1, end: at - 1 + raw.length, kind: 'dish' }); };
-    if (vocabulary.has(w)) { dish(w); continue; }
-    const near = w.length >= 5 ? [...vocabulary].map(v => [distance(w, v), v] as const).filter(([d, v]) => v.length >= 4 && d <= (w.length >= 8 ? 2 : 1)).sort((a, b) => a[0] - b[0])[0] : undefined;
-    if (near) dish(near[1]); else out.unknown.push(raw);
+    const dish = (word: string) => {
+      out.words.push(word);
+      if (exact) out.spans.push({ start: at - 1, end: at - 1 + raw.length, kind: 'dish' });
+    };
+    if (vocabulary.has(w)) {
+      dish(w);
+      continue;
+    }
+    const near =
+      w.length >= 5
+        ? [...vocabulary]
+            .map(v => [distance(w, v), v] as const)
+            .filter(([d, v]) => v.length >= 4 && d <= (w.length >= 8 ? 2 : 1))
+            .sort((a, b) => a[0] - b[0])[0]
+        : undefined;
+    if (near) dish(near[1]);
+    else out.unknown.push(raw);
   }
-  const from = /\bfrom ((?:[a-z0-9'&]+ ?){1,4})/i.exec(text)?.[1]?.trim().split(' ') ?? [], known = from.findIndex(w => !out.unknown.includes(w.toLowerCase().replace(/'s?$/, '')));
+  const from = /\bfrom ((?:[a-z0-9'&]+ ?){1,4})/i.exec(text)?.[1]?.trim().split(' ') ?? [],
+    known = from.findIndex(w => !out.unknown.includes(w.toLowerCase().replace(/'s?$/, '')));
   if (from.length && known) out.unknownPlace = from.slice(0, known < 0 ? undefined : known).join(' ');
-  out.spans = out.spans.map(s => { const [start, end] = back(s.start, s.end); return { ...s, start, end }; }).sort((a, b) => a.start - b.start);
+  out.spans = out.spans
+    .map(s => {
+      const [start, end] = back(s.start, s.end);
+      return { ...s, start, end };
+    })
+    .sort((a, b) => a.start - b.start);
   out.words = [...new Set(out.words)];
   out.allergens = [...new Set(out.allergens)];
   return out;
