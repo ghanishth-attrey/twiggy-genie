@@ -7,24 +7,39 @@ import { search, type DishCard, type SearchInput } from './search.ts';
 /** Suggestions for right now: the hour, the weather in the user's city, and what they liked before. */
 export interface Weather { celsius: number; sky: 'rain' | 'hot' | 'cold' | 'mild'; say: string }
 
-/** Open-Meteo needs no key. We send the city centre, never the user's address, and never wait long for it. */
+const MINUTE = 60_000;
+/** Two free sources that need no key, asked in this order. Open-Meteo counts requests per address, and free hosts share
+ *  theirs with other apps, so from Render it often refuses. MET Norway asks that places outside the Nordics are kept for three hours. */
+const SOURCES = [
+  { name: 'Open-Meteo', keepMs: 30 * MINUTE, url: (lat: number, lng: number) => `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,precipitation,weather_code`,
+    read: ({ current }: any) => ({ celsius: current.temperature_2m, wet: current.precipitation > 0 || current.weather_code >= 51 }) },
+  { name: 'MET Norway', keepMs: 180 * MINUTE, url: (lat: number, lng: number) => `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lng}`,
+    read: ({ properties }: any) => { const { instant, next_1_hours: next } = properties.timeseries[0].data; return { celsius: instant.details.air_temperature, wet: next?.details.precipitation_amount > 0 || /rain|sleet|snow/.test(next?.summary.symbol_code ?? '') }; } },
+];
+
+/** We send the city centre, never the user's address, and never wait long for it. */
 export function weatherFrom(request: typeof fetch = fetch, now = Date.now): Ctx['weather'] {
   const cache = new Map<City, { until: number; weather: Promise<Weather | null> }>();
-  const ask = async (city: City): Promise<Weather | null> => {
+  const ask = async (city: City): Promise<{ weather: Weather | null; keepMs: number }> => {
     const { lat, lng } = CITY_CENTRE[city];
-    const res = await request(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,precipitation,weather_code`, { signal: AbortSignal.timeout(2500) });
-    if (!res.ok) return null;
-    const { current } = await res.json() as { current: { temperature_2m: number; precipitation: number; weather_code: number } }, celsius = Math.round(current.temperature_2m);
-    if (!Number.isFinite(celsius)) return null;
-    const sky = current.precipitation > 0 || current.weather_code >= 51 ? 'rain' : celsius >= 32 ? 'hot' : celsius <= 18 ? 'cold' : 'mild';
-    return { celsius, sky, say: `${celsius}°${sky === 'rain' ? ' and raining' : sky === 'hot' ? ' and hot' : sky === 'cold' ? ' and chilly' : ''}` };
+    for (const source of SOURCES) {
+      try {
+        const res = await request(source.url(lat, lng), { headers: { 'user-agent': 'food-ordering-demo/1.0' }, signal: AbortSignal.timeout(2000) });
+        if (!res.ok) throw new Error(`answered ${res.status}`);
+        const read = source.read(await res.json()), celsius = Math.round(read.celsius);
+        if (!Number.isFinite(celsius)) throw new Error('sent no temperature');
+        const sky = read.wet ? 'rain' : celsius >= 32 ? 'hot' : celsius <= 18 ? 'cold' : 'mild';
+        return { keepMs: source.keepMs, weather: { celsius, sky, say: `${celsius}°${sky === 'rain' ? ' and raining' : sky === 'hot' ? ' and hot' : sky === 'cold' ? ' and chilly' : ''}` } };
+      } catch (error) { console.warn(`Weather: ${source.name} ${(error as Error).message}`); }
+    }
+    return { weather: null, keepMs: MINUTE }; // try again soon
   };
   return city => {
     const kept = cache.get(city);
     if (kept && kept.until > now()) return kept.weather;
-    const entry = { until: now() + 30 * 60_000, weather: ask(city).catch(() => null) };
+    const asked = ask(city), entry = { until: now() + MINUTE, weather: asked.then(a => a.weather) };
     cache.set(city, entry);
-    void entry.weather.then(w => { if (!w) entry.until = now() + 60_000; }); // try again soon after a failure
+    void asked.then(a => { entry.until = now() + a.keepMs; });
     return entry.weather;
   };
 }

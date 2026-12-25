@@ -200,6 +200,14 @@ test('weather is read once, sends no personal detail, and failing is harmless', 
   assert.match(calls[0]!, /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?latitude=19\.076&longitude=72\.8777&current=/);
   now += 31 * 60_000; await rain('Mumbai'); assert.equal(calls.length, 2);
   assert.equal((await weatherFrom(reading(36, 0, 1))('Delhi'))!.sky, 'hot');
+  // From a shared address Open-Meteo refuses, so MET Norway answers and is kept for the three hours it asks for.
+  const asked: string[] = [], norway = weatherFrom((async (url: string) => {
+    asked.push(new URL(url).host);
+    return url.includes('open-meteo') ? new Response('limit', { status: 429 }) : Response.json({ properties: { timeseries: [{ data: { instant: { details: { air_temperature: 17.6 } }, next_1_hours: { summary: { symbol_code: 'partlycloudy_day' }, details: { precipitation_amount: 0 } } } }] } });
+  }) as unknown as typeof fetch, () => now);
+  assert.deepEqual(await norway('Delhi'), { celsius: 18, sky: 'cold', say: '18° and chilly' });
+  now += 179 * 60_000; await norway('Delhi');
+  assert.deepEqual(asked, ['api.open-meteo.com', 'api.met.no']);
   assert.equal(await weatherFrom((async () => { throw new Error('offline'); }) as unknown as typeof fetch)('Delhi'), null);
   assert.equal(await weatherFrom((async () => new Response('no', { status: 500 })) as unknown as typeof fetch)('Delhi'), null);
 });
