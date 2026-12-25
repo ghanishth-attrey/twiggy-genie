@@ -8,8 +8,9 @@ import { DomainError } from '../domain/errors.ts';
 import { getProfile } from '../domain/accounts.ts';
 import { latin } from '../domain/hindi.ts';
 import { pastFood, type PastFood } from '../domain/orders.ts';
-import { LAST_ORDER, limitIn, rulesIn, USUAL } from '../domain/query.ts';
+import { LAST_ORDER, limitIn, rulesIn, understand, USUAL } from '../domain/query.ts';
 import { list, tighten, words } from '../domain/safety.ts';
+import { vocabularyOf } from '../domain/search.ts';
 import type { OperationName } from '../operations.ts';
 import { aloud } from './aloud.ts';
 import { brief, finished, starting, type ToolName } from './brief.ts';
@@ -158,6 +159,9 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         const weather = await Promise.race([ctx.weather(profile.city), new Promise<null>(resolve => setTimeout(resolve, 300, null))]); // nice to have, never worth waiting for
         if (pending) notes.push(`A preview for ${inr(pending.total)} is on screen, waiting for the user's yes.`);
         if (limit != null) notes.push(`The user's limit for this order is ${inr(limit)}.`);
+        // Without this the model offers to look up the menu of a place that isn't here.
+        const { unknownPlace, missingRestaurant = unknownPlace } = understand(message, ctx.catalogue, vocabularyOf(ctx.catalogue));
+        if (missingRestaurant) notes.push(`If "${missingRestaurant}" is meant as a restaurant: Twiggy has none by that name in ${profile.city}. Say so and offer something else.`);
         const heard = latin(message).text.toLowerCase(), repeats = LAST_ORDER.test(heard);
         let before: PastFood | undefined;
         if (!past.length || repeats || USUAL.test(heard) || PAST.test(heard)) {

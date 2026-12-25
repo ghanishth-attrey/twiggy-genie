@@ -336,6 +336,9 @@ test('past orders are offered as the usual', async () => {
   assert.equal((await u.must('search_restaurants', { query: 'biryani' })).picks[0].label.startsWith('Your usual'), true);
   ai.next({ say: 'The biryani again?' });
   await say(u, 'my usual');
+  ai.next({ say: "There is no Meghana's here." });
+  await say(u, "your usual from Meghana's?");
+  assert.match(ai.seen.at(-1)!.messages.at(-1)!.content!, /If "Meghana's" is meant as a restaurant: Twiggy has none by that name in Hyderabad/);
   assert.match(ai.seen.at(-1)!.messages.at(-1)!.content!, new RegExp(`Their usual is ${dish.name.replace(/[()]/g, '\\$&')} \\(${dish.dish_id}\\)`));
 });
 
