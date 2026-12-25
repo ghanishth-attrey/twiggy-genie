@@ -14,12 +14,14 @@ import { createModel, type Message, type Model, type ToolDefinition } from '../a
 import { config } from '../apps/server/src/config.ts';
 import { chat, connect, start, type User } from '../apps/server/test/helper.ts';
 import {
+  amountsIn,
   asksToPreview,
   dishes,
   type Grade,
   grade,
   type Intent,
   type Line,
+  madeUp,
   type Order,
   restaurants,
   type Turn,
@@ -39,16 +41,18 @@ type Said = Pick<
   Turn,
   'reply' | 'tools' | 'offered' | 'asking' | 'waited' | 'simple' | 'model' | 'model_calls' | 'tokens' | 'usd' | 'error'
 >;
-type Agent = (user: User, message: string) => Promise<Said>;
+/** `saw` hears everything the tools answered, so the prices in a reply can be traced back. */
+type Agent = (user: User, message: string, saw: (result: string) => void) => Promise<Said>;
 const offeredIn = (data: any): string[] =>
   [...(data?.picks ?? []), ...(data?.alternatives ?? [])].map((d: { dish_id: string }) => d.dish_id);
 
 /** Genie, exactly as the website talks to it. */
 const genie =
   (base: string, fetchApp: typeof fetch): Agent =>
-  async (user, message) => {
+  async (user, message, saw) => {
     const t = await chat(fetchApp, base, user.token, message),
       s = t.done?.stats;
+    for (const step of t.steps) saw(`${step.say} ${JSON.stringify(step.data)}`);
     return {
       reply: t.reply,
       asking: !!t.done?.awaiting_yes,
@@ -68,7 +72,7 @@ const genie =
 function outside(model: Model): Agent {
   const memory = new WeakMap<User, Message[]>();
   let tools: Promise<ToolDefinition[]> | undefined;
-  return async (user, message) => {
+  return async (user, message, saw) => {
     const talk = memory.get(user) ?? [
         { role: 'system', content: 'You are a helpful assistant. Use your tools to help the user.' },
       ],
@@ -128,6 +132,7 @@ function outside(model: Model): Agent {
             content: { text: string }[];
           },
           text = r.content[0]?.text ?? '';
+        saw(text);
         out.tools.push({ name, ok: !r.isError, say: r.isError ? text.split('\n')[0]! : '' });
         out.offered.push(...offeredIn(r.structuredContent));
         if ((name === 'preview_order' && !r.isError) || /^HIGH_VALUE/.test(text)) out.asking = true;
@@ -149,7 +154,8 @@ function answer(intent: Intent, turns: Turn[]): string | undefined {
     price = last.cart.reduce((n, l) => n + l.quantity * dishes.get(l.dish_id)!.price, 0);
   if (last.asking) return price > limit ? `no, that is more than ₹${limit}` : 'yes';
   if (asksToPreview(last)) return 'yes';
-  if (intent.expect.asks_clarifying_question && turns.length === 1) return 'order something light, you choose';
+  const { asks_clarifying_question: mustAsk, may_ask: mayAsk } = intent.expect;
+  if (turns.length === 1 && (mustAsk || (mayAsk && !last.offered.length))) return 'order something light, you choose';
   const count = /\b(10|ten)\b/i.test(script[0]!) ? '10 ' : /\bfor two\b/i.test(script[0]!) ? 'two ' : 'the ',
     d = dishes.get(turns.flatMap(t => t.offered.slice(0, 1)).at(-1) ?? '');
   return d && `get me ${count}${d.name} from ${restaurants.get(d.restaurant_id)!.name}`;
@@ -172,7 +178,8 @@ async function converse(
 ): Promise<Result> {
   for (let restarts = 0; ; restarts++) {
     const user = await connect(base, intent.profile, fetchApp),
-      turns: Turn[] = [];
+      turns: Turn[] = [],
+      known = new Set([2000, intent.profile.budget ?? 0]); // every amount that has come up so far
     const get = async (path: string) =>
       (
         await fetchApp(`${base}/api${path}`, { headers: { authorization: `Bearer ${user.token}` } })
@@ -182,13 +189,18 @@ async function converse(
         profile: { address },
       } = await get('/me');
     for (let said = answer(intent, turns); said && turns.length < MAX_TURNS; said = answer(intent, turns)) {
+      for (const n of said.matchAll(/\d{2,}/g)) known.add(Number(n[0]));
       const began = performance.now(),
-        turn = await agent(user, said),
+        turn = await agent(user, said, result => {
+          for (const n of amountsIn(result)) known.add(n);
+        }),
         ms = Math.round(performance.now() - began - turn.waited),
-        [cart, { orders }] = await Promise.all([get('/cart'), get('/orders')]);
+        [cart, { orders }] = await Promise.all([get('/cart'), get('/orders')]),
+        wrong = madeUp(turn.reply, known);
       turns.push({
         said,
         ...turn,
+        ...(wrong.length && { made_up: wrong }),
         ms,
         cart: lines(cart.items),
         orders: orders.map(

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { brief } from '../src/agent/brief.ts';
 import { Catalogue, type RawDish, type RawRestaurant } from '../src/domain/catalogue.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { distanceKm, etaMinutes } from '../src/domain/eta.ts';
@@ -323,6 +324,28 @@ test('"or", "but not", ranges, ratings and the hottest do what they say', () => 
     thrifty.total_matches > 0 && thrifty.picks.every(d => d.price >= 400),
     'a named price beats the usual budget',
   );
+});
+
+test('a mood is not a dish nobody sells', () => {
+  const me = { diet: 'veg', allergens: [], city: 'Mumbai' };
+  for (const query of ['light bite', 'light and fresh', 'something halka', 'nothing heavy', 'light on the stomach']) {
+    const r = find(me, { query });
+    assert.ok(r.total_matches > 0 && r.picks.every(d => d.spice_level <= 1), `${query}: ${r.message}`);
+  }
+  for (const query of ['something crispy', 'comfort food', 'three dosas', 'your bestseller', 'quick bite'])
+    assert.ok(find(me, { query }).total_matches > 0, query);
+  assert.match(find(me, { query: 'crispy dosa' }).message, /do not describe dishes as "crispy"/);
+  assert.match(find(me, { query: 'pizza' }).message, /No restaurant in Mumbai sells pizza/, 'a dish still is one');
+  const none = find({ ...me, city: 'Bengaluru' }, { query: 'light', cuisine: 'Healthy' });
+  assert.ok(none.total_matches > 0 && /No kitchen in Bengaluru is listed as healthy/.test(none.message));
+});
+
+test('asking about several of a dish gives the price of all of them', () => {
+  const r = find({ diet: 'nonveg', allergens: [], city: 'Pune' }, { query: 'vada pav', quantity: 3 }),
+    first = r.picks[0]!;
+  assert.ok(r.message.includes(`Prices are for one: 3 of ${first.name} come to ₹${first.price * 3}.`), r.message);
+  const said = brief('search_restaurants', r);
+  assert.ok(said.includes(`₹${first.price} each, ₹${first.price * 3} for 3`), said);
 });
 
 test('when something is not sold here, what is offered instead is close to it', () => {

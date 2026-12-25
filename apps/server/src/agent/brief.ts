@@ -12,8 +12,9 @@ type Output<N extends OperationName> = z.output<(typeof operations)[N]['output']
 type Dish = Output<'search_restaurants'>['picks'][number];
 
 const VEG: Record<string, string> = { veg: 'veg', egg: 'has egg', nonveg: 'non-veg' };
-const dish = (d: Omit<Dish, 'label'>) =>
-  `${d.dish_id} ${d.name} | ${d.restaurant_name} (${d.restaurant_id}) | ${inr(d.price)} | ${d.eta_minutes} min | spice ${d.spice_level}/5 | rated ${d.rating} | ${VEG[d.veg_type]}${d.jain_friendly ? ', Jain' : ''}` +
+/** "Each" is there because a model once read ₹92 as the price of three. */
+const dish = (d: Omit<Dish, 'label'>, quantity = 1) =>
+  `${d.dish_id} ${d.name} | ${d.restaurant_name} (${d.restaurant_id}) | ${inr(d.price)} each${quantity > 1 ? `, ${inr(d.price * quantity)} for ${quantity}` : ''} | ${d.eta_minutes} min | spice ${d.spice_level}/5 | rated ${d.rating} | ${VEG[d.veg_type]}${d.jain_friendly ? ', Jain' : ''}` +
   `${d.allergens.length ? ` | contains ${d.allergens.join(', ').replaceAll('_', ' ')}` : ''}${d.ordered_before ? ` | ordered ${d.ordered_before}× before` : ''}`;
 const items = (list: { dish_id: string; name: string; quantity: number; line_total: number; for?: string }[]) =>
   list
@@ -36,16 +37,17 @@ const BRIEFS: { [N in ToolName]: (r: Output<N>) => string[] } = {
       more = r.restaurants
         .flatMap(x => x.dishes)
         .filter(d => !picked.has(d.dish_id))
-        .slice(0, 8);
+        .slice(0, 8),
+      show = (d: Omit<Dish, 'label'>) => dish(d, Number(r.applied.quantity ?? 1));
     const out = Object.entries(r.excluded)
       .filter(([why, n]) => n > 0 && why !== 'over_budget') // the message says that one
       .map(([why, n]) => `${n} for ${why === 'allergen' ? 'allergies' : why === 'closed' ? 'closed kitchens' : why}`);
     return [
       r.message,
       ...(out.length ? [`Left out: ${out.join(', ')}.`] : []),
-      ...(r.picks.length ? ['Shown to the user as cards:', ...r.picks.map(p => `[${p.label}] ${dish(p)}`)] : []),
-      ...(more.length ? ['Also available:', ...more.map(dish)] : []),
-      ...(r.alternatives.length ? ['Safe alternatives, NOT what was asked for:', ...r.alternatives.map(dish)] : []),
+      ...(r.picks.length ? ['Shown to the user as cards:', ...r.picks.map(p => `[${p.label}] ${show(p)}`)] : []),
+      ...(more.length ? ['Also available:', ...more.map(show)] : []),
+      ...(r.alternatives.length ? ['Safe alternatives, NOT what was asked for:', ...r.alternatives.map(show)] : []),
     ];
   },
   get_menu: r => {

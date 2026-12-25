@@ -209,7 +209,9 @@ export const operations = {
           .min(1)
           .max(config.maxQuantity)
           .optional()
-          .describe('How many of the dish. Only used to check max_price.'),
+          .describe(
+            'How many of the dish. The answer then gives the price for all of them, and max_price is checked against that.',
+          ),
         exclude_allergens: z
           .array(z.string().max(40))
           .max(20)

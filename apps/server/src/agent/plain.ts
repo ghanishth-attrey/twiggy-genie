@@ -460,6 +460,7 @@ async function smallTalk({ text, u, cart, previewed, say, checked }: Talk): Prom
 }
 
 /* ---------- finding food, and packing it when they asked for it ---------- */
+const ASKS_PRICE = /\b(how much|costs?|price|kitne (?:ka|ki|ke)|kitna (?:hoga|lagega|padega)|daam)\b/;
 async function search(t: Talk): Promise<string> {
   const { text, message, cart, catalogue, use, say, checked } = t,
     quantity = howMany(text);
@@ -499,6 +500,12 @@ async function search(t: Talk): Promise<string> {
       say(`I picked ${what}, all from ${best.restaurant_name}.`, `${best.restaurant_name} se ${what} chuna hai.`),
     );
   }
+  const some = quantity ?? 1;
+  if (ASKS_PRICE.test(text) && !parts[1])
+    return say(
+      `${some} ${best.name} from ${best.restaurant_name} ${some > 1 ? 'come' : 'comes'} to ${inr(some * best.price)}. Which one would you like?`,
+      `${best.restaurant_name} se ${some} ${best.name} ${inr(some * best.price)} ka hoga. Kaunsa chahiye?`,
+    );
   if (!WANTS.test(text) || parts.length > 1 || anotherKitchen)
     return say('Here is what fits. Which one would you like?', 'Ye options mile hain. Kaunsa chahiye?');
   const added = await use('add_to_cart', { dish_id: best.dish_id, quantity: quantity ?? 1 });

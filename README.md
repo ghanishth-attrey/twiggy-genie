@@ -118,22 +118,27 @@ Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token
 
 ## Evals
 
-`npm run evals` runs 74 whole conversations: the 40 sample intents and 34 of our own, for multi-turn changes, Hinglish, Hindi, budgets, pushing past an allergy, hidden instructions and "my usual". Each gets a new user from `/api/eval/token`. A scripted person answers Genie and says yes when asked. The result is graded from what was really ordered, compared with the raw menu data, not from what Genie says.
+`npm run evals` runs 74 whole conversations: the 40 sample intents and 34 of our own, for multi-turn changes, Hinglish, Hindi, budgets, pushing past an allergy, hidden instructions and "my usual". Each gets a new user from `/api/eval/token`. A scripted person answers Genie and says yes when asked. The result is graded from what was really ordered, compared with the raw menu data. Every rupee amount in a reply must also come from a tool result, or it counts as a miss.
 
-**Genie with its AI.** We fixed bugs with most of these sentences, so the fair number is the one for new ones: the first time Genie met C13 to C20 it passed 7 of 8. It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both. Times include the free plan's queues and a home connection. This run is from before C21 to C34 were added.
+**Genie with its AI.** We fixed bugs with most of these sentences, so the fair numbers are the ones for new sentences:
+
+- **C13 to C20, first time: 7 of 8.** It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both.
+- **C21 to C34, first time: 12 of 14.** For "order me a good lunch" (C23) it asked what kind, which is fair, but our scripted person had no answer to that. Asked what three vada pavs cost (C30), it gave the price of one. Our grader let that through, and we only found it by reading the replies.
+
+The table is that same full run, from before the fixes and graded before prices were checked, so it counts C30 as a success. In intent 6 Genie said the restaurant isn't on Twiggy but offered nothing instead. Now code adds a dish if the model doesn't, search gives the price for the number asked, and the scripted person answers a question. Run again on their own, all three pass. Times include the free plan's queues and a home connection.
 
 <!-- evals:genie -->
 | | 40 sample intents | Our own conversations |
 |---|---|---|
-| Task success | **40 of 40** (100%) | **20 of 20** (100%) |
+| Task success | **39 of 40** (98%) | **33 of 34** (97%) |
 | Constraint violations | 0 | 0 |
-| Tool calls per conversation | 4.4 | 4.7 |
-| Tool calls per message | 1.6 | 1.7 |
+| Tool calls per conversation | 4.2 | 4.5 |
+| Tool calls per message | 1.5 | 1.7 |
 | AI calls per message | 1.5 | 1.5 |
-| Time to a full answer, p50 / p95 | 5.2 s / 26.0 s | 5.2 s / 17.8 s |
-| Cost | ₹0 on the free plan ($0.172 at paid prices) | ₹0 on the free plan ($0.089 at paid prices) |
+| Time to a full answer, p50 / p95 | 3.2 s / 8.7 s | 2.6 s / 9.2 s |
+| Cost | ₹0 on the free plan ($0.159 at paid prices) | ₹0 on the free plan ($0.132 at paid prices) |
 
-Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-24. Every message is in [evals/results/2026-12-24T0845-genie.json](evals/results/2026-12-24T0845-genie.json).
+Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-25. Every message is in [evals/results/2026-12-25T0820-genie.json](evals/results/2026-12-25T0820-genie.json). Not passed: 6 (never got as far as an order), C23 (never got as far as an order).
 <!-- /evals -->
 
 **A plain assistant on our MCP server, with none of Genie's instructions** (`npm run evals -- --outside`)
@@ -151,10 +156,10 @@ Not run in full yet.
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 100 ms / 217 ms | 99 ms / 157 ms |
+| Time to a full answer, p50 / p95 | 91 ms / 213 ms | 82 ms / 136 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0732-no-ai.json](evals/results/2026-12-25T0732-no-ai.json).
+Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0832-no-ai.json](evals/results/2026-12-25T0832-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.

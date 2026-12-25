@@ -95,6 +95,11 @@ test('above ₹2,000 needs a second yes, and the token only fits its own preview
   const { u, p } = await previewed({ dish_id: 'D0001', quantity: 10 });
   assert.equal(p.total, 3430);
   assert.equal(p.needs_second_confirmation, true);
+  assert.match(
+    p.message,
+    /place_order then asks for a second yes/,
+    'so nobody is asked twice before the order is even tried',
+  );
   refused(
     await u.call('place_order', { confirmation_id: p.confirmation_id, high_value_token: 'HV-222222' }),
     'HIGH_VALUE_CONFIRMATION_REQUIRED',
@@ -104,6 +109,7 @@ test('above ₹2,000 needs a second yes, and the token only fits its own preview
     'HIGH_VALUE_CONFIRMATION_REQUIRED',
   );
   assert.equal(await orderCount(u), 0);
+  assert.ok(first.text.includes(`10 × ${p.items[0].name} from ${p.restaurant_name}, ₹3,430`), first.text);
   const p2 = await u.must('preview_order');
   refused(
     await u.call('place_order', {

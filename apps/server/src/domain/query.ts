@@ -23,6 +23,8 @@ export interface Understood {
   /** "No onion, no garlic". The menus only tell us which dishes are Jain, and those have neither. */
   noOnion?: boolean;
   unknown: string[];
+  /** "Crispy", "refreshing": fair wishes that no menu here can answer. They are not dishes we don't sell. */
+  vague: string[];
   cuisine?: string;
   diet?: Exclude<Diet, 'nonveg'>;
   nonvegOnly?: boolean;
@@ -45,6 +47,13 @@ export type Spice = (typeof SPICE)[number];
 export const SORT = ['best', 'fastest', 'cheapest', 'rating', 'spiciest', 'mildest'] as const;
 export type Sort = (typeof SORT)[number];
 
+const VAGUE = new Set(
+  (
+    'fresh refreshing crispy crispier crunchy creamy tangy zesty gravy dry warm comfort comforting cosy cozy rich ' +
+    'small smaller big bigger homely homemade homestyle authentic traditional classic simple wholesome nutritious ' +
+    'juicy smoky savoury savory saucy soft unique different exciting satisfying indulgent wellness'
+  ).split(' '),
+);
 export const NOISE = new Set(
   (
     'a an the some any something anything food foods dish dishes meal meals item items plate portion order ' +
@@ -68,6 +77,8 @@ export const NOISE = new Set(
     'forget allergy allergies allergic rule rules fine ok okay sure yes no not do dont don ll re ve you ' +
     'your yourself anyway total altogether overall ask asking asked right immediately soon straight away directly ' +
     'actually maybe perhaps confirm confirmation hmm hm umm um uh oh well wait instead else other another more also does contain contains but exactly between except above course minus why so bhi nothing all add added ' +
+    'bite bites style stomach tummy easy digest most three four five six seven eight nine ten dozen couple ' +
+    'teen char paanch chhe saat aath nau das ' +
     'evening morning afternoon closest nearest friendly kid kids child children toddler delivered delivering ' +
     // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
     'friend friends family party team group guest guests everyone together better whole carry hurry price ' +
@@ -173,7 +184,7 @@ function leftOut(q: string, isDish: (word: string) => boolean) {
     if (isDish(m[1]!)) return { at: m.index, length: m[0].length, groups: [[stem(m[1]!)]] };
 }
 export function understand(query: string, catalogue: Catalogue, vocabulary: ReadonlySet<string>): Understood {
-  const out: Understood = { spans: [], words: [], without: [], unknown: [], allergens: [] };
+  const out: Understood = { spans: [], words: [], without: [], unknown: [], vague: [], allergens: [] };
   const { text: typed, back } = latin(query);
   const text = typed
       .replace(/[’‘]/g, "'")
@@ -306,7 +317,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     out.spice = 'mild';
   });
   take(
-    /\b(not (too |very |so )?(spicy|hot)|less spicy|less hot|non[ -]?spicy|nothing (?:too |very |so )?(?:spicy|hot)|(?:no|without|bina) (?:spice|chill?i(?:es)?|mirchi?)(?! paneer)|too (?:spicy|hot)|mild|milder|light|lighter|bland|kam (teekha|tikha|mirchi))\b/,
+    /\b(not (too |very |so )?(spicy|hot)|(?:not|nothing) (?:too |very |so )?heavy|(?:light|easy) on the (?:stomach|tummy)|easy to digest|lite|halk[aei]|less spicy|less hot|non[ -]?spicy|nothing (?:too |very |so )?(?:spicy|hot)|(?:no|without|bina) (?:spice|chill?i(?:es)?|mirchi?)(?! paneer)|too (?:spicy|hot)|mild|milder|light|lighter|bland|kam (teekha|tikha|mirchi))\b/,
     'spice',
     () => {
       out.spice = 'mild';
@@ -335,6 +346,13 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   take(/\b(faster|fastest|quicker|quickest|sooner|soonest)\b/, 'sort', () => {
     out.sort ??= 'fastest';
   });
+  take(
+    /\bbest ?sell(?:ers?|ing)\b|\bmost (?:ordered|popular|loved)\b|\bchef'?s? (?:specials?|recommendations?)\b|\bsignature\b|\bmust[ -]try\b/,
+    'sort',
+    () => {
+      out.sort ??= 'rating';
+    },
+  );
   take(/\b(best|top|highest|highly)[ -]?(rated|reviewed|reviews?|ratings?)\b|\brated (best|highest)\b/, 'sort', () => {
     out.sort ??= 'rating';
   });
@@ -357,6 +375,10 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     sides = new Map<number, string[]>();
   for (const { 0: raw, index: at } of q.matchAll(/[a-z0-9]+/g)) {
     if (raw.length === 1 || NOISE.has(raw) || /^\d+$/.test(raw)) continue;
+    if (VAGUE.has(raw)) {
+      out.vague.push(raw);
+      continue;
+    }
     const w = stem(raw);
     const dish = (word: string) => {
       out.words.push(word);

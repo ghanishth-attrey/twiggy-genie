@@ -58,7 +58,7 @@ export async function previewOrder(ctx: Ctx, userId: string, input: { maxTotal?:
       .values({ id, userId, cartHash: hashCart(c), total: c.total, createdAt: now, expiresAt });
     const { items, item_count, restaurant_id, restaurant_name } = toView(c, '');
     return {
-      message: `Show this to the user and wait for a clear yes before calling place_order: ${items.map(i => `${i.quantity} × ${i.name}`).join(', ')} from ${restaurant_name}, ${inr(c.total)}, about ${c.etaMinutes} minutes to ${c.profile.address}.`,
+      message: `Show this to the user and wait for a clear yes before calling place_order: ${items.map(i => `${i.quantity} × ${i.name}`).join(', ')} from ${restaurant_name}, ${inr(c.total)}, about ${c.etaMinutes} minutes to ${c.profile.address}.${c.total > config.highValueAbove ? ` Because it is above ${inr(config.highValueAbove)}, place_order then asks for a second yes. Ask the user again only at that point.` : ''}`,
       confirmation_id: id,
       expires_at: expiresAt.toISOString(),
       restaurant_id: restaurant_id!,
@@ -128,7 +128,8 @@ export async function placeOrder(ctx: Ctx, userId: string, input: { confirmation
       const token = conf.highValueToken ?? `HV-${code(6)}`;
       if (!conf.highValueToken)
         await tx.update(s.confirmations).set({ highValueToken: token }).where(eq(s.confirmations.id, conf.id));
-      return { needsToken: token, total: c.total }; // returned, not thrown, so the token is saved
+      const food = `${c.lines.map(l => `${l.quantity} × ${l.dish.name}`).join(', ')} from ${c.restaurant!.name}`;
+      return { needsToken: token, total: c.total, food }; // returned, not thrown, so the token is saved
     }
 
     const id = `ORD-${code(8)}`,
@@ -165,7 +166,7 @@ export async function placeOrder(ctx: Ctx, userId: string, input: { confirmation
   if (outcome.needsToken) {
     throw new DomainError(
       'HIGH_VALUE_CONFIRMATION_REQUIRED',
-      `Not ordered yet. This order is ${inr(outcome.total)}, above ${inr(config.highValueAbove)}. Ask the user to confirm the amount a second time. Only if they say yes, call place_order again with the same confirmation_id and this high_value_token.`,
+      `Not ordered yet. This order is ${inr(outcome.total)}, above ${inr(config.highValueAbove)}. Ask the user to confirm a second time, naming the food and the amount: ${outcome.food}, ${inr(outcome.total)}. Stop and wait for their answer. Only if they say yes, call place_order again with the same confirmation_id and this high_value_token.`,
       { high_value_token: outcome.needsToken, total: outcome.total },
     );
   }

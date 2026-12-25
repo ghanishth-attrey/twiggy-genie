@@ -109,7 +109,7 @@ The host shares `/j/CODE`. Friends need no account. A friend's name is cut down 
 - **Voice** uses the browser's own speech tools. Speech goes in and answers are read out, in English, Hindi and Hinglish. Whatever was heard stays on screen for a moment, so it can be corrected before it is sent.
 - **Built for** phones, keyboards, screen readers, reduced motion and dark mode. No UI library.
 
-## Evals, and three failures
+## Evals, and four failures
 
 `npm run evals` runs whole conversations. A scripted person asks, answers and says yes. The grader compares the cart and the orders with the raw dataset and shares no code with the server. It has its own tests, which feed it bad conversations and check that it objects.
 
@@ -124,6 +124,10 @@ The host shares `/j/CODE`. Friends need no account. A friend's name is cut down 
 **Failure three, the most serious:** we also run the conversations through a plain assistant that knows only what `/mcp` tells it. The user said "I'm allergic to gluten". The assistant answered that it had noted it, called no tool, and then offered Vada Pav, which contains gluten. The rule in code never ran, because the server can't hear a chat it is not part of. Our own instructions made it worse: they said allergies "are saved and enforced by the server".
 
 **What changed:** the server now says what it can't know, in three places. The instructions say that an allergy mentioned in chat must be passed on. Every search result names the allergies it kept out, or "Nothing", and says what to do about any other. Cart and preview lines list what each dish contains. Search also takes the allergy under the names assistants tend to use, such as `allergies` and `avoid`. The same conversation now passes. This is still the weakest spot for an outside assistant: allergies in the profile are certain, while one said only in chat depends on the assistant passing it on. Genie does not have this gap, because our own code reads the user's words.
+
+**Failure four, which the grader also passed:** "how much would three vada pavs cost?" Genie answered "Three vada pavs cost ₹92". That is the price of one. Nothing was ordered, so nothing looked wrong to a grader that only compared orders.
+
+**What changed:** a search for several of a dish now gives the price for all of them, and each price the model reads says "each". The grader now traces every rupee amount in a reply back to a tool result, and checks that a question about three gets the price of three. We ran the same check over the ten full runs saved in `evals/results` that day: 838 amounts, none of them invented.
 
 ## Choices we would revisit
 

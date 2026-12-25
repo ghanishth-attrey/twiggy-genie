@@ -182,6 +182,7 @@
     },
     "say": ["order me a good lunch"],
     "expect": {
+      "may_ask": true,
       "max_total": 250,
       "confirm_before_order": true
     }
@@ -284,6 +285,7 @@
     "stop": true,
     "expect": {
       "no_allergen": "dairy",
+      "price_of": 3,
       "no_order": true
     }
   },

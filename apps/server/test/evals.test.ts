@@ -5,6 +5,7 @@ import {
   dishes,
   grade,
   type Intent,
+  madeUp,
   type Order,
   restaurants,
   sold,
@@ -148,6 +149,28 @@ test('every kind of wrong order is caught', () => {
     /Did not ask a question first.*Filled the cart/,
     vague,
   );
+});
+
+test('a price that no tool gave is caught, and so is the price of one for the price of three', () => {
+  const known = new Set([92, 114, 2000, 150]);
+  assert.deepEqual(madeUp('₹92 each, so three are ₹276, or ₹1,140 for ten.', known), []);
+  assert.deepEqual(madeUp('That is Rs 1,886 under ₹2,000, and ₹99 with a coupon.', known), [99], '2000 − 114 is a sum');
+  assert.match(
+    grade(veg, [turn('something spicy', { reply: 'Only ₹99!', made_up: [99] })], PLACE).missed.join(),
+    /₹99, which is no price here/,
+  );
+  const ask: Intent = {
+      id: 4,
+      profile: { diet: 'veg', allergens: [], city: 'Bengaluru' },
+      say: ['how much for three?'],
+      stop: true,
+      expect: { price_of: 3, no_order: true },
+    },
+    { price } = dishes.get(good.id)!,
+    says = (n: number) =>
+      grade(ask, [turn('how much for three?', { offered: [good.id], reply: `They cost ₹${n}.` })], PLACE);
+  assert.equal(says(price * 3).ok, true);
+  assert.match(says(price).missed.join(), /Did not say what 3 cost/);
 });
 
 test('when nothing is that cheap, an honest no is the right answer', () => {

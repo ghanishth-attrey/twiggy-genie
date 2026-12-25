@@ -374,6 +374,20 @@ test('without AI, "cheaper" and "yes" are about what was just offered', async ()
   assert.match((await down(await user(), 'yes')).reply, /What are you in the mood for/);
 });
 
+test('after other talk, "shall I place it" says again what it is', async () => {
+  const u = await user(),
+    dish = await find(u, { query: 'biryani' });
+  ai.next(
+    { use: [['add_to_cart', { dish_id: dish.dish_id }], ['preview_order']] },
+    { say: `I added the ${dish.name}.` },
+    { use: [['track_order']] },
+    { say: 'You have not ordered anything yet.' },
+  );
+  await say(u, 'a biryani please');
+  const { reply } = await say(u, 'hmm, did my earlier food leave already?');
+  assert.ok(reply.includes(`Your tiffin still has 1 ${dish.name}. Shall I place it for `), reply);
+});
+
 test('a number is only a number of plates when it is one', () => {
   for (const [said, plates] of [
     ['two masala dosas', 2],
@@ -732,6 +746,37 @@ test('if the AI says it added food and did not, it is sent back to do it, or the
   const corrected = await say(other, 'pack me a biryani');
   assert.equal(corrected.reply, "I've packed a biryani. Sorry, nothing has been added to your tiffin yet.");
   assert.equal(corrected.done.awaiting_yes, false);
+});
+
+test('without AI, the price of three is the price of three', async () => {
+  const u = await user({ city: 'Pune' });
+  ai.next(new DomainError('AI_BUSY', 'busy'));
+  const asked = await say(u, 'how much would three vada pavs cost?'),
+    [first] = asked.steps[0].data.picks;
+  assert.ok(
+    asked.reply.startsWith(`3 ${first.name} from ${first.restaurant_name} come to ₹${first.price * 3}.`),
+    asked.reply,
+  );
+  assert.equal((await u.must('view_cart')).item_count, 0, 'a question adds nothing');
+});
+
+test('a place that is not here ends in the offer of a dish, even if the model does not look for one', async () => {
+  const u = await user({ city: 'Bengaluru', allergens: ['peanut'] });
+  ai.next({ say: 'Twiggy has no restaurant named Spice House 7 in Bengaluru, but I can find something else.' });
+  const { reply, events } = await say(u, 'order from Spice House 7, whatever they recommend'),
+    [, name, place] = /but I can find something else\. How about (.+) from (.+)\?$/.exec(reply) ?? [];
+  assert.ok(name && place, reply);
+  const shown = events.find(e => e.event === 'step_done')!.data.data,
+    offered = [...shown.picks, ...shown.alternatives].find((d: any) => d.name === name && d.restaurant_name === place);
+  assert.ok(offered && !offered.allergens.includes('peanut'), 'it is one of the safe dishes on screen');
+  assert.equal((await u.must('view_cart')).item_count, 0, 'and nothing was added');
+
+  ai.next(
+    { use: [['search_restaurants', { query: 'dosa' }]] },
+    { say: 'No Spice House 7 here. A Masala Dosa instead?' },
+  );
+  const looked = await say(u, 'order from Spice House 7, whatever they recommend');
+  assert.doesNotMatch(looked.reply, /How about/, 'a model that did look is left alone');
 });
 
 test('a model stuck in a loop is stopped', async () => {

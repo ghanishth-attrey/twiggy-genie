@@ -293,14 +293,11 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         if (pending) notes.push(`A preview for ${inr(pending.total)} is on screen, waiting for the user's yes.`);
         if (limit != null) notes.push(`The user's limit for this order is ${inr(limit)}.`);
         // Without this the model offers to look up the menu of a place that isn't here.
-        const { unknownPlace, missingRestaurant = unknownPlace } = understand(
-          message,
-          ctx.catalogue,
-          vocabularyOf(ctx.catalogue),
-        );
-        if (missingRestaurant)
+        const { unknownPlace, missingRestaurant } = understand(message, ctx.catalogue, vocabularyOf(ctx.catalogue)),
+          noSuchPlace = missingRestaurant ?? unknownPlace;
+        if (noSuchPlace)
           notes.push(
-            `If "${missingRestaurant}" is meant as a restaurant: Twiggy has none by that name in ${profile.city}. Say so and offer something else.`,
+            `If "${noSuchPlace}" is meant as a restaurant: Twiggy has none by that name in ${profile.city}. Search for something else, say that this place is not here, and offer one dish you found by its name.`,
           );
         const heard = latin(message).text.toLowerCase(),
           repeats = LAST_ORDER.test(heard);
@@ -452,6 +449,17 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           }
         }
 
+        // "That place isn't here, but I can find you something else" helps nobody until it names a dish. Finding one needs no AI.
+        if (missingRestaurant && !steps.length) {
+          const found = await use('search_restaurants', { query: message }),
+            offer = found.ok && (found.data.picks[0] ?? found.data.alternatives[0]);
+          if (offer)
+            speak(
+              hinglish
+                ? `${offer.restaurant_name} se ${offer.name} kaisa rahega?`
+                : `How about ${offer.name} from ${offer.restaurant_name}?`,
+            );
+        }
         // It added the food and went silent before checking the order. The check needs no AI.
         if (dropped && changed() && !pending) {
           const result = await use('preview_order', limit != null ? { max_total: limit } : {});
@@ -474,14 +482,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             | undefined);
         if (preview && !names(reply, preview.items))
           speak(
-            `${hinglish ? 'Aapka order' : 'Your order'}: ${
-              preview.items.length > 3
-                ? `${preview.items.length} dishes`
-                : list(
-                    preview.items.map(i => `${i.quantity} ${i.name}`),
-                    hinglish ? 'aur' : 'and',
-                  )
-            } ${hinglish ? `${preview.restaurant_name} se` : `from ${preview.restaurant_name}`}.`,
+            `${hinglish ? 'Aapka order' : 'Your order'}: ${counted(preview.items, hinglish)} ${hinglish ? `${preview.restaurant_name} se` : `from ${preview.restaurant_name}`}.`,
           );
         if (
           CLAIMS_ORDERED.test(reply) &&
@@ -494,6 +495,13 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           // After a new preview the last words are always the question itself. Later on, another question takes over.
           pending = { ...pending, armed: asking || freshPreview || !asksOther };
           if (!asking && pending.armed) {
+            // "Where is my order?" can come between the preview and the yes. Then "it" needs a name again.
+            if (!preview && cart.items.length && !changed() && !names(reply, cart.items))
+              speak(
+                hinglish
+                  ? `Tiffin mein abhi ${counted(cart.items, true)} hai.`
+                  : `Your tiffin still has ${counted(cart.items, false)}.`,
+              );
             const over = limit != null && pending.total > limit ? pending.total - limit : 0;
             speak(
               hinglish
@@ -615,6 +623,14 @@ const names = (reply: string, items: { name: string }[]) =>
       .split(/\s+/)
       .some(word => word.length > 3 && reply.toLowerCase().includes(word)),
   );
+
+const counted = (items: { name: string; quantity: number }[], hinglish: boolean) =>
+  items.length > 3
+    ? `${items.length} dishes`
+    : list(
+        items.map(i => `${i.quantity} ${i.name}`),
+        hinglish ? 'aur' : 'and',
+      );
 
 /** Used when the AI goes quiet after doing useful work. */
 function fallback(steps: Step[], looked: boolean, hinglish: boolean): string {

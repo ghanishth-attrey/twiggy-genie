@@ -210,10 +210,16 @@ export function search(
   const cuisineAsked = input.cuisine?.trim();
   const cuisine = cuisineAsked ? (understand(cuisineAsked, catalogue, vocabulary).cuisine ?? cuisineAsked) : u.cuisine;
   // A cuisine we don't list ("Mughlai platter", "Biryani") may still be a dish word.
-  const knownCuisine =
+  const listed =
     cuisine &&
     [...catalogue.restaurants.values()].find(r => r.cuisine.toLowerCase() === cuisine.toLowerCase())?.cuisine;
-  if (cuisine && !knownCuisine) for (const w of tokens(cuisine)) (vocabulary.has(w) ? u.words : u.unknown).push(w);
+  // "Something light" often arrives as cuisine Healthy. In a city without such a kitchen, light dishes still answer it.
+  const lightOnly =
+    listed === 'Healthy' &&
+    (input.spice ?? u.spice) === 'mild' &&
+    !catalogue.inCity(profile.city).some(r => r.cuisine === listed);
+  const knownCuisine = lightOnly ? undefined : listed;
+  if (cuisine && !listed) for (const w of tokens(cuisine)) (vocabulary.has(w) ? u.words : u.unknown).push(w);
 
   const f = {
     maxPrice: input.maxPrice ?? u.maxPrice,
@@ -453,8 +459,13 @@ export function search(
     if (u.unknownPlace)
       message += ` There is no restaurant called "${u.unknownPlace}" in ${profile.city}, so these are from other places.`;
     if (u.noOnion) message += ' Menus do not list onion or garlic, so only Jain dishes are shown: those have neither.';
+    if (lightOnly) message += ` No kitchen in ${profile.city} is listed as healthy, so these are its light dishes.`;
+    if (u.vague.length)
+      message += ` Menus do not describe dishes as "${u.vague.join('" or "')}", so that was not checked.`;
     if (ignored.length) message += ` Nothing matched "${ignored.join(' ')}", so that word was ignored.`;
     const each = f.quantity > 1 ? ` for ${f.quantity}` : '';
+    if (each && picks[0])
+      message += ` Prices are for one: ${f.quantity} of ${picks[0].name} come to ${inr(picks[0].price * f.quantity)}.`;
     if (usual !== undefined && !budgeted)
       message += ` ${matches.length === 1 ? 'It costs' : 'All of them cost'} more than the user's usual budget of ${inr(usual)}${each}: the cheapest comes to ${inr(Math.min(...matches.map(cost)))}. Tell them before ordering.`;
     else if (excluded.over_budget)
