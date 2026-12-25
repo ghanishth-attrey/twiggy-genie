@@ -3,6 +3,7 @@ export const toYou = (text: string) =>
   text
     .replace(/ \((?:R|D)\d+\)/g, '')
     .replace(/ Safe alternatives are listed.*$/, '')
+    .replace(/, but none within every limit/, ', but none fits')
     .replace(/ Tell them before ordering\./, '')
     .replace(/ Ask the user to confirm a second time.*$/, ' It needs a second yes.')
     .replace(/ Tell the user\./, '')

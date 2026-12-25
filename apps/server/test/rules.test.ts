@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { brief } from '../src/agent/brief.ts';
+import { howMany } from '../src/agent/count.ts';
 import { Catalogue, type RawDish, type RawRestaurant } from '../src/domain/catalogue.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { distanceKm, etaMinutes } from '../src/domain/eta.ts';
+import { EVERYDAY } from '../src/domain/everyday.ts';
+import { latin } from '../src/domain/hindi.ts';
 import { nextChangeIn, statusAt } from '../src/domain/orders.ts';
 import {
   ALLERGENS,
@@ -16,8 +19,10 @@ import {
   parseProfile,
   readDiet,
 } from '../src/domain/profile.ts';
+import { NOISE, tokens, understand } from '../src/domain/query.ts';
 import { problems, tighten } from '../src/domain/safety.ts';
-import { search } from '../src/domain/search.ts';
+import { search, vocabularyOf } from '../src/domain/search.ts';
+import { limitIn } from '../src/domain/stated.ts';
 
 const data = async <T>(name: string) =>
   JSON.parse(await readFile(new URL(`../../../data/${name}.json`, import.meta.url), 'utf8')) as T;
@@ -340,6 +345,108 @@ test('a mood is not a dish nobody sells', () => {
   assert.ok(none.total_matches > 0 && /No kitchen in Bengaluru is listed as healthy/.test(none.message));
 });
 
+test('everyday words are never taken for a dish, and none of them is one', () => {
+  const words = new Set(rawDishes.flatMap(d => tokens(d.name)));
+  assert.deepEqual(
+    [...EVERYDAY, ...NOISE].filter(w => words.has(w)),
+    [],
+  );
+  const me = { diet: 'nonveg', city: 'Mumbai' };
+  for (const query of [
+    'something mild for him under 250',
+    'something nice for my wife, urgent plz',
+    'kuch halka sa bhej do na',
+    'aaj kuch accha khilao yaar, bahut bhook lagi hai',
+    "I'm sick and tired, just send me anything",
+  ]) {
+    const found = find(me, { query });
+    assert.ok(found.total_matches > 0, `${query}: ${found.message}`);
+    assert.doesNotMatch(found.message, /Nothing matched/, query);
+  }
+  assert.match(find(me, { query: 'birthday cake' }).message, /sells cake/, 'the dish in the sentence still counts');
+});
+
+test('a time limit can be said in hours, and a price or a time in words', () => {
+  const read = (query: string) => find({ diet: 'nonveg', city: 'Mumbai' }, { query }).applied;
+  for (const [query, minutes] of [
+    ['something in half an hour', 30],
+    ['biryani in an hour', 60],
+    ['biryani within the hour', 60],
+    ['biryani in 1 hour', 60],
+    ['food in one and a half hours', 90],
+    ['food in an hour and a half', 90],
+    ['food in 1 hour 15 minutes', 75],
+    ['45 minutes to an hour is fine', 60],
+    ['aadhe ghante mein kuch', 30],
+    ['dedh ghante mein biryani', 90],
+    ['something in twenty five minutes', 25],
+  ] as const) {
+    assert.equal(read(query).max_eta_minutes, minutes, query);
+    assert.equal(read(query).max_price, undefined, query);
+  }
+  for (const [query, price] of [
+    ['biryani under three hundred', 300],
+    ['biryani under two fifty', 250],
+    ['biryani under two hundred and fifty rupees', 250],
+    ['biryani under a thousand', 1000],
+    ['dhai sau ke andar biryani', 250],
+    ['teen sau rupaye tak biryani', 300],
+    ['300 rupaye ke andar biryani', 300],
+    ['paanch sau tak kuch', 500],
+    ['तीन सौ के अंदर बिरयानी', 300],
+  ] as const) {
+    assert.equal(read(query).max_price, price, query);
+    assert.equal(limitIn(query), price, `the limit that code enforces: ${query}`);
+  }
+  const both = read('biryani between two hundred and three hundred');
+  assert.deepEqual([both.min_price, both.max_price], [200, 300]);
+  assert.equal(limitIn('get it here within 24 hours'), undefined, 'hours are not rupees');
+  // "Three hundred" is a price, not three plates.
+  const plates = (said: string) => howMany(latin(said).text);
+  assert.equal(plates('masala dosa under three hundred'), undefined);
+  assert.equal(plates('teen sau ke andar dosa'), undefined);
+  assert.equal(plates('twenty five vada pavs under fifteen hundred'), 25);
+  assert.equal(plates('chaar vada pav'), 4);
+  // The website underlines the words the person wrote, and only lets them drag a number that is there to drag.
+  const said = 'biryani under three hundred in 30 minutes',
+    { spans } = understand(said, catalogue, vocabularyOf(catalogue));
+  assert.deepEqual(
+    spans.filter(s => s.kind !== 'dish').map(s => [said.slice(s.start, s.end), s.value]),
+    [
+      ['under three hundred', undefined],
+      ['in 30 minutes', 30],
+    ],
+  );
+});
+
+test('a meal is not answered with a sweet, unless a sweet is what they want', () => {
+  const sweet = (d: { restaurant_id: string }) =>
+    rawRestaurants.find(r => r.id === d.restaurant_id)!.cuisine === 'Desserts';
+  for (const city of CITIES)
+    for (const query of ['a light dinner', 'something light and cheap', 'lunch', 'something good under 300']) {
+      const { picks, message } = find({ diet: 'veg', city }, { query });
+      assert.ok(picks.length && !picks.some(sweet), `${city}, ${query}: ${picks.map(p => p.name)}`);
+      if (/dinner/.test(query) && city === 'Pune') assert.match(message, /The picks leave out sweets\./);
+    }
+  const pune = { diet: 'veg', city: 'Pune' };
+  assert.ok(find(pune, { query: 'something sweet' }).picks.every(sweet));
+  assert.ok(find(pune, { query: 'gulab jamun' }).picks.every(d => /jamun/i.test(d.name)));
+});
+
+test('what someone will not eat is left out, however they say it', () => {
+  for (const query of [
+    "I can't stand paneer",
+    'I never eat paneer',
+    "she doesn't like paneer",
+    'neither paneer nor prawn',
+    'kuch bhi jisme paneer na ho',
+    'paneer na daalna',
+  ]) {
+    const found = shown(find({ diet: 'nonveg', city: 'Mumbai' }, { query }));
+    assert.ok(found.length && found.every(d => !/paneer/i.test(d.name)), query);
+  }
+});
+
 test('asking about several of a dish gives the price of all of them', () => {
   const r = find({ diet: 'nonveg', allergens: [], city: 'Pune' }, { query: 'vada pav', quantity: 3 }),
     first = r.picks[0]!;
@@ -555,7 +662,7 @@ test("a kitchen we don't have is called that, not a dish nobody sells", () => {
   assert.match(dosa.message, /no restaurant called "Truffles" in Bengaluru, so these are from other places\.$/);
   assert.doesNotMatch(dosa.message, /ignored/);
   for (const query of ['lunch from home', 'something from anywhere', 'my favourite', 'reorder'])
-    assert.match(ask(query).message, /^\d+ dishes fit in Bengaluru\.$/, query);
+    assert.match(ask(query).message, /^\d+ dishes fit in Bengaluru\.(?: The picks leave out sweets\.)?$/, query);
 });
 
 test('restaurant text never leaves the server', () => {

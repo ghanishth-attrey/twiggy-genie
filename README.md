@@ -164,7 +164,7 @@ This is the closest we can get to the hidden tests: a small free model that know
 A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-25. Every message is in [evals/results/2026-12-25T1016-outside.json](evals/results/2026-12-25T1016-outside.json). Not passed: C12 (an order for ₹272 was placed without a yes). Not counted, because the AI could not be reached: C24, C25, C26, C27, C28, C29, C30, C31, C32, C33, C34.
 <!-- /evals -->
 
-**With the AI switched off** (`npm run evals -- --no-ai`). This shows what still works when the free plan runs out. It is not a measure of the AI. These sentences are also the ones we fixed bugs with, so expect less on new ones: the first time this mode met C21 to C30 it passed 8 of 10. It didn't understand "no wait, back to two", and in "drop the dosas, idli sambar instead" it did only the first half. C31 and C32 came from talking to it by hand: it read the "do" in "masala dosa bhej do" ("please send") as the Hindi for two, which none of the graded sentences had shown. C33 and C34 came from the same kind of testing on the search.
+**With the AI switched off** (`npm run evals -- --no-ai`). This shows what still works when the free plan runs out. It is not a measure of the AI. These sentences are also the ones we fixed bugs with, so expect less on new ones: the first time this mode met C21 to C30 it passed 8 of 10. It didn't understand "no wait, back to two", and in "drop the dosas, idli sambar instead" it did only the first half. C31 and C32 came from talking to it by hand: it read the "do" in "masala dosa bhej do" ("please send") as the Hindi for two, which none of the graded sentences had shown. C33 and C34 came from the same kind of testing on the search. A perfect score here also hid things that only reading the replies showed: "No restaurant in Chennai sells him", and Gulab Jamun as a light dinner. Both are fixed and have their own tests.
 
 <!-- evals:no-ai -->
 | | 40 sample intents | Our own conversations |
@@ -173,10 +173,10 @@ A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-1
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 91 ms / 201 ms | 78 ms / 140 ms |
+| Time to a full answer, p50 / p95 | 94 ms / 209 ms | 91 ms / 152 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T1022-no-ai.json](evals/results/2026-12-25T1022-no-ai.json).
+Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T1038-no-ai.json](evals/results/2026-12-25T1038-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.

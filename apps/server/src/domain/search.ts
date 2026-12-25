@@ -441,10 +441,17 @@ export function search(
   }
 
   const exactly = matches.filter(byName);
-  const picks = pickThree(exactly.length ? exactly : matches, history, order, f.sort).map(({ row, label }) => ({
-    ...toCard(row),
-    label,
-  }));
+  // "A light dinner" is a meal. Nobody who wants a sweet leaves it at that, but whoever asks for the cheapest gets it.
+  const openRequest =
+      !u.words.length && !u.either && !knownCuisine && !scope && (f.sort === 'best' || f.spice === 'mild'),
+    meals = openRequest ? matches.filter(r => r.restaurant.cuisine !== 'Desserts' || history.has(r.dish.id)) : matches,
+    noSweets = meals.length > 0 && meals.length < matches.length;
+  const picks = pickThree(exactly.length ? exactly : noSweets ? meals : matches, history, order, f.sort).map(
+    ({ row, label }) => ({
+      ...toCard(row),
+      label,
+    }),
+  );
 
   const groups = new Map<string, Row[]>();
   for (const r of matches) {
@@ -487,8 +494,9 @@ export function search(
     if (u.noOnion) message += ' Menus do not list onion or garlic, so only Jain dishes are shown: those have neither.';
     if (lightOnly) message += ` No kitchen in ${profile.city} is listed as healthy, so these are its light dishes.`;
     if (u.vague.length)
-      message += ` Menus do not describe dishes as "${u.vague.join('" or "')}", so that was not checked.`;
+      message += ` Menus do not describe dishes as "${[...new Set(u.vague)].join('" or "')}", so that was not checked.`;
     if (ignored.length) message += ` Nothing matched "${ignored.join(' ')}", so that word was ignored.`;
+    if (noSweets) message += ' The picks leave out sweets.';
     const each = f.quantity > 1 ? ` for ${f.quantity}` : '';
     if (each && picks[0])
       message += ` Prices are for one: ${f.quantity} of ${picks[0].name} come to ${inr(picks[0].price * f.quantity)}.`;

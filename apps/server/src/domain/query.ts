@@ -1,4 +1,5 @@
 import type { Catalogue } from './catalogue.ts';
+import { EVERYDAY } from './everyday.ts';
 import { latin } from './hindi.ts';
 import { type Allergen, allergenFor, type Diet } from './profile.ts';
 import { allergensIn, STATED, WITHOUT } from './stated.ts';
@@ -50,6 +51,7 @@ export type Sort = (typeof SORT)[number];
 const VAGUE = new Set(
   (
     'fresh refreshing crispy crispier crunchy creamy tangy zesty gravy dry warm comfort comforting cosy cozy rich ' +
+    'cold cool chilled garam garma thanda thandi plain sada saada basic famous local fancy double half ' +
     'small smaller big bigger homely homemade homestyle authentic traditional classic simple wholesome nutritious ' +
     'juicy smoky savoury savory saucy soft unique different exciting satisfying indulgent wellness'
   ).split(' '),
@@ -68,7 +70,7 @@ export const NOISE = new Set(
     'wali aur thoda zyada jaldi bhai yaar khana ek it them that this mera mere ke ka ki se mein me liye ' +
     'accha acha achha thank thanks hey hi hello genie craving feel feeling eat eating make give let lets ' +
     'sort bring grab delivery deliver arrive arrives home office usual same again last previous before ' +
-    'time as favourite favourites favorite favorites fav always usually normally reorder repeat what had ' +
+    'first second third time as favourite favourites favorite favorites fav always usually normally reorder repeat what had ' +
     'ordered anywhere somewhere here there hamesha pichli pichhli pichhali pichle pichhle pichla baar bar ' +
     'wahi vahi jo tha thi mangaya mangwaya phir dobara khata khati khate leta leti mangata mangati haan ' +
     'haanji ji theek thik namaste namaskar then was were too hungry bhookh bhook lagi night bro dude man ' +
@@ -157,10 +159,34 @@ const NO_ONION = new RegExp(
   `\\b(?:no|without|bina|minus) ${ONION}(?:(?:,| and| or| aur| ya)*(?: no| without)? ${ONION})*\\b|\\b${ONION}(?:(?: aur| ya|,)? ${ONION})?(?: ke bina| nahi| mat)\\b`,
 );
 const NOT_THIS =
-  /\b(?:no|(?<!why )not|without|except(?: for)?|exclude|excluding|other than|(?:anything|everything|something|all) but|nothing with|minus|sans|bina|avoid|avoiding|skip|hold|leave out|hate|dislike|(?:don'?t|do not) (?:want|like|eat|need|add|give me))(?=\s)/g;
+  /\b(?:no|(?<!why )not|without|except(?: for)?|exclude|excluding|other than|(?:anything|everything|something|all) but|nothing with|minus|sans|bina|avoid|avoiding|skip|hold|leave out|hates?|dislikes?|neither|never (?:eats?|have|touch)|(?:can'?t|cannot) (?:stand|eat|have)|(?:doesn'?t|does not|don'?t|do not) (?:want|like|eat|need|add|give me))(?=\s)/g;
+const COUNTED: Record<string, number> = {
+  half: 0.5,
+  aadha: 0.5,
+  aadhe: 0.5,
+  a: 1,
+  an: 1,
+  one: 1,
+  ek: 1,
+  dedh: 1.5,
+  two: 2,
+  do: 2,
+  dhai: 2.5,
+  three: 3,
+  teen: 3,
+};
+const HOUR = '(?:hours?|hrs?|ghant[ae]\\w*)',
+  HOW_MANY = `(\\d(?:\\.\\d)?|${Object.keys(COUNTED).join('|')})`,
+  AT_MOST = '(?:(?:in|within|under|below|less than|max) )?';
+/** "1 hour 15 minutes" */
+const LONGER = new RegExp(`\\b${AT_MOST}${HOW_MANY} ?${HOUR}(?: and| aur)? (\\d{1,2}) ?min\\w*\\b`);
+/** "In half an hour", "within the hour", "one and a half hours", "an hour and a half", "dedh ghante mein" */
+const HOURS = new RegExp(
+  `\\b(?:${AT_MOST}${HOW_MANY}(?: (and a half))?(?: an?| ek)? ?|(?:in|within) (?:the )?(?:next )?)${HOUR}(?: (and a half))?\\b`,
+);
 /** The same said after the dish: "paneer nahi chahiye", "chicken ke alawa". */
 const NOT_THAT =
-  /\b([a-z]+) (?:(?:nahi|nahin|nai|mat) (?:chahiye|kha(?:na|ta|ti|te|unga|ungi| sak\w+)|dena|pasand)|ke (?:alawa|siwa|siva|bina)|chh?od ?(?:ke|kar))\b/g;
+  /\b([a-z]+) (?:(?:nahi|nahin|nai|mat|na) (?:chahiye|kha(?:na|ta|ti|te|unga|ungi| sak\w+)|dena|pasand|ho|da+l\w+)|ke (?:alawa|siwa|siva|bina)|chh?od ?(?:ke|kar))\b/g;
 /**
  * The dish words after "no" or "anything but". Words that stand together stay together, so "no fried rice" still
  * allows other rice. A comma ends it: "no, biryani please" asks for biryani.
@@ -265,11 +291,20 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     out.diet ??= 'veg';
   });
 
+  take(LONGER, 'time', m => {
+    out.maxEta = 60 * (COUNTED[m[1]!] ?? Number(m[1])) + Number(m[2]);
+    return undefined;
+  });
   take(
     /\b(?:in |within |under |below |less than |max )?(\d{1,3}) ?(?:minutes?|mins?)\b/,
     'time',
     m => (out.maxEta = Number(m[1])),
   );
+  take(HOURS, 'time', m => {
+    const hours = (COUNTED[m[1] ?? 'one'] ?? Number(m[1])) + (m[2] || m[3] ? 0.5 : 0);
+    out.maxEta = Math.max(out.maxEta ?? 0, hours * 60); // "45 minutes to an hour"
+    return undefined;
+  });
   take(
     /(?:\b(?:above|over|at least|minimum|more than|rated) )?\b([1-5](?:\.\d)?) ?\+? ?stars?\b(?: (?:and|or) (?:above|more|up|higher)\b)?(?: rat(?:ing|ed)\b)?/,
     'sort',
@@ -301,11 +336,12 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     m => (out.maxPrice = Number(m[1])),
   );
   take(
-    /(?:₹|\brs\.? ?)?\b(\d{2,5}) ?(?:rupees |rs )?(?:se kam|ke andar|tak)\b/,
+    /(?:₹|\brs\.? ?)?\b(\d{2,5}) ?(?:(?:rupees?|rupa[iy]\w*|rs|bucks) )?(?:se kam|ke andar|ke neeche|tak|max)\b/,
     'price',
     m => (out.maxPrice ??= Number(m[1])),
   );
   take(/(?:₹|\brs\.?|\binr)\s*(\d{2,5})\b/, 'price', m => (out.maxPrice ??= Number(m[1])));
+  take(/\b(\d{2,5}) ?(?:rupees?|rupa[iy]\w*|rs|bucks)\b/, 'price', m => (out.maxPrice ??= Number(m[1])));
 
   take(/\b(least spicy|least hot|mildest|lightest)\b/, 'sort', () => {
     out.sort ??= 'mildest';
@@ -374,7 +410,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   const ors = [...q.matchAll(/ (?:or|ya) |\//g)].map(m => m.index),
     sides = new Map<number, string[]>();
   for (const { 0: raw, index: at } of q.matchAll(/[a-z0-9]+/g)) {
-    if (raw.length === 1 || NOISE.has(raw) || /^\d+$/.test(raw)) continue;
+    if (raw.length === 1 || NOISE.has(raw) || EVERYDAY.has(raw) || /^\d+$/.test(raw)) continue;
     if (VAGUE.has(raw)) {
       out.vague.push(raw);
       continue;
@@ -406,8 +442,10 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   if (from.length && known) out.unknownPlace = from.slice(0, known < 0 ? undefined : known).join(' ');
   out.spans = out.spans
     .map(s => {
-      const [start, end] = back(s.start, s.end);
-      return { ...s, start, end };
+      const [start, end] = back(s.start, s.end),
+        { value, ...rest } = s;
+      // Without digits in what they wrote ("under three hundred"), there is no number to drag.
+      return { ...rest, start, end, ...(value !== undefined && /\d/.test(query.slice(start, end)) && { value }) };
     })
     .sort((a, b) => a.start - b.start);
   out.words = [...new Set(out.words)];

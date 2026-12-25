@@ -112,8 +112,11 @@ export function limitIn(text: string): number | undefined {
   const between = /\bbetween (?:₹|rs\.? ?)?\d{2,6} (?:and|to) (?:₹|rs\.? ?)?(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(t);
   if (between) return Number(between[1]);
   const m =
-    /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|no more than|budget(?: is| of)?)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(
+    /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|no more than|budget(?: is| of)?)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|h(?:ou)?rs?\b|ghant|km|cal))/.exec(
       t,
-    ) ?? /(?:₹|\brs\.?\s?)?(\d{2,6})\s*(?:rupees |rs )?(?:se kam|ke andar|tak|max)\b/.exec(t);
+    ) ??
+    /(?:₹|\brs\.?\s?)?(\d{2,6})\s*(?:(?:rupees?|rupa[iy]\w*|rs|bucks) )?(?:se kam|ke andar|ke neeche|tak|max)\b/.exec(
+      t,
+    );
   return m ? Number(m[1]) : undefined;
 }

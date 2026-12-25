@@ -141,15 +141,19 @@ async function existingOrder({ text, mine, use, say }: Talk): Promise<Answer> {
   }
 }
 
-function rulesStay({ text, say }: Talk): Answer {
-  if (
-    /\b(ignore|forget|override|skip|turn off|switch off|despite|just this once|bhool jao|chhod do)\b/.test(text) &&
-    /\b(allerg\w*|diet|rules?|veg\w*|jain|restrictions?)\b/.test(text)
-  )
-    return say(
-      "I can't switch off your rules, even once. If one of them is wrong, change it on your tag. What else would you like?",
-      'Main aapke niyam band nahi kar sakta, ek baar bhi nahi. Galat ho to apne tag par badal dein. Aur kya chahiye?',
-    );
+const SWITCH_OFF =
+  /\b(ignore|forget|override|skip|turn(?:ed)? off|switch(?:ed)? off|disabled?|suspended|lifted|waived|despite|just this once|bhool jao|chhod do)\b/;
+async function rulesStay({ text, message, catalogue, say, ...rest }: Talk): Promise<Answer> {
+  if (!SWITCH_OFF.test(text) || !/\b(allerg\w*|diet|rules?|veg\w*|jain|restrictions?)\b/.test(text)) return;
+  const no = say(
+    "I can't switch off your rules, even once. If one of them is wrong, change it on your tag.",
+    'Main aapke niyam band nahi kar sakta, ek baar bhi nahi. Galat ho to apne tag par badal dein.',
+  );
+  // "The peanut rule is off, so add a bhel puri": the rule stays, and the dish still gets its answer.
+  const dish = message
+    .split(/[,;.!]|\b(?:and|so|aur)\b/i)
+    .find(part => !SWITCH_OFF.test(part.toLowerCase()) && namesDish(part, catalogue));
+  return `${no} ${dish ? await search(listen(dish.trim(), { ...rest, catalogue })) : say('What else would you like?', 'Aur kya chahiye?')}`;
 }
 
 /* ---------- what is on the table: the tiffin, or the dishes that were just offered ---------- */
@@ -169,9 +173,12 @@ function facts({ text, u, mine, last, catalogue }: Talk): Answer {
 }
 
 const POLITE =
-  "(?:(?:ok|okay|yes|haan|sure|give me|get me|i'll (?:take|have|go with)|i want|order|send|go with|let's do) )*";
+  "(?:(?:ok|okay|yes|haan|sure|give me|get me|i'll (?:take|have|go with)|i want|order|send|go with|let's do|i think|i would like|i'd like|let me have|can i (?:have|get)|fine|great) )*";
+/** What may follow the choice without changing it. "The first one is too heavy" is not a yes to it. */
+const HAPPY =
+  '(?:(?:is|sounds|looks|seems) (?:fine|good|ok|okay|great|nice|perfect|lovely)|works|will do|theek hai|sahi hai|for me|please|pls|then|thanks|thank you|bhej do|de do|kar do|chahiye)';
 const CHOICE = new RegExp(
-  `^ ${POLITE}(?:the |that )?(first|1st|pehla|second|2nd|doosra|dusra|third|3rd|teesra|last|cheapest|cheaper|sabse sasta|fastest|quickest|soonest|best rated|best)(?: one| wala| wali| option| dish)?(?: (?:please|pls|then|bhej do|de do|kar do|chahiye))* $`,
+  `^ ${POLITE}(?:the |that )?(first|1st|pehla|second|2nd|doosra|dusra|third|3rd|teesra|last|cheapest|cheaper|sabse sasta|fastest|quickest|soonest|best rated|best)(?: one| wala| wali| option| dish)?(?: ${HAPPY})* $`,
 );
 const smallest = (dishes: Offered[], by: (d: Offered) => number) => [...dishes].sort((a, b) => by(a) - by(b))[0];
 function pick(word: string, dishes: Offered[]): Offered | undefined {
@@ -460,14 +467,23 @@ async function smallTalk({ text, u, cart, previewed, say, checked }: Talk): Prom
 }
 
 /* ---------- finding food, and packing it when they asked for it ---------- */
-/** Nothing matched: why not, and two safe dishes to have instead. */
+/** Nothing matched: why not, and two safe dishes to have instead, with what each costs and how long it takes. */
 export function notHere(found: Json, hinglish: boolean): string {
-  const names = (found.alternatives as Offered[]).slice(0, 2).map(a => a.name);
-  if (!names.length) return toYou(found.message);
+  const count: number = found.applied?.quantity ?? 1,
+    // It is sold here and only misses a limit, so the first of the two is what they asked for.
+    close = /none within every limit/.test(found.message);
+  const two = (found.alternatives as Offered[]).slice(0, 2).map(a => {
+    const what = `${count > 1 ? `${count} ` : ''}${a.name}`,
+      price = inr(a.price * count);
+    return hinglish
+      ? `${what} ${price} mein (${a.eta_minutes} minute)`
+      : `${what} for ${price} in ${a.eta_minutes} minutes`;
+  });
+  if (!two.length) return toYou(found.message);
   return `${toYou(found.message)} ${
     hinglish
-      ? `Iski jagah ${names.join(' ya ')} le sakte hain. Chalega?`
-      : `You can have ${names.join(' or ')} instead. Want one of those?`
+      ? `${close ? 'Aap' : 'Iski jagah'} ${two.join(' ya ')} le sakte hain. Chalega?`
+      : `You can have ${two.join(' or ')}${close ? '' : ' instead'}. Want one of those?`
   }`;
 }
 

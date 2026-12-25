@@ -1,3 +1,5 @@
+import { type Change, numberWords } from './numbers.ts';
+
 /**
  * Spells Hindi script in English letters, so "कुछ तीखा ₹300 से कम" is read by the same code as "kuch teekha 300 se kam".
  * Food and ordering words come from this list. Anything else is spelled out letter by letter, which is close
@@ -53,27 +55,43 @@ const plainLetters = (word: string) =>
 
 export const isHindi = (text: string) => /[\u0900-\u097f]/.test(text);
 
-/** Also returns a way back, so a word found in the new text can be underlined in the one the person wrote. */
-export function latin(text: string): { text: string; back: (start: number, end: number) => [number, number] } {
-  if (!isHindi(text)) return { text, back: (start, end) => [start, end] };
+interface Rewritten {
+  text: string;
+  /** Where a stretch of the new text was in the old one. */
+  back: (start: number, end: number) => [number, number];
+}
+function rewrite(text: string, changes: Change[]): Rewritten {
   let out = '',
     at = 0;
-  const moved: { from: number; to: number; start: number; end: number }[] = [];
-  for (const m of text.matchAll(/[०-९]|[\u0900-\u0963\u0970-\u097f\u200c\u200d]+/g)) {
-    const digit = /[०-९]/.test(m[0]),
-      key = plainLetters(m[0]);
-    out += text.slice(at, m.index);
-    at = m.index + m[0].length;
+  const moved = changes.map(({ start, end, to }) => {
+    out += text.slice(at, start);
     const from = out.length;
-    out += digit ? String(m[0].charCodeAt(0) - 0x966) : (WORDS[key] ?? spell(key));
-    moved.push({ from, to: out.length, start: m.index, end: at });
-  }
-  out += text.slice(at);
+    out += to;
+    at = end;
+    return { from, to: out.length, start, end };
+  });
   const place = (n: number, edge: 'start' | 'end') => {
     const inside = moved.find(w => (edge === 'start' ? n >= w.from && n < w.to : n > w.from && n <= w.to));
     if (inside) return inside[edge];
     const before = moved.findLast(w => w.to <= n);
     return before ? before.end + n - before.to : n;
   };
-  return { text: out, back: (start, end) => [place(start, 'start'), place(end, 'end')] };
+  return { text: out + text.slice(at), back: (start, end) => [place(start, 'start'), place(end, 'end')] };
+}
+
+/**
+ * Hindi script in English letters and number words in digits: the one form that all the other code reads. It also
+ * returns a way back, so a word found in the new text can be underlined in the one the person wrote.
+ */
+export function latin(text: string): Rewritten {
+  const letters = rewrite(
+      text,
+      [...text.matchAll(/[०-९]|[\u0900-\u0963\u0970-\u097f\u200c\u200d]+/g)].map(({ 0: word, index: start }) => {
+        const key = plainLetters(word),
+          to = /[०-९]/.test(word) ? String(word.charCodeAt(0) - 0x966) : (WORDS[key] ?? spell(key));
+        return { start, end: start + word.length, to };
+      }),
+    ),
+    numbers = rewrite(letters.text, numberWords(letters.text));
+  return { text: numbers.text, back: (start, end) => letters.back(...numbers.back(start, end)) };
 }
