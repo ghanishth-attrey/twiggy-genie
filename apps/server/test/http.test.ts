@@ -99,6 +99,23 @@ test('MCP: plain scripts, a slash too many and sign-in lookups get a useful answ
   assert.deepEqual([lookup.status, ((await lookup.json()) as { error: string }).error], [404, 'NOT_FOUND']);
 });
 
+test('MCP: an allergy said only in chat is asked for, and kept once it arrives', async () => {
+  const u = await t.connect({ diet: 'nonveg', allergens: [], city: 'Pune' });
+  assert.match(u.client.getInstructions()!, /can't hear this chat.*exclude_allergens/);
+  assert.match((await u.must('search_restaurants', { query: 'vada pav' })).avoiding, /^Nothing\. If the user mentioned any other allergy.*exclude_allergens/);
+  for (const key of ['exclude_allergens', 'allergies', 'allergy', 'avoid']) {
+    const found = await (await t.connect({ diet: 'nonveg', allergens: [], city: 'Pune' })).must('search_restaurants', { max_price: 400, [key]: ['gluten'] });
+    assert.match(found.avoiding, /^Only gluten\./, key);
+    assert.ok(found.picks.every((d: { allergens: string[] }) => !d.allergens.includes('gluten')), key);
+  }
+  const dish = (await u.must('search_restaurants', { query: 'vada pav' })).picks[0];
+  assert.ok(dish.allergens.includes('gluten'));
+  await u.must('add_to_cart', { dish_id: dish.dish_id });
+  assert.deepEqual((await u.must('preview_order')).items[0].allergens, dish.allergens, 'the preview says what is in it');
+  await u.must('search_restaurants', { query: 'snack', exclude_allergens: ['gluten'] });
+  assert.ok(!(await u.call('preview_order')).ok, 'what is already in the cart is checked against the new rule');
+});
+
 test('text the database cannot store is cleaned, never an error', async () => {
   const user = await t.connect({ diet: 'nonveg', allergens: ['pea\0nut', 'half \ud83d'], city: 'Bengaluru' }), headers = { authorization: `Bearer ${user.token}`, 'content-type': 'application/json' };
   for (const [tool, args, code] of [['place_order', { confirmation_id: 'TWG\0' }, 'CONFIRMATION_INVALID'], ['track_order', { order_id: '\0\0ORD' }, 'NOT_FOUND'], ['add_to_cart', { dish_id: '\0' }, 'UNKNOWN']] as const) {

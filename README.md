@@ -4,7 +4,7 @@ Order food by talking to it, from our own app or from any assistant that speaks 
 
 **Status:** everything in the brief is built, including the bonuses. It is not deployed yet.
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id and two eval failures
+- [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id and three eval failures
 - [PLAN.md](PLAN.md): the plan we worked from
 
 ## Run it

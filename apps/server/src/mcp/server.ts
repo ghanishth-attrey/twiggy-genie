@@ -4,7 +4,8 @@ import { DomainError } from '../domain/errors.ts';
 import { verifyToken } from '../domain/accounts.ts';
 import { operations, type Operation } from '../operations.ts';
 
-const INSTRUCTIONS = `Twiggy orders food for the signed-in user. Their city, address, diet and allergies are saved and enforced by the server, so never ask for them.
+const INSTRUCTIONS = `Twiggy orders food for the signed-in user. Their saved city, address, diet and allergies are enforced by the server, so never ask for them.
+The server can't hear this chat. If the user mentions an allergy here, telling them it is noted saves nothing: pass it as exclude_allergens in your next search_restaurants. From then on it is enforced for the whole order.
 Usual path: search_restaurants, add_to_cart, preview_order, show the user the preview, wait for a clear yes, place_order.
 When the user wants to order, do the first three in one go. Previewing orders nothing, so never ask whether to preview.
 Ask one short question when a request could mean different things. Otherwise choose and say what you chose.

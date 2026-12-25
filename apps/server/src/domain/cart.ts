@@ -21,7 +21,7 @@ export interface CartState {
 }
 export interface CartView {
   message: string; restaurant_id: string | null; restaurant_name: string | null;
-  items: { dish_id: string; name: string; quantity: number; unit_price: number; line_total: number; for?: string }[];
+  items: { dish_id: string; name: string; quantity: number; unit_price: number; line_total: number; allergens?: string[]; for?: string }[];
   item_count: number; total: number; eta_minutes: number | null; warnings: string[];
   /** Goes up with every change, so whoever hears about the cart from two sides knows which is newer. */
   version: number;
@@ -69,7 +69,7 @@ export function warnings(c: CartState): string[] {
 export function toView(c: CartState, message: string): CartView {
   return {
     message, restaurant_id: c.restaurant?.id ?? null, restaurant_name: c.restaurant?.name ?? null,
-    items: c.lines.map(l => ({ dish_id: l.dish.id, name: l.dish.name, quantity: l.quantity, unit_price: l.dish.price, line_total: l.dish.price * l.quantity, ...(l.guest && { for: l.guest.name, guest_id: l.guest.id }) })),
+    items: c.lines.map(l => ({ dish_id: l.dish.id, name: l.dish.name, quantity: l.quantity, unit_price: l.dish.price, line_total: l.dish.price * l.quantity, allergens: l.dish.allergens, ...(l.guest && { for: l.guest.name, guest_id: l.guest.id }) })),
     item_count: c.lines.reduce((n, l) => n + l.quantity, 0), total: c.total, eta_minutes: c.etaMinutes, warnings: warnings(c), version: c.version,
   };
 }

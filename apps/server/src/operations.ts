@@ -59,7 +59,7 @@ const dish = z.object({
   veg_type: z.string(), jain_friendly: z.boolean(), spice_level: z.number().describe('0 is no spice, 5 is very hot.'), allergens: z.array(z.string()),
   rating: z.number(), prep_minutes: z.number(), eta_minutes: z.number().describe('Cooking plus travel to this user, rounded up.'), ordered_before: z.number().describe('How many past orders had this dish.'),
 });
-const line = z.object({ dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(), line_total: z.number(), for: z.string().optional().describe('The friend this is for, in a group order.'), guest_id: z.string().optional() });
+const line = z.object({ dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(), line_total: z.number(), allergens: z.array(z.string()).optional().describe('What the dish contains. Compare it with anything the user said in this chat.'), for: z.string().optional().describe('The friend this is for, in a group order.'), guest_id: z.string().optional() });
 const cart = z.object({
   message, restaurant_id: z.string().nullable(), restaurant_name: z.string().nullable(), items: z.array(line), item_count: z.number(), total: z.number(),
   eta_minutes: z.number().nullable(), warnings: z.array(z.string()).describe('Tell the user each of these.'), version: z.number().describe('Goes up with every change to the cart.'),
@@ -107,10 +107,11 @@ export const operations = {
     }, {
       q: 'query', text: 'query', search: 'query', dish: 'query', dish_name: 'query', name: 'query', keyword: 'query', budget: 'max_price', price_max: 'max_price', price: 'max_price', max_budget: 'max_price',
       max_eta: 'max_eta_minutes', eta: 'max_eta_minutes', max_minutes: 'max_eta_minutes', max_delivery_time: 'max_eta_minutes', rating: 'min_rating', spice_level: 'spice', allergens: 'exclude_allergens', avoid: 'exclude_allergens',
+      allergen: 'exclude_allergens', allergies: 'exclude_allergens', allergy: 'exclude_allergens', exclude: 'exclude_allergens', excluded_allergens: 'exclude_allergens', avoid_allergens: 'exclude_allergens', allergens_to_avoid: 'exclude_allergens', without: 'exclude_allergens', free_from: 'exclude_allergens',
       veg_type: 'diet', veg: 'diet', veg_only: 'diet', is_veg: 'diet', vegetarian: 'diet', sort_by: 'sort', qty: 'quantity',
     }),
     output: z.object({
-      message, total_matches: z.number(), picks: z.array(dish.extend({ label: z.string() })).describe('Up to three good answers to offer first, each with the reason.'),
+      message, avoiding: z.string().describe('The allergies this search kept out.'), total_matches: z.number(), picks: z.array(dish.extend({ label: z.string() })).describe('Up to three good answers to offer first, each with the reason.'),
       restaurants: z.array(z.object({ restaurant_id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(), about: z.string(), distance_km: z.number(), dishes: z.array(dish) })),
       alternatives: z.array(dish).describe('Only when nothing matched. These are not what the user asked for, so say so.'),
       excluded: z.object({ allergen: z.number(), diet: z.number(), closed: z.number() }).describe('Matching dishes left out for this user, by reason.'),
@@ -124,7 +125,9 @@ export const operations = {
         maxPrice: i.max_price, maxEtaMinutes: i.max_eta_minutes, minRating: i.min_rating, spice: i.spice, quantity: i.quantity, excludeAllergens: allergens, sort: i.sort, limit: i.limit,
       });
       if (unverified.length) result.message += ` Our menus do not list ${unverified.join(' or ')}, so we can't filter for it. Tell the user. We track ${ALLERGENS.join(', ').replaceAll('_', ' ')}.`;
-      return result;
+      // An assistant that only says "noted" to an allergy leaves the server not knowing. This is where it finds out.
+      const kept = result.applied.avoiding as string[] | undefined;
+      return { ...result, avoiding: `${kept?.length ? `Only ${kept.join(', ').replaceAll('_', ' ')}` : 'Nothing'}. If the user mentioned any other allergy in this chat, these dishes may contain it: search again with exclude_allergens before showing them.` };
     },
   }),
 
