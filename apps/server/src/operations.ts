@@ -191,8 +191,15 @@ export const operations = {
           ),
         max_price: rupees
           .optional()
-          .describe('Most the user will pay, in rupees, for the quantity asked. "Under 300" is 300.'),
-        max_eta_minutes: z.number().min(0).max(600).optional(),
+          .describe(
+            'Most the user will pay, in rupees, for the quantity asked. "Under 300" is 300. Without it their usual budget holds, so send a higher number only if they agree to pay more.',
+          ),
+        max_eta_minutes: z
+          .number()
+          .min(0)
+          .max(600)
+          .optional()
+          .describe('Longest wait in minutes, counting cooking and travel. "Within half an hour" is 30.'),
         min_rating: z.number().min(0).max(5).optional().describe('Lowest restaurant rating.'),
         spice: z.enum(SPICE).optional().describe('mild is 0 to 1, medium is 2 to 3, hot is 3 to 5.'),
         quantity: z
@@ -279,7 +286,7 @@ export const operations = {
         .array(dish)
         .describe('Only when nothing matched. These are not what the user asked for, so say so.'),
       excluded: z
-        .object({ allergen: z.number(), diet: z.number(), closed: z.number() })
+        .object({ allergen: z.number(), diet: z.number(), closed: z.number(), over_budget: z.number() })
         .describe('Matching dishes left out for this user, by reason.'),
       applied: z
         .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]))

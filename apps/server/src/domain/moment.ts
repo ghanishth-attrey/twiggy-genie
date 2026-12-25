@@ -174,6 +174,9 @@ export async function moment(ctx: Ctx, userId: string) {
     const r = search(ctx.catalogue, cart.profile, cart.extra, input, history);
     return input.sort ? r.restaurants.slice(0, 1).flatMap(x => x.dishes.slice(0, 1)) : r.picks;
   };
+  // Search shows dearer dishes when nothing fits the usual budget. That is an answer to a question, not an idea.
+  const { budget } = cart.profile,
+    fits = (dish: DishCard) => budget === null || dish.price <= budget;
 
   const [favourite] = [...history].sort((a, b) => b[1] - a[1]),
     usual = favourite && ctx.catalogue.dish(favourite[0]);
@@ -183,6 +186,7 @@ export async function moment(ctx: Ctx, userId: string) {
       find({ query: usual.name.replace(/[()]/g, '') }).find(d => d.dish_id === usual.id),
     );
   for (const [title, ...options] of [...(weather ? BY_WEATHER[weather.sky] : []), ...BY_HOUR[slot], ...ALWAYS])
-    for (const option of options) if (find(option).some(d => offer(title, d))) break;
+    for (const option of options) if (find(option).some(d => fits(d) && offer(title, d))) break;
+  if (!ideas.length) offer('Costs least near you', find({ sort: 'cheapest' })[0]);
   return { greeting: GREETING[slot], slot, city: cart.profile.city, weather, ideas };
 }

@@ -197,7 +197,7 @@ Google shows a project's real limits only inside AI Studio. If Flash-Lite turns 
 | 5-second timer | Order status over SSE |
 | Sample user | Sign up, log in, first-run rules screen |
 
-Designed after the prototype: sign-up, first-run rules, **connect an assistant** (shows the address and a personal token for Claude or Cursor), network failure, expired session and past orders.
+Designed after the prototype: sign-up, first-run rules, **connect an assistant** (shows the address, the assistants already connected, and a personal key for clients that can't sign in by address), network failure, expired session and past orders.
 
 ## 9. Evals
 
@@ -249,7 +249,8 @@ Each step ends in something that works, so stopping early still leaves a valid s
 6. **Evals:** script and grader done, run with real models through Genie and without AI. Still to do: the full run through a plain assistant
 7. **Docs:** README and ARCHITECTURE done
 8. **Deployment:** done, on Render and Neon in Singapore
-9. **Still to do:** a check with Claude Desktop, voice on a real microphone
+9. **After reading the marking scheme as a strict judge:** done. Sign-in for assistants by address, password change and account removal, rules in the database, the usual budget in search, instant answers to exact commands, one code style checked on every push
+10. **Still to do:** a check with Claude Desktop, voice on a real microphone
 
 ## 12. Assumptions
 

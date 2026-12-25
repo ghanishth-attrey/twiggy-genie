@@ -204,7 +204,7 @@ test('the button on the preview works whatever was said since, and only for the 
     { use: [['add_to_cart', { dish_id: dish.dish_id, quantity: 3, mode: 'set' }]] },
     { say: 'Changed to three. Anything else?' },
   );
-  await say(v, 'make it three');
+  await say(v, 'three of those would be better');
   ai.next({ say: 'Let me check that again first.' });
   await say(v, 'Order from the old card', { confirmation_id: first });
   assert.equal((await orders(v)).length, 0, 'an old card cannot order a changed cart');
@@ -321,15 +321,16 @@ test('with no AI at all, people can still search, change the cart and order', as
     ['search_restaurants', 'add_to_cart', 'preview_order'],
   );
   assert.match(first.reply, /^I picked .+ Shall I place it for ₹[\d,]+\?$/);
-  const two = await down('make it two');
+  const two = await down('I want two of them');
   assert.deepEqual([(await u.must('view_cart')).items[0].quantity, two.done.awaiting_yes], [2, true]);
   const swap = await down('swap it for something less spicy');
   assert.match(swap.reply, /^(Swapped the|.+ has nothing milder)/);
   const yes = await say(u, 'yes');
   assert.equal(yes.done.ordered, true);
-  assert.match((await down('where is my order?')).reply, /placed/);
-  assert.match((await down('cancel my order')).reply, /^Cancelled/);
-  assert.match((await down('something nice')).reply, /in the mood for/);
+  assert.match((await down('so where is it, is my order late?')).reply, /placed/);
+  assert.match((await down('oh no, cancel that order now')).reply, /^Cancelled/);
+  for (const text of ['something nice', 'get me food', 'mujhe khana chahiye'])
+    assert.match((await down(text)).reply, /in the mood for|khane ka mann/, text);
   assert.match((await down('make it two')).reply, /tiffin is empty/);
   const looking = await down('any good biryani?');
   assert.deepEqual(
@@ -342,6 +343,27 @@ test('with no AI at all, people can still search, change the cart and order', as
   assert.equal((await say(u, 'dosa')).done.simple, false, 'the AI takes over again as soon as it is back');
 });
 
+test('without AI, a change of mind keeps the number and takes the dish that was named', async () => {
+  const u = await user({ city: 'Hyderabad' }),
+    down = (message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(u, message);
+    },
+    cart = async () =>
+      (await u.must('view_cart')).items.map((i: any) => `${i.quantity} ${i.name.replace(/ \(.*/, '')}`) as string[];
+  await down('order 3 masala dosa');
+  await down('no wait, back to two');
+  assert.deepEqual(await cart(), ['2 Masala Dosa']);
+  const other = await down('actually drop the dosas, idli sambar instead');
+  assert.match(other.reply, /^Took out the Masala Dosa.*I picked Idli Sambar.*Shall I place it for/);
+  assert.deepEqual(await cart(), ['2 Idli Sambar']);
+  await down('swap the idli for a medu vada');
+  assert.ok(['2 Medu Vada', '2 Idli Sambar'].includes((await cart()).join()), 'never a dish nobody named');
+  assert.match((await down('swap it for a butter chicken')).reply, /has no butter chicken that fits/);
+  await down('remove it');
+  assert.deepEqual(await cart(), []);
+});
+
 test('without AI, a whole order can be spoken in Hindi script', async () => {
   const u = await user({ city: 'Mumbai' }),
     down = (message: string) => {
@@ -350,7 +372,7 @@ test('without AI, a whole order can be spoken in Hindi script', async () => {
     };
   const first = await down('मुझे वड़ा पाव भेजो ₹300 से कम');
   assert.match(first.steps.find(s => s.tool === 'add_to_cart').data.items[0].name, /Vada Pav/);
-  const two = await down('दो कर दो');
+  const two = await say(u, 'दो कर दो');
   assert.equal(two.steps.find(s => s.tool === 'add_to_cart').data.items[0].quantity, 2);
   assert.equal(two.done.awaiting_yes, true);
   assert.equal((await say(u, 'हाँ, ऑर्डर कर दो')).done.ordered, true);
@@ -494,6 +516,64 @@ test('if the AI drops out mid-answer, the finished work is kept and "yes" still 
     /dropped halfway/,
     'with nothing done yet, half an answer is not passed off as whole',
   );
+});
+
+test('if the AI goes silent after only looking, an order by name is still finished', async () => {
+  const u = await user(),
+    silent = () => new DomainError('AI_BUSY', 'busy'),
+    ask = (message: string) => {
+      ai.next({ use: [['search_restaurants', { query: 'chicken biryani' }]] }, silent());
+      return say(u, message);
+    };
+  const turn = await ask('order a chicken biryani');
+  assert.deepEqual([turn.error, turn.done.awaiting_yes, turn.done.simple], [undefined, true, true]);
+  assert.match(turn.reply, /^I picked .*Biryani.* Shall I place it for ₹\d+\?$/);
+  assert.equal((await say(u, 'yes')).done.ordered, true);
+  const looking = await ask('is there any good chicken biryani?');
+  assert.equal(looking.reply, 'Here is what I found. Which one would you like?');
+  assert.ok(looking.steps.every(s => s.tool === 'search_restaurants'));
+
+  // Silent after adding: the check that is left needs no AI, and it still knows the limit.
+  const dish = await find(u, { query: 'chicken biryani' });
+  ai.next({ use: [['add_to_cart', { dish_id: dish.dish_id }]] }, silent());
+  assert.match((await say(u, 'that one please')).reply, /Shall I place it for ₹\d+\?$/);
+  ai.next({ use: [['add_to_cart', { dish_id: dish.dish_id, quantity: 3 }]] }, silent());
+  const over = await say(u, 'three more, but under ₹300 in total');
+  assert.equal(over.done.awaiting_yes, false);
+  assert.match(over.reply, /₹300/);
+  assert.doesNotMatch(over.reply, /Which one/);
+});
+
+test('a sentence that can only mean one thing needs no AI, and one word more goes to it', async () => {
+  const u = await user(),
+    asked = () => ai.seen.length;
+  await u.must('add_to_cart', { dish_id: (await find(u, { query: 'chicken biryani' })).dish_id });
+  const before = asked();
+  const two = await say(u, 'Make it two!');
+  assert.deepEqual([two.steps[0].data.items[0].quantity, two.done.awaiting_yes, two.done.simple], [2, true, false]);
+  assert.equal((await say(u, 'yes')).done.ordered, true);
+  assert.match((await say(u, 'Where’s my order?')).reply, /placed/);
+  assert.match((await say(u, 'mera order kahan hai')).reply, /placed/);
+  assert.match((await say(u, 'cancel my order')).reply, /^Cancelled/);
+  assert.equal(asked(), before, 'the AI was never called');
+
+  const [a, b] = (await u.must('search_restaurants', { query: 'chicken biryani' })).restaurants[0].dishes;
+  await u.must('add_to_cart', { dish_id: a.dish_id });
+  for (const text of [
+    'make it two and add a coke',
+    'make it less spicy',
+    'cancel my order',
+    'where is my order from?',
+  ]) {
+    ai.next({ say: 'Let me see.' });
+    await say(u, text);
+  }
+  const side =
+    b ?? (await u.must('get_menu', { restaurant_id: a.restaurant_id })).dishes.find((d: any) => d.orderable && d !== a);
+  await u.must('add_to_cart', { dish_id: side.dish_id });
+  ai.next({ say: 'Two of which one?' });
+  assert.match((await say(u, 'make it two')).reply, /Two of which one\?/, 'two dishes, so it is not clear');
+  assert.equal(asked(), before + 5);
 });
 
 test('an allergy no menu lists is always admitted', async () => {

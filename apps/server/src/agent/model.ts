@@ -83,11 +83,11 @@ const PRICE: Record<string, [input: number, output: number]> = {
 };
 
 /** A healthy model starts within a few seconds. After this long the next one is asked as well, and whoever speaks first answers. */
-const SLOW_MS = 8_000;
-/** Free models often take 10 to 20 seconds at busy hours. One that says nothing for this long is treated as down. */
-const GONE_MS = 25_000;
+const SLOW_MS = 6_000;
+/** One that says nothing for this long is treated as down. Nobody waits longer than this for food they can also find without the AI. */
+const GONE_MS = 15_000;
 /** How long one answer may be held up by models that are busy or down. After that the caller carries on without them. */
-const LONGEST_WAIT_MS = 25_000,
+const LONGEST_WAIT_MS = 15_000,
   MINUTE = 60_000;
 class Unavailable extends Error {
   readonly restMs: number;

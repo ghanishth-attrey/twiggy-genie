@@ -20,6 +20,8 @@ export interface Understood {
   nonvegOnly?: boolean;
   spice?: Spice;
   maxPrice?: number;
+  /** "Any price": the usual budget does not count this time. */
+  anyPrice?: boolean;
   maxEta?: number;
   allergens: Allergen[];
   restaurantIds?: string[];
@@ -54,7 +56,8 @@ export const NOISE = new Set(
     'mom mum dad son sir madam friend boss ' +
     'filling hearty heavy proper choose pick decide surprise suggest suggestion recommendation once ignore ' +
     'forget allergy allergies allergic rule rules fine ok okay sure yes no not do dont don ll re ve you ' +
-    'your yourself anyway ' +
+    'your yourself anyway total altogether overall ask asking asked right immediately soon straight away directly ' +
+    'actually maybe perhaps confirm confirmation ' +
     // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
     'friend friends family party team group guest guests everyone together better whole carry hurry price ' +
     'prices tried dried chill button larger chart charts hum hume ise isko yeh ye sabse aaj abhi raat ' +
@@ -328,6 +331,13 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   take(/\b(spicy|spiciest|spicier|hot|teekha|tikha|chatpata|masaledar|fiery)\b/, 'spice', () => {
     out.spice ??= 'hot';
   });
+  take(
+    /\b(any (?:price|budget)|no (?:budget|price) limit|(?:price|budget|money|cost) (?:is )?(?:no|not an?) (?:issue|bar|problem|object|limit)|(?:ignore|forget) (?:the|my) (?:usual )?budget|(?:above|over|more than) (?:my|the) (?:usual )?budget|whatever it costs)\b/,
+    'price',
+    () => {
+      out.anyPrice = true;
+    },
+  );
   take(/\b(cheap|cheapest|budget|affordable|lowest price|sasta)\b/, 'sort', () => {
     out.sort ??= 'cheapest';
   });

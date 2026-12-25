@@ -347,6 +347,20 @@ test('ideas fit the hour, the weather and the person, in every city', async () =
   t.sky.now = null;
 });
 
+test('ideas keep to the usual budget, and a tiny one still gets an honest suggestion', async () => {
+  for (const [budget, titles] of [
+    [200, /./],
+    [50, /^Costs least near you$/],
+  ] as const) {
+    const { ideas } = await (await host({ city: 'Mumbai', budget })).json('GET', '/moment');
+    assert.ok(ideas.length >= 1);
+    for (const { title, dish } of ideas) {
+      assert.match(title, titles);
+      if (budget === 200) assert.ok(dish.price <= budget, `${title}: ${dish.name} costs ${dish.price}`);
+    }
+  }
+});
+
 test('weather is read once, sends no personal detail, and failing is harmless', async () => {
   const calls: string[] = [];
   let now = 0;

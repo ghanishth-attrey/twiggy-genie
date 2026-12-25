@@ -38,7 +38,7 @@ const BRIEFS: { [N in ToolName]: (r: Output<N>) => string[] } = {
         .filter(d => !picked.has(d.dish_id))
         .slice(0, 8);
     const out = Object.entries(r.excluded)
-      .filter(([, n]) => n > 0)
+      .filter(([why, n]) => n > 0 && why !== 'over_budget') // the message says that one
       .map(([why, n]) => `${n} for ${why === 'allergen' ? 'allergies' : why === 'closed' ? 'closed kitchens' : why}`);
     return [
       r.message,
@@ -95,11 +95,12 @@ export const starting = (name: string, input: Record<string, unknown>) =>
 export function finished(name: OperationName, r: Json): string {
   switch (name) {
     case 'search_restaurants': {
-      const { allergen, diet, closed } = r.excluded,
+      const { allergen, diet, closed, over_budget } = r.excluded,
         out = [
           allergen && `${allergen} for allergies`,
           diet && `${diet} for diet`,
           closed && `${closed} closed`,
+          over_budget && `${over_budget} over your usual budget`,
         ].filter(Boolean);
       return `${r.total_matches ? `Found ${r.total_matches} ${r.total_matches === 1 ? 'dish' : 'dishes'}` : 'No exact match'}${out.length ? `, left out ${out.join(', ')}` : ''}`;
     }

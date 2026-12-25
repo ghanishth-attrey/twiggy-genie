@@ -27,7 +27,7 @@ export const STAGES = {
 export const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 export const phone = () => matchMedia('(max-width:860px)').matches;
 /** "12 with dairy, 4 outside your diet and 2 from closed kitchens" */
-export const leftOut = (x: { allergen: number; diet: number; closed: number } | undefined) =>
+export const leftOut = (x: { allergen: number; diet: number; closed: number; over_budget: number } | undefined) =>
   !x
     ? ''
     : list(
@@ -35,6 +35,7 @@ export const leftOut = (x: { allergen: number; diet: number; closed: number } | 
           x.allergen && `${x.allergen} for allergies`,
           x.diet && `${x.diet} outside your diet`,
           x.closed && `${x.closed} from closed kitchens`,
+          x.over_budget && `${x.over_budget} over your usual budget`,
         ].filter(v => typeof v === 'string'),
       );
 

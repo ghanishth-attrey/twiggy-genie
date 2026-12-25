@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.ts';
-import { count, inr, leftOut, toYou } from './format.ts';
+import { count, inr, leftOut, phone, toYou } from './format.ts';
 import { Bowl, fly, Mark, Mic, Send, Stop } from './parts.tsx';
 import { ask, check, empty, forget, get, openMenu, pack, set, signOut, toggleSound, useApp } from './store.ts';
 import type { Look, Span } from './types.ts';
@@ -98,6 +98,9 @@ export function Marked({ text, spans }: { text: string; spans: Span[] }) {
   );
 }
 
+/** The first message moves the bar from the middle of the page to the foot. Someone at a keyboard goes on typing there. */
+let typing = false;
+
 export function Bar({ centre }: { centre: boolean }) {
   const busy = useApp(s => s.busy),
     draft = useApp(s => s.draft),
@@ -110,6 +113,11 @@ export function Bar({ centre }: { centre: boolean }) {
   const spoken = v.phase === 'listening' || v.phase === 'heard' || v.phase === 'opening',
     words = spoken ? v.words : draft,
     trimmed = words.trim();
+
+  useEffect(() => {
+    if (typing) box.current?.focus();
+    typing = false;
+  }, []);
 
   useEffect(() => {
     if (trimmed.length < 2) {
@@ -159,6 +167,7 @@ export function Bar({ centre }: { centre: boolean }) {
     whole = (words + rest).trim();
   const send = (text = whole) => {
     if (!text || busy) return;
+    typing = centre && !phone() && !!root.current?.contains(document.activeElement);
     setOpen(false);
     setLook(null);
     void ask(text);

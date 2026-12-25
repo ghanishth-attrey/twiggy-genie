@@ -18,7 +18,7 @@ import { aloud } from './aloud.ts';
 import { brief, finished, starting, type ToolName } from './brief.ts';
 import { consent, speaksHinglish } from './consent.ts';
 import type { Message, Model, ToolDefinition } from './model.ts';
-import { plain } from './plain.ts';
+import { isCommand, ordersByName, plain, refusal } from './plain.ts';
 import { PROMPT, situation } from './prompt.ts';
 
 /**
@@ -325,10 +325,15 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         });
         const history = past.flatMap(t => t.messages as Message[]),
           done = new Set<string>(),
-          changed = () => steps.some(step => step.tool === 'add_to_cart' && step.ok);
-        let sentBack = false;
+          changed = () => steps.some(step => step.tool === 'add_to_cart' && step.ok),
+          inPlainCode = () =>
+            plain(message, { use, cart, catalogue: ctx.catalogue, hinglish, previewed: !!pending, before });
+        let sentBack = false,
+          dropped = false;
+        const command = isCommand(message, cart);
+        if (command) speak(await inPlainCode());
 
-        for (let round = 1; ; round++) {
+        for (let round = 1; !command; round++) {
           let spoken = '',
             unchanged = false;
           const voice = aloud(text => {
@@ -353,18 +358,20 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             )
             .catch(error => {
               // The work already done is on screen and still useful, so finish in plain code instead of failing.
-              if (error instanceof DomainError && steps.some(step => step.ok)) return undefined;
+              if (error instanceof DomainError && steps.some(step => step.ok))
+                return !changed() && !spoken && ordersByName(message, ctx.catalogue) ? 'plain' : undefined;
               if (error instanceof DomainError && !spoken) return 'plain' as const;
               throw error;
             });
           if (answer === 'plain') {
             simple = true;
-            speak(
-              await plain(message, { use, cart, catalogue: ctx.catalogue, hinglish, previewed: !!pending, before }),
-            );
+            speak(await inPlainCode());
             break;
           }
-          if (!answer) break;
+          if (!answer) {
+            dropped = true;
+            break;
+          }
           const text = voice.finish();
           stats.model = answer.model;
           stats.model_calls++;
@@ -436,6 +443,11 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           }
         }
 
+        // It added the food and went silent before checking the order. The check needs no AI.
+        if (dropped && changed() && !pending) {
+          const result = await use('preview_order', limit != null ? { max_total: limit } : {});
+          if (!result.ok) speak(refusal(result));
+        }
         reply = reply.trim();
         const missing = said.unknown.filter(name => !new RegExp(`\\b${name}`, 'i').test(reply));
         if (missing.length)

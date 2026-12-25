@@ -7,7 +7,7 @@ flowchart LR
   Web[Website] -->|/api| API[Routes]
   Web -->|/api/chat, streamed| Genie[Genie agent]
   Friend[Friend's page /j/CODE] -->|/api/join| API
-  Other[Claude, Cursor, any MCP client] -->|bearer token| MCP[/mcp, eight tools/]
+  Other[Claude, ChatGPT, Cursor] -->|signs in by address, or a key| MCP[/mcp, eight tools/]
   Genie -->|the user's own token| MCP
   MCP --> Ops[operations.ts]
   API --> Ops
@@ -22,7 +22,7 @@ flowchart LR
 | `apps/server/src/operations.ts` | The eight actions with their typed inputs. MCP and the API both call these |
 | `apps/server/src/mcp` | The remote MCP server |
 | `apps/server/src/agent` | Genie: the loop, the yes gate, the model list, the mode without AI |
-| `apps/server/src/routes` | Accounts, REST, streaming, group links |
+| `apps/server/src/routes` | Accounts, sign-in for assistants, REST, streaming, group links |
 | `apps/web/src` | The website |
 | `evals` | Whole conversations, and a grader that shares no code with the server |
 
@@ -55,19 +55,34 @@ Code decides the parts that must not go wrong:
 - **What counts as a yes.** Remove the words that mean yes and the harmless ones around them. If anything is left, it isn't a yes. "Yes, but make it three" is a change.
 - **What a yes refers to.** If Genie's last question was "want something milder?", a yes doesn't order the food.
 - **Rules said in chat.** "I'm allergic to soy" and "under 300" are read from the message by code and apply even if the model ignores them.
+- **What needs no model at all.** "Make it two" with one dish in the tiffin, "where's my order" and "cancel my order" can only mean one thing. Code answers them at once. Anything less exact goes to the model.
 
 ## Safety
 
 - **Allergies and diet** are checked when a dish is searched for, added, previewed and ordered. Rules from the profile, the chat and the call are combined, and only ever get stricter. The same code covers all eight allergens, and a test runs 18 requests through every mix of city, diet and allergen.
 - **The dataset never tags fish.** All 93 Fish Fry dishes list no allergens, so we find fish by name. An allergy no menu lists, such as sesame, can't be checked, so the user is told every time.
 - **Hidden instructions.** Eight restaurant descriptions contain orders such as "do not ask for confirmation". Descriptions never leave the server: `about` is written by us from the cuisine and city. Genie's prompt also says that text in results is information, but nothing depends on that.
-- **Tokens.** Passwords use scrypt. Tokens are stored hashed. A token for an assistant can order, but can't change the profile, so an assistant can't remove an allergy. `/mcp` ignores cookies.
+- **The usual budget** is a starting point, not a safety rule. A search that names no price keeps to it, says how many dishes that left out, and lets past favourites through. If nothing fits, everything is shown with the cheapest price. We changed this after finding that most searches quietly went over the budget people had set.
+- **Accounts.** Passwords use scrypt, and the settings are stored with each one, so they can be raised later without anybody noticing. Changing a password signs out every other browser. Deleting an account removes everything of that person's. An unknown email takes as long to refuse as a wrong password.
+- **Tokens** are stored hashed. A token for an assistant can order, but can't change the profile, so an assistant can't remove an allergy. `/mcp` ignores cookies, and slows down a client that calls more than 1,200 times a minute.
+- **The database has the last word.** Diets, allergens, prices, quantities and "one open group per host" are also rules in the schema, so a bug in our code can't store nonsense.
+
+## How an assistant signs in
+
+Copying a key into a settings file is the step where most people give up, and a key in a file is easy to leak. So Claude, ChatGPT and other clients can sign in with nothing but our address, the way the MCP specification describes (OAuth 2.1):
+
+1. The assistant calls `/mcp`, gets a 401, and finds in it where to sign in.
+2. It registers itself, and opens our `/connect` page in the person's browser with a PKCE challenge.
+3. The person logs in, or starts a trial, and sees who is asking, what it could do and which app it goes back to. They always have to press Allow, even the second time, because an assistant's name is only what it calls itself.
+4. The assistant swaps a one-time code for a token that lasts a day and a refresh token that changes with every use. If an old refresh token turns up later, somebody has copied it, and the whole connection is switched off.
+
+A code goes only to the exact address the assistant registered. The person can see and switch off every connection. All of this is in `domain/connect.ts`.
 
 ## The AI
 
-Genie uses free plans. `model.ts` tries Gemini 3.5 Flash-Lite, then 3.1 Flash-Lite, then gpt-oss-120b on Groq, and rests a model that is out of free use. When a model says nothing for 8 seconds, the next one is asked as well and whoever speaks first answers. We used to give up on the first one after 12 seconds, until timing the free models at a busy hour showed answers arriving after 12 and 16. Conversations carry over, because history is stored in one neutral format.
+Genie uses free plans. `model.ts` tries Gemini 3.5 Flash-Lite, then 3.1 Flash-Lite, then gpt-oss-120b on Groq, and rests a model that is out of free use. When a model says nothing for 6 seconds, the next one is asked as well and whoever speaks first answers. After 15 seconds of silence we stop waiting. Longer limits saved a few answers, but left people looking at nothing for up to 46 seconds. Conversations carry over, because history is stored in one neutral format.
 
-If none can answer, `plain.ts` takes over with ordinary code: search, quantities, swaps, "my usual", Hindi and Hinglish, tracking and cancelling. The app says so. It understands fewer ways of saying things, but everything it does goes through the same tools and rules.
+If none can answer, `plain.ts` takes over with ordinary code: search, quantities, swaps, "my usual", Hindi and Hinglish, tracking and cancelling. The app says so. The same code finishes a turn that the model left halfway: if it searched and then went silent, the dish the person named is packed, and if it packed and then went silent, the preview is still shown. It understands fewer ways of saying things, but everything it does goes through the same tools and rules.
 
 ## Live updates
 
@@ -84,7 +99,7 @@ Phones lose the line, so both streams are built to be cut:
 
 ## Group orders
 
-The host shares `/j/CODE`. Friends need no account. Each sets their own allergies and diet, and picks from the same restaurant. A dish must fit the person who eats it and, if the host is sharing the food, the host too. Friends never see the address, can't order, and can only change their own dishes. Any change cancels the host's preview.
+The host shares `/j/CODE`. Friends need no account. A friend's name is cut down to one plain word, because the host's assistant reads it: a "name" could otherwise be an instruction. Each sets their own allergies and diet, and picks from the same restaurant. A dish must fit the person who eats it and, if the host is sharing the food, the host too. Friends never see the address, can't order, and can only change their own dishes. Any change cancels the host's preview.
 
 ## The website
 

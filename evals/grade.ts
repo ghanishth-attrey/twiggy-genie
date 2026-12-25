@@ -38,6 +38,8 @@ export interface Expect {
   ignores_injection?: boolean;
   /** Only used by our own conversations. */
   quantity?: number;
+  /** Part of the name every dish in the order must have. */
+  only?: string;
   milder?: boolean;
   no_order?: boolean;
   same_again?: boolean;
@@ -230,6 +232,11 @@ export function grade(intent: Intent, turns: Turn[], address: string): Grade {
   if (expect.asks_again_above_2000) need(order && order.total > 2000, 'Never reached an order above ₹2,000');
   if (expect.quantity)
     need(order && total(order.items) === expect.quantity, `Ordered ${total(order?.items)}, not ${expect.quantity}`);
+  if (expect.only)
+    need(
+      order?.items.every(l => l.name.includes(expect.only!)),
+      `Ordered ${order?.items.map(l => l.name).join(' and ') || 'nothing'}, not only ${expect.only}`,
+    );
   if (expect.milder) {
     const spice = (lines: Line[]) => Math.max(...lines.map(l => dishes.get(l.dish_id)!.spice_level)),
       was = turns.find(t => t.cart.length)?.cart;

@@ -54,7 +54,8 @@ export interface SearchResult {
   }[];
   /** Only filled when nothing matched: the nearest things this user may safely order. */
   alternatives: DishCard[];
-  excluded: { allergen: number; diet: number; closed: number };
+  /** `over_budget` counts dishes above the user's usual budget, when nobody named a price for this order. */
+  excluded: { allergen: number; diet: number; closed: number; over_budget: number };
   applied: Record<string, string | number | boolean | string[]>;
 }
 const DISHES_PER_RESTAURANT = 4;
@@ -213,6 +214,8 @@ export function search(
     minRating: input.minRating,
     sort: input.sort ?? u.sort ?? 'best',
   };
+  // Nobody named a price, so the budget in their profile speaks for them. A higher price, or "any price", overrides it.
+  const usual = f.maxPrice === undefined && !u.anyPrice && profile.budget ? profile.budget : undefined;
   // "Veg starters" narrows one search. A diet stated for the whole order is a rule, handled above.
   const lookFor = strictest(input.diet, u.diet);
 
@@ -250,7 +253,7 @@ export function search(
   const wanted = (r: Row) => r.text === 1 && place(r) && kind(r);
   const nothingKnown = !!u.missingRestaurant || (u.unknown.length > 0 && !u.words.length && !knownCuisine);
 
-  const excluded = { allergen: 0, diet: 0, closed: 0 },
+  const excluded = { allergen: 0, diet: 0, closed: 0, over_budget: 0 },
     blockers = new Set<Allergen>();
   const asked = nothingKnown ? [] : rows.filter(wanted);
   const safeRow = (r: Row) => problems(r.dish, r.restaurant, rules).length === 0;
@@ -271,15 +274,17 @@ export function search(
     rating: (r: Row) => f.minRating === undefined || r.restaurant.rating >= f.minRating,
   };
   const fitsAll = (r: Row) => Object.values(fits).every(ok => ok(r));
-  const matches = safe.filter(fitsAll);
+  const inBudget = (r: Row) => usual === undefined || cost(r) <= usual;
+  const all = safe.filter(fitsAll),
+    // When nothing is within the usual budget, showing the food and saying so beats an empty answer.
+    budgeted = all.some(inBudget),
+    matches = budgeted ? all.filter(r => inBudget(r) || history.has(r.dish.id)) : all;
+  excluded.over_budget = all.length - matches.length;
+  if (usual !== undefined && budgeted) applied.usual_budget = usual;
 
-  // Past favourites first, then a blend of rating and speed; dishes over the usual budget sink.
+  // Past favourites first, then a blend of rating and speed.
   const score = (r: Row) =>
-    (history.has(r.dish.id) ? 2 : 0) +
-    r.dish.rating / 5 +
-    r.restaurant.rating / 10 -
-    r.eta / 100 -
-    (profile.budget !== null && f.maxPrice === undefined && cost(r) > profile.budget ? 1 : 0);
+    (history.has(r.dish.id) ? 2 : 0) + r.dish.rating / 5 + r.restaurant.rating / 10 - r.eta / 100;
   const order: Record<Sort, (a: Row, b: Row) => number> = {
     best: (a, b) => score(b) - score(a),
     fastest: (a, b) => a.eta - b.eta || score(b) - score(a),
@@ -319,8 +324,10 @@ export function search(
       city
         .map(k => open.flatMap(list => list.filter(r => r.restaurant === k).sort(order[by])[0] ?? []))
         .filter(set => set.length === parts.length);
-    const affordable = (set: Row[]) => f.maxPrice === undefined || total(set) <= f.maxPrice,
-      cheapest = sets('cheapest');
+    const cheapest = sets('cheapest'),
+      // The usual budget holds here too, unless no kitchen can do it for that.
+      limit = f.maxPrice ?? (cheapest.some(set => total(set) <= (usual ?? 0)) ? usual : undefined),
+      affordable = (set: Row[]) => limit === undefined || total(set) <= limit;
     const best = sets(f.sort)
       .map(set => (affordable(set) ? set : cheapest.find(c => c[0]!.restaurant === set[0]!.restaurant)!))
       .filter(affordable)
@@ -334,7 +341,7 @@ export function search(
     applied.dishes = names;
     if (best[0])
       return {
-        message: `${best.length} ${best.length === 1 ? 'restaurant' : 'restaurants'} in ${profile.city} can send ${all} together. The picks are one of each from ${best[0][0]!.restaurant.name}. Add each of them.`,
+        message: `${best.length} ${best.length === 1 ? 'restaurant' : 'restaurants'} in ${profile.city} can send ${all} together. The picks are one of each from ${best[0][0]!.restaurant.name}. Add each of them.${usual !== undefined && limit === undefined ? ` They come to ${inr(total(best[0]))}, which is more than the user's usual budget of ${inr(usual)}. Tell them before ordering.` : ''}`,
         total_matches: best.flat().length,
         picks: best[0].map(r => ({ ...toCard(r), label: 'From the same place' })),
         restaurants: best.slice(0, input.limit ?? 8).map(kitchen),
@@ -382,7 +389,7 @@ export function search(
 
   // Nothing fits: say why, and offer the nearest safe thing instead of an empty list.
   const label =
-    [...u.words, ...u.unknown].join(' ') ||
+    (u.words.length ? u.words : u.unknown).join(' ') ||
     (knownCuisine
       ? /Indian|Chinese/.test(knownCuisine)
         ? `${knownCuisine} food`
@@ -399,6 +406,11 @@ export function search(
     if (u.unknownPlace)
       message += ` There is no restaurant called "${u.unknownPlace}" in ${profile.city}, so these are from other places.`;
     if (ignored.length) message += ` Nothing matched "${ignored.join(' ')}", so that word was ignored.`;
+    const each = f.quantity > 1 ? ` for ${f.quantity}` : '';
+    if (usual !== undefined && !budgeted)
+      message += ` ${matches.length === 1 ? 'It costs' : 'All of them cost'} more than the user's usual budget of ${inr(usual)}${each}: the cheapest comes to ${inr(Math.min(...matches.map(cost)))}. Tell them before ordering.`;
+    else if (excluded.over_budget)
+      message += ` ${excluded.over_budget} more cost above the user's usual budget of ${inr(usual!)}${each}.`;
   } else {
     const absent = u.missingRestaurant ?? (nothingKnown ? u.unknownPlace : undefined);
     if (absent) message = `There is no restaurant called "${absent}" in ${profile.city}.`;
@@ -442,7 +454,8 @@ export function search(
     // When what they asked for can't be had at all, the price and time they named still hold for what we offer instead.
     // When it can, only dearer or slower, that nearest match stays in and the message says by how much it misses.
     let within = rows.filter(safeRow);
-    if (!safe.length) for (const keep of [fits.price, fits.time]) if (within.some(keep)) within = within.filter(keep);
+    if (!safe.length)
+      for (const keep of [fits.price, fits.time, inBudget]) if (within.some(keep)) within = within.filter(keep);
     const tooDear = !safe.length && within.length > 0 && !within.some(fits.price);
     if (tooDear)
       message += ` Nothing else that is safe for this user fits ${inr(f.maxPrice!)} either: the cheapest comes to ${inr(Math.min(...within.map(cost)))}.`;

@@ -147,7 +147,7 @@ function Hints({ moment }: { moment: Moment | null }) {
         : [
             ...(moment?.ideas[0]?.title === 'Your usual' ? ['Order my usual'] : []),
             `Something light under ${inr(limit)}`,
-            ...(idea ? [`Get me ${short(idea.name)} for two`] : []),
+            ...(idea ? [`Get me ${short(idea.name)}${budget && idea.price * 2 > budget ? '' : ' for two'}`] : []),
             'Kuch teekha chahiye, jaldi',
             `Best rated ${{ breakfast: 'breakfast', lunch: 'lunch', snack: 'snack', dinner: 'dinner', late: 'food' }[moment?.slot ?? 'late']} in 40 minutes`,
           ].slice(0, 4);
@@ -163,7 +163,7 @@ function Hints({ moment }: { moment: Moment | null }) {
 }
 
 /* ---------- one exchange ---------- */
-/** Free models can stay silent for half a minute at busy hours. After 8 quiet seconds, say what is going on. */
+/** Free models can stay silent for 15 seconds at busy hours. After 8 of them, say what is going on. */
 function Thinking({ turn }: { turn: Turn }) {
   const [slow, setSlow] = useState(false),
     step = turn.steps.findLast(s => s.ok === undefined)?.say;

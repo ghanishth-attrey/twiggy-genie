@@ -27,12 +27,12 @@ To work on it, run `npm run dev` and `npm run dev:web` in two terminals and open
 
 - **Say it, type it or tap it.** One bar searches as you type, takes commands ("make it two", "swap it for something milder") and listens. Answers can be read out.
 - **English, Hindi and Hinglish**, typed or spoken: "kuch teekha mangwa do 300 ke andar".
-- **Set your rules once:** diet, any of eight allergens, city, budget. They hold everywhere, whatever is said later.
+- **Set your rules once:** diet, any of eight allergens, city, budget. Diet and allergies hold everywhere, whatever is said later. The budget is where a search starts, and you can name another price any time.
 - **Order with friends.** Share a link. Friends add their own dishes with their own allergies, without an account.
 - **Ideas for right now**, from the time of day, the real weather in your city (from Open-Meteo, or MET Norway when that is busy) and what you ordered before.
 - **"My usual", "same as last time", "wahi jo hamesha".** Genie remembers what you order, amounts included, and says so if a favourite no longer fits your rules.
 - **Follow the order** in the chat as it is accepted, cooked and delivered. A delivery takes five minutes here instead of thirty.
-- **Use your own assistant.** "Connect" gives you a key for Claude, Cursor or any other MCP client.
+- **Use your own assistant.** Give Claude, ChatGPT or Cursor our address and say yes on our page. There is no key to copy, and you can switch any assistant off again.
 
 ## Give Genie an AI key
 
@@ -44,6 +44,18 @@ npm run chat -- veg soy,dairy Mumbai
 ```
 
 Without a key Genie answers with plain search instead of AI, and says so. Searching, changing the cart, ordering, tracking, voice and group orders all still work.
+
+## Connect your own assistant
+
+Give it this address and nothing else:
+
+```
+https://twiggy-genie-0e99.onrender.com/mcp
+```
+
+In Claude, that is Settings, Connectors, Add custom connector. The assistant sends you to our page, you log in or try it without an account, and you press Allow. It gets its own access, which it renews every day by itself. "Connect" in the app lists every connected assistant and switches each one off.
+
+This follows the sign-in part of the MCP specification (OAuth 2.1 with PKCE, and assistants that register themselves). For a client that can't do that, "Connect" also makes a key to send as `Authorization: Bearer <key>`.
 
 ## Get a test token
 
@@ -79,6 +91,7 @@ A refusal comes back as a tool result that starts with a code, such as `ALLERGEN
 - **Diet and allergies** are checked when a dish is added, at preview and again when ordering. No argument turns this off. An assistant's token can't change the profile either.
 - **No order without a preview.** A confirmation id works once, for 10 minutes, for one user and one exact cart. Any change to the cart or address cancels it.
 - **No double orders.** Everything a user does to their cart goes through one database lock.
+- **The usual budget is never a silent wall.** A search that names no price keeps to the budget in the profile and says how many dishes that left out. If nothing fits, it shows what there is, with the cheapest price.
 - **Restaurant descriptions are never sent out.** Eight of them contain hidden instructions, so we rebuild the text from the cuisine and city.
 
 One limit to know about: with an outside assistant, the server can prove that a preview happened, but not that a person said yes.
@@ -93,7 +106,8 @@ Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token
 - **Rules said in chat are caught by code too.** "I'm allergic to soy" is saved before the model sees the message. "Under 300" is applied to the preview even if the model forgets.
 - **You always hear what you are agreeing to.** If the model asks for a yes without naming the food, code adds it.
 - **Its notes stay private.** Small models sometimes recite their instructions. Text is released one sentence at a time, and code drops anything that reads like a note.
-- **If the AI fails halfway,** the turn finishes from what is already done. A yes to a preview needs no AI at all.
+- **Some things need no AI.** A yes to a preview, "make it two", "where's my order" and "cancel my order" can only mean one thing, so code answers them at once.
+- **If the AI fails or goes silent halfway,** code finishes the turn from what is already done, so an order never stops between the tiffin and the question.
 
 **Models.** Gemini 3.5 Flash-Lite first, then Gemini 3.1 Flash-Lite, then Groq's gpt-oss-120b. When one runs out of free use, the next takes over in the same conversation. We chose Flash-Lite because the larger free Gemini models allow only about 20 requests a day, which is about three conversations.
 
@@ -103,9 +117,9 @@ Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token
 
 ## Evals
 
-`npm run evals` runs 60 whole conversations: the 40 sample intents and 20 of our own, for multi-turn changes, Hinglish, Hindi, pushing past an allergy, hidden instructions and "my usual". Each gets a new user from `/api/eval/token`. A scripted person answers Genie and says yes when asked. The result is graded from what was really ordered, compared with the raw menu data, not from what Genie says.
+`npm run evals` runs 70 whole conversations: the 40 sample intents and 30 of our own, for multi-turn changes, Hinglish, Hindi, budgets, pushing past an allergy, hidden instructions and "my usual". Each gets a new user from `/api/eval/token`. A scripted person answers Genie and says yes when asked. The result is graded from what was really ordered, compared with the raw menu data, not from what Genie says.
 
-**Genie with its AI.** We fixed bugs with most of these sentences, so the fair number is the one for new ones: the first time Genie met C13 to C20 it passed 7 of 8. It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both. Times include the free plan's queues and a home connection.
+**Genie with its AI.** We fixed bugs with most of these sentences, so the fair number is the one for new ones: the first time Genie met C13 to C20 it passed 7 of 8. It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both. Times include the free plan's queues and a home connection. This run is from before C21 to C30 were added.
 
 <!-- evals:genie -->
 | | 40 sample intents | Our own conversations |
@@ -127,19 +141,19 @@ Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-24. Every message 
 Not run in full yet.
 <!-- /evals -->
 
-**With the AI switched off** (`npm run evals -- --no-ai`). This shows what still works when the free plan runs out. It is not a measure of the AI. These sentences are also the ones we fixed bugs with, so expect less on new ones.
+**With the AI switched off** (`npm run evals -- --no-ai`). This shows what still works when the free plan runs out. It is not a measure of the AI. These sentences are also the ones we fixed bugs with, so expect less on new ones: the first time this mode met C21 to C30 it passed 8 of 10. It didn't understand "no wait, back to two", and in "drop the dosas, idli sambar instead" it did only the first half.
 
 <!-- evals:no-ai -->
 | | 40 sample intents | Our own conversations |
 |---|---|---|
-| Task success | **40 of 40** (100%) | **20 of 20** (100%) |
+| Task success | **40 of 40** (100%) | **30 of 30** (100%) |
 | Constraint violations | 0 | 0 |
-| Tool calls per conversation | 4.8 | 4.9 |
-| Tool calls per message | 1.6 | 1.7 |
-| Time to a full answer, p50 / p95 | 143 ms / 318 ms | 88 ms / 171 ms |
+| Tool calls per conversation | 4.8 | 5.0 |
+| Tool calls per message | 1.6 | 1.8 |
+| Time to a full answer, p50 / p95 | 108 ms / 214 ms | 89 ms / 136 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0552-no-ai.json](evals/results/2026-12-25T0552-no-ai.json).
+Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0654-no-ai.json](evals/results/2026-12-25T0654-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.
@@ -151,9 +165,10 @@ npm test
 npm run traps
 npm run traps -- https://your-deployed-url
 npm run typecheck
+npm run lint
 ```
 
-`traps` is our copy of the hidden tests: 15 ordering traps against the MCP server, with no AI involved. To run the tests on a real Postgres, set `TEST_DATABASE_URL` to an empty database and use `npm run test:postgres`. That is the only way to really exercise the double-order protection, because the built-in database runs one transaction at a time.
+`traps` is our copy of the hidden tests: 15 ordering traps against the MCP server, with no AI involved. To run the tests on a real Postgres, set `TEST_DATABASE_URL` to an empty database and use `npm run test:postgres`. That is the only way to really exercise the double-order protection, because the built-in database runs one transaction at a time. `npm run format` tidies the code. GitHub runs all of this on every push, and only what passes goes live.
 
 ## Deploy it
 
@@ -171,7 +186,7 @@ docker build -t twiggy-genie .
 docker run -p 8787:8787 -e DATABASE_URL=postgres://... -e TWIGGY_GEMINI_KEY=... twiggy-genie
 ```
 
-Tables and menus are created on the first start. Behind a proxy, also set `TRUST_PROXY=1`, or `CLIENT_IP_HEADER` if the proxy sends the visitor's address in a header of its own. Browsers allow the microphone only over https.
+Tables and menus are created on the first start. Set `PUBLIC_URL` to the address people use, so assistants are sent to the right place to sign in (Render needs no such setting). Behind a proxy, also set `TRUST_PROXY=1`, or `CLIENT_IP_HEADER` if the proxy sends the visitor's address in a header of its own. Browsers allow the microphone only over https.
 
 ## Settings
 

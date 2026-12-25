@@ -176,6 +176,17 @@ test('MCP: plain scripts, a slash too many and sign-in lookups get a useful answ
   assert.deepEqual([lookup.status, ((await lookup.json()) as { error: string }).error], [404, 'NOT_FOUND']);
 });
 
+test('MCP: a runaway client is slowed down, and nobody else is', async () => {
+  const [a, b] = await Promise.all([t.connect(profile), t.connect(profile)]),
+    ping = (token: string) => rpc({ authorization: `Bearer ${token}` }, { jsonrpc: '2.0', id: 1, method: 'ping' });
+  let last = await ping(a.token),
+    calls = 1;
+  for (; last.status === 200 && calls < 1300; calls++) last = await ping(a.token);
+  assert.deepEqual([last.status, last.headers.get('retry-after')], [429, '60']);
+  assert.ok(calls > 1100, `stopped after ${calls}`);
+  assert.equal((await ping(b.token)).status, 200);
+});
+
 test('MCP: an allergy said only in chat is asked for, and kept once it arrives', async () => {
   const u = await t.connect({ diet: 'nonveg', allergens: [], city: 'Pune' });
   assert.match(u.client.getInstructions()!, /can't hear this chat.*exclude_allergens/);

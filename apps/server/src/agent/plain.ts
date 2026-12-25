@@ -4,7 +4,7 @@ import { latin } from '../domain/hindi.ts';
 import type { Json } from '../domain/json.ts';
 import { inr } from '../domain/money.ts';
 import type { PastFood } from '../domain/orders.ts';
-import { LAST_ORDER, USUAL, understand } from '../domain/query.ts';
+import { LAST_ORDER, tokens, USUAL, understand } from '../domain/query.ts';
 import { words as allergenWords, list } from '../domain/safety.ts';
 import { partsOf, vocabularyOf } from '../domain/search.ts';
 import type { OperationName } from '../operations.ts';
@@ -48,7 +48,41 @@ const number = (word?: string) =>
 const COUNT = '(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|dozen|ek|do|teen|char|paanch)';
 const WANTS =
   /\b(order|get me|bring|send|i want|i'll have|give me|add|buy|chahiye|chaiye|bhej|bhejo|mangwa|manga|mangao|khana hai)\b/;
-const refusal = (r: Result) => (r.ok ? '' : toYou(r.text.split('\n')[0]!.replace(/^[A-Z_]+: /, '')));
+const REMOVE = /\b(remove|take out|drop|delete|hata|hatao)\b/i;
+const namesDish = (text: string, catalogue: Catalogue) =>
+  understand(text, catalogue, vocabularyOf(catalogue)).words.length > 0;
+/** The sentence in one form, however it was typed or spoken. */
+const simplify = (said: string) =>
+  latin(said)
+    .text.toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[.,!?।]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const WHERE =
+  /^((ok|hey|hi|so) )?(where('s| is) my (order|food)|(please )?track (my |the )?order|order status|(mera |meri )?(order|khana) kaha+n? hai)( now| right now| please)?$/;
+const CANCEL = /^(please )?(cancel (my |the |that |this )?order|(mera )?order cancel kar (do|dijiye))( please| now)?$/;
+const MAKE_IT = new RegExp(
+  `^((ok|actually|please) )?(make (it|that|them) ${COUNT}|${COUNT} kar ?(do|dijiye))( please| instead| now)?$`,
+);
+/**
+ * Whole sentences that can only mean one thing. They are done in plain code at once, because the AI would take seconds
+ * to reach the same tool. One word more and the AI reads it.
+ */
+export function isCommand(said: string, cart: CartView): boolean {
+  const text = simplify(said);
+  return (
+    WHERE.test(text) ||
+    (CANCEL.test(text) && !cart.items.length) ||
+    (MAKE_IT.test(text) && cart.items.length === 1 && !cart.items[0]!.for)
+  );
+}
+/** "Order a mutton biryani": enough to finish without the AI if it goes silent halfway. */
+export const ordersByName = (said: string, catalogue: Catalogue) =>
+  WANTS.test(simplify(said)) && namesDish(said, catalogue);
+
+export const refusal = (r: Result) => (r.ok ? '' : toYou(r.text.split('\n')[0]!.replace(/^[A-Z_]+: /, '')));
 
 export async function plain(
   said: string,
@@ -95,7 +129,7 @@ export async function plain(
 
   const count = number(
     new RegExp(
-      `\\b(?:make|set|change) (?:it|that|them|the [a-z ]+?)?(?: to)? ?${COUNT}\\b|\\b${COUNT} (?:of (?:them|those|that|it)|kar do|kardo)\\b`,
+      `\\b(?:make|set|change) (?:it|that|them|the [a-z ]+?)?(?: to)? ?${COUNT}\\b|\\b${COUNT} (?:of (?:them|those|that|it)|kar do|kardo)\\b|\\b(?:back to|only|just) ${COUNT} ?$`,
     )
       .exec(text)
       ?.slice(1)
@@ -110,7 +144,7 @@ export async function plain(
     const r = await use('add_to_cart', { dish_id: target.dish_id, mode: 'set', quantity: count });
     return r.ok ? checked(say(`Done, ${count} ${target.name}.`, `Ho gaya, ${count} ${target.name}.`)) : refusal(r);
   }
-  if (mine.length && /\b(remove|take out|drop|delete|hata|hatao)\b/.test(text)) {
+  if (mine.length && REMOVE.test(text)) {
     const target = named() ?? only;
     if (!target)
       return say(
@@ -118,7 +152,18 @@ export async function plain(
         `Kaunsa hataoon: ${mine.map(i => i.name).join(' ya ')}?`,
       );
     const r = await use('add_to_cart', { dish_id: target.dish_id, mode: 'set', quantity: 0 });
-    return r.ok ? say(`Took out the ${target.name}.`, `${target.name} hata diya.`) : refusal(r);
+    if (!r.ok) return refusal(r);
+    const done = say(`Took out the ${target.name}.`, `${target.name} hata diya.`);
+    // "Drop the dosas, idli sambar instead": the other half is an order for as many of something else.
+    const next = message
+      .split(/[,;.]|\b(?:and|aur)\b/i)
+      .find(part => !REMOVE.test(part) && namesDish(part, catalogue))
+      ?.replace(/\binstead\b/i, '')
+      .trim();
+    if (!next) return done;
+    const left = { ...cart, items: cart.items.filter(i => i !== target) },
+      many = target.quantity > 1 && !new RegExp(`\\b${COUNT}\\b`, 'i').test(next) ? `${target.quantity} ` : '';
+    return `${done} ${await plain(`get me ${many}${next}`, { use, cart: left, catalogue, hinglish, previewed, before })}`;
   }
   if (mine.length && /\b(swap|replace|change|instead|less spicy|milder|spicier|badal|badlo)\b/.test(text)) {
     const target = named() ?? only,
@@ -132,7 +177,9 @@ export async function plain(
     const old = catalogue.dish(target.dish_id)!,
       less = /less spicy|mild|light|kam/.test(text),
       more = /spicier|more spicy|zyada/.test(text),
-      cheap = /cheap|sasta/.test(text);
+      cheap = /cheap|sasta/.test(text),
+      // "Swap the dosa for an idli": what they named, apart from the dish that goes.
+      wish = understand(message, catalogue, vocabularyOf(catalogue)).words.filter(w => !tokens(old.name).includes(w));
     const other = (
       menu.data.dishes as {
         dish_id: string;
@@ -146,6 +193,7 @@ export async function plain(
       .filter(
         d =>
           d.orderable &&
+          wish.every(w => tokens(d.name).includes(w)) &&
           d.name.replace(/ \(.*/, '') !== old.name.replace(/ \(.*/, '') &&
           (!less || d.spice_level < old.spiceLevel) &&
           (!more || d.spice_level > old.spiceLevel) &&
@@ -154,7 +202,7 @@ export async function plain(
       .sort((a, b) => b.rating - a.rating)[0];
     if (!other)
       return say(
-        `${cart.restaurant_name} has nothing ${less ? 'milder' : more ? 'spicier' : cheap ? 'cheaper' : 'else'} that fits your rules, so I left it as it was.`,
+        `${cart.restaurant_name} has ${wish.length ? `no ${wish.join(' ')}` : `nothing ${less ? 'milder' : more ? 'spicier' : cheap ? 'cheaper' : 'else'}`} that fits your rules, so I left it as it was.`,
         `${cart.restaurant_name} mein aisa kuch nahi hai, isliye wahi rehne diya.`,
       );
     const r = await use('add_to_cart', { dish_id: other.dish_id, replaces: target.dish_id });
@@ -291,9 +339,10 @@ export async function plain(
   const asksForFood =
     browsing ||
     u.spans.some(s => s.kind === 'diet') ||
-    (WANTS.test(text) && /\b(food|meal|lunch|dinner|breakfast|snacks?|khana|nashta|filling|hearty)\b/.test(text));
+    (WANTS.test(text) && /\b(lunch|dinner|breakfast|snacks?|nashta|filling|hearty)\b/.test(text));
   if (!u.spans.some(s => s.kind !== 'allergen' && s.kind !== 'diet') && !u.unknown.length && !asksForFood) {
-    if (previewed) return say('Your order is ready when you are.', 'Aapka order taiyaar hai.');
+    if (previewed && !/\b(food|meal|khana)\b/.test(text))
+      return say('Your order is ready when you are.', 'Aapka order taiyaar hai.');
     const noted = u.allergens.length
       ? say(
           `Noted, no ${allergenWords(u.allergens)} in this order. `,

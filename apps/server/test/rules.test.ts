@@ -278,6 +278,46 @@ test('limits are inclusive, honest and count the quantity', () => {
   assert.ok(find({ diet: 'nonveg', city: 'Bengaluru' }, { query: 'Chaat Hub 1', maxPrice: price }).total_matches > 0);
 });
 
+test('without a price, the budget in the profile holds, and is never a silent wall', () => {
+  for (const city of CITIES)
+    for (const budget of [150, 300, 500])
+      for (const input of [{}, { query: 'biryani' }, { query: 'paneer', quantity: 2 }, { sort: 'rating' as const }]) {
+        const me = { diet: 'nonveg', allergens: [], city, budget },
+          free = find({ ...me, budget: null }, input),
+          found = find(me, input),
+          cost = (d: { price: number }) => d.price * ('quantity' in input ? input.quantity! : 1),
+          dishes = found.restaurants.flatMap(r => r.dishes);
+        assert.equal(
+          found.total_matches + found.excluded.over_budget,
+          free.total_matches,
+          'every dish is accounted for',
+        );
+        if (!found.total_matches) continue;
+        const cheapest = Math.min(...find({ ...me, budget: null }, { ...input, sort: 'cheapest' }).picks.map(cost));
+        if (cheapest <= budget) {
+          assert.ok([...found.picks, ...dishes].every(d => cost(d) <= budget));
+          assert.equal(found.applied.usual_budget, budget);
+          if (found.excluded.over_budget)
+            assert.match(found.message, /\d+ more costs? above the user's usual budget of ₹/);
+        } else {
+          assert.match(found.message, /more than the user's usual budget of ₹.* the cheapest comes to ₹/);
+          assert.equal(found.applied.usual_budget, undefined);
+        }
+      }
+  const me = { diet: 'nonveg', allergens: [], city: 'Hyderabad', budget: 200 };
+  assert.ok(
+    find(me, { query: 'biryani', maxPrice: 900 }).picks.some(p => p.price > 200),
+    'a price for this order wins',
+  );
+  for (const query of [
+    'best rated biryani, any price',
+    'best rated biryani, money is no object',
+    'best rated biryani, forget my budget',
+  ])
+    assert.equal(find(me, { query }).excluded.over_budget, 0, query);
+  assert.ok(find({ ...me, budget: 300 }, { sort: 'rating' }).excluded.over_budget > 0);
+});
+
 test('a search says why nothing fits', () => {
   assert.match(find({ diet: 'nonveg', city: 'Delhi', allergens: ['soy'] }, { query: 'hakka noodles' }).message, /soy/);
   assert.match(
