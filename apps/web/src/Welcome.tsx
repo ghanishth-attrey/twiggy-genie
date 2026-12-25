@@ -1,27 +1,76 @@
 import { useState } from 'react';
+import { AccountForm } from './Account.tsx';
 import { allergen, DIETS, inr, list } from './format.ts';
 import { type Rules, RulesFields, toProfile } from './parts.tsx';
-import { AccountForm } from './Sheets.tsx';
 import { get, signIn, toast } from './store.ts';
 
-/** First visit: your rules, then an account. The tag on the tiffin fills in as you choose. */
-export function Welcome() {
+/** The shut tiffin beside a page, wearing the tag that says what may go in it. */
+export function ClosedTiffin({ title, rules }: { title: string; rules?: Rules }) {
+  const avoid = rules
+    ? [
+        ...rules.allergens.map(allergen),
+        ...rules.other
+          .split(',')
+          .map(x => x.trim())
+          .filter(Boolean),
+      ]
+    : [];
+  return (
+    <aside className="stage" aria-hidden="true">
+      {rules && (
+        <div className="tag">
+          <b>{title}</b>
+          {rules.diet === 'nonveg' ? 'Eats everything' : DIETS[rules.diet as keyof typeof DIETS]}
+          {avoid.length > 0 && (
+            <>
+              <br />
+              No {list(avoid, 'or')}
+            </>
+          )}
+          <br />
+          {rules.city}
+          {rules.budget ? `, under ${inr(rules.budget)}` : ''}
+        </div>
+      )}
+      <div className="scene">
+        <div className="tiffin latched">
+          <div className="frame" />
+          <span className="clasp l on" />
+          <span className="clasp r on" />
+          <div className="lid" />
+          <div>
+            {['var(--e0)', 'var(--e1)', 'var(--e2)'].map(e => (
+              <div className="tier" key={e}>
+                <div className="band" style={{ '--e': e } as React.CSSProperties} />
+              </div>
+            ))}
+          </div>
+          <div className="base" />
+        </div>
+      </div>
+      <div className="bill">
+        <p className="fine first">
+          <b>120 kitchens in 6 cities.</b> Ask by typing, or by voice in English, Hindi or Hinglish.
+        </p>
+      </div>
+    </aside>
+  );
+}
+
+/**
+ * First visit: your rules, then an account. The tag on the tiffin fills in as you choose. `asking` names the assistant
+ * that sent someone here before they had logged in.
+ */
+export function Welcome({ asking }: { asking?: string }) {
   const [step, setStep] = useState<'rules' | 'account' | 'login'>(get().member ? 'login' : 'rules'),
     [busy, setBusy] = useState(false);
   const [rules, setRules] = useState<Rules>({
-      diet: 'nonveg',
-      allergens: [],
-      other: '',
-      city: 'Bengaluru',
-      budget: 500,
-    }),
-    avoid = [
-      ...rules.allergens.map(allergen),
-      ...rules.other
-        .split(',')
-        .map(x => x.trim())
-        .filter(Boolean),
-    ];
+    diet: 'nonveg',
+    allergens: [],
+    other: '',
+    city: 'Bengaluru',
+    budget: 500,
+  });
   const trial = async () => {
     setBusy(true);
     try {
@@ -46,6 +95,11 @@ export function Welcome() {
           </nav>
         </header>
         <div className="log">
+          {asking && (
+            <p className="reply asking">
+              <b>{asking}</b> wants to order food for you. Log in, or start here, and then decide.
+            </p>
+          )}
           {step === 'login' ? (
             <>
               <h2 className="said">Welcome back</h2>
@@ -82,43 +136,7 @@ export function Welcome() {
           )}
         </div>
       </main>
-      <aside className="stage" aria-hidden="true">
-        {step !== 'login' && (
-          <div className="tag">
-            <b>Your tag</b>
-            {rules.diet === 'nonveg' ? 'Eats everything' : DIETS[rules.diet as keyof typeof DIETS]}
-            {avoid.length > 0 && (
-              <>
-                <br />
-                No {list(avoid, 'or')}
-              </>
-            )}
-            <br />
-            {rules.city}, under {inr(rules.budget)}
-          </div>
-        )}
-        <div className="scene">
-          <div className="tiffin latched">
-            <div className="frame" />
-            <span className="clasp l on" />
-            <span className="clasp r on" />
-            <div className="lid" />
-            <div>
-              {['var(--e0)', 'var(--e1)', 'var(--e2)'].map(e => (
-                <div className="tier" key={e}>
-                  <div className="band" style={{ '--e': e } as React.CSSProperties} />
-                </div>
-              ))}
-            </div>
-            <div className="base" />
-          </div>
-        </div>
-        <div className="bill">
-          <p className="fine first">
-            <b>120 kitchens in 6 cities.</b> Ask by typing, or by voice in English, Hindi or Hinglish.
-          </p>
-        </div>
-      </aside>
+      <ClosedTiffin title="Your tag" rules={step === 'login' ? undefined : rules} />
     </>
   );
 }

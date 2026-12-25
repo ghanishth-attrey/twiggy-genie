@@ -1,4 +1,3 @@
-import { getConnInfo } from '@hono/node-server/conninfo';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -13,6 +12,7 @@ import * as accounts from '../domain/accounts.ts';
 import { look } from '../domain/browse.ts';
 import { clearCart, viewCart } from '../domain/cart.ts';
 import { clean } from '../domain/clean.ts';
+import * as connect from '../domain/connect.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
 import * as groups from '../domain/group.ts';
@@ -20,6 +20,7 @@ import { moment } from '../domain/moment.ts';
 import { getOrder, listOrders, recentOrders, untilNextStage } from '../domain/orders.ts';
 import { type OperationName, operations } from '../operations.ts';
 import { limiter } from './limit.ts';
+import { clientIp, publicOrigin } from './request.ts';
 
 type Env = { Variables: { caller: accounts.Caller; token: string } };
 const COOKIE = 'twiggy_session',
@@ -79,26 +80,13 @@ async function body(c: Context): Promise<Record<string, unknown>> {
   }
   throw new DomainError('INVALID_INPUT', 'Send a JSON object.');
 }
-function clientIp(c: Context): string {
-  if (config.clientIpHeader) {
-    const named = c.req.header(config.clientIpHeader)?.trim();
-    if (named) return named;
-  }
-  if (config.trustProxy) {
-    const last = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim();
-    if (last) return last;
-  }
-  try {
-    return getConnInfo(c).remote.address ?? 'unknown';
-  } catch {
-    return 'unknown';
-  }
-}
 
 export function createApi(ctx: Ctx, genie: Genie) {
   const api = new Hono<Env>();
   const limits = {
     login: limiter(10),
+    loginAddress: limiter(30),
+    password: limiter(10),
     signup: limiter(20),
     evalToken: limiter(300),
     chat: limiter(30),
@@ -165,6 +153,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
   });
   api.post('/auth/login', async c => {
     const input = parse(credentials, await body(c));
+    limits.loginAddress(clientIp(c)); // stops one password being tried on many accounts
     limits.login(`${clientIp(c)} ${input.email.trim().toLowerCase()}`);
     return signedIn(c, await accounts.logIn(ctx, input), 200);
   });
@@ -229,6 +218,22 @@ export function createApi(ctx: Ctx, genie: Genie) {
     });
   });
 
+  /* ---------- connecting an assistant: what the page at /connect shows and sends ---------- */
+  const text = z.string().max(2000).optional();
+  const question = z.object({
+    client_id: text,
+    redirect_uri: text,
+    response_type: text,
+    code_challenge: text,
+    code_challenge_method: text,
+    state: text,
+    resource: text,
+  });
+  api.get('/connect', async c => {
+    const asked = await connect.readQuestion(ctx, parse(question, c.req.query()), publicOrigin(c.req.raw));
+    return c.json({ name: asked.client.name, returns_to: asked.returnsTo, send_back: asked.sendBack });
+  });
+
   /* ---------- everything below needs a user ---------- */
   api.use(
     createMiddleware<Env>(async (c, next) => {
@@ -259,14 +264,35 @@ export function createApi(ctx: Ctx, genie: Genie) {
       200,
     ),
   );
-  api.post('/auth/logout', async c => {
-    if (c.get('caller').kind === 'session') await accounts.revokeToken(ctx, c.get('token'));
+  api.post('/auth/password', ownerOnly, async c => {
+    limits.password(me(c));
+    const input = parse(z.object({ current: z.string().max(200), password: z.string().max(200) }), await body(c));
+    await accounts.changePassword(ctx, me(c), input, c.get('token'));
+    return c.json({ ok: true });
+  });
+  /** Everything of theirs goes: rules, tiffin, orders, chats, keys and connected assistants. */
+  api.delete('/me', ownerOnly, async c => {
+    limits.password(me(c));
+    const { password } = parse(z.object({ password: z.string().max(200).default('') }), await body(c));
+    await accounts.deleteAccount(ctx, me(c), password);
     deleteCookie(c, COOKIE, { path: '/' });
     return c.json({ ok: true });
   });
-  api.get('/me', async c =>
-    c.json({ user: await accounts.getUser(ctx, me(c)), profile: await accounts.getProfile(ctx, me(c)) }),
-  );
+  api.post('/auth/logout', async c => {
+    const { everywhere } = parse(z.object({ everywhere: z.boolean().default(false) }), await body(c));
+    if (c.get('caller').kind === 'session')
+      await (everywhere ? accounts.revokeSessions(ctx, me(c)) : accounts.revokeToken(ctx, c.get('token')));
+    deleteCookie(c, COOKIE, { path: '/' });
+    return c.json({ ok: true });
+  });
+  api.get('/me', async c => {
+    const user = await accounts.getUser(ctx, me(c));
+    return c.json({
+      // An assistant has no use for the email address, so it does not get it.
+      user: c.get('caller').kind === 'session' ? user : { name: user?.name },
+      profile: await accounts.getProfile(ctx, me(c)),
+    });
+  });
   api.put('/me/profile', ownerOnly, async c =>
     c.json({ profile: await accounts.updateProfile(ctx, me(c), await body(c)) }),
   );
@@ -274,11 +300,22 @@ export function createApi(ctx: Ctx, genie: Genie) {
   api.get('/tokens', ownerOnly, async c => c.json({ tokens: await accounts.listTokens(ctx, me(c)) }));
   api.post('/tokens', ownerOnly, async c => {
     const { label } = parse(z.object({ label: z.string().trim().max(60).optional() }), await body(c));
-    const { token, expiresAt } = await accounts.issueToken(ctx, me(c), 'mcp', label);
+    const { token, expiresAt } = await accounts.issueToken(ctx, me(c), 'mcp', { label });
     return c.json({ token, expires_at: expiresAt }, 201);
   });
   api.delete('/tokens/:id', ownerOnly, async c => {
     await accounts.deleteToken(ctx, me(c), parse(z.uuid(), c.req.param('id')));
+    return c.json({ ok: true });
+  });
+
+  /** The person's yes or no to an assistant. The browser then goes where `go` says. */
+  api.post('/connect', ownerOnly, async c => {
+    const { allow, ...asked } = parse(question.extend({ allow: z.boolean() }), await body(c));
+    return c.json({ go: await connect.answerQuestion(ctx, me(c), asked, allow, publicOrigin(c.req.raw)) });
+  });
+  api.get('/connections', ownerOnly, async c => c.json({ connections: await connect.listConnections(ctx, me(c)) }));
+  api.delete('/connections/:id', ownerOnly, async c => {
+    await connect.deleteConnection(ctx, me(c), parse(z.uuid(), c.req.param('id')));
     return c.json({ ok: true });
   });
 

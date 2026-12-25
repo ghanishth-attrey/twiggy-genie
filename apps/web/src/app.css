@@ -1356,6 +1356,39 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* an assistant asks to be let in */
+.asking {
+  padding-bottom: 18px;
+}
+.deal {
+  list-style: none;
+  margin: 22px 0 10px;
+  padding: 0;
+  max-width: 60ch;
+}
+.deal li {
+  padding: 12px 0;
+  border-top: 2px solid var(--line);
+}
+a.go {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+}
+.more {
+  margin-top: 14px;
+}
+.more summary {
+  width: fit-content;
+  padding: 10px 0;
+  color: var(--soft);
+  cursor: pointer;
+}
+.more summary:hover,
+.more[open] summary {
+  color: var(--ink);
+}
+
 /* turns */
 .talk .turn:last-child {
   min-height: 100%;

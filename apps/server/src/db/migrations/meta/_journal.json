@@ -22,6 +22,13 @@
       "when": 1797959153333,
       "tag": "0002_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798180749485,
+      "tag": "0003_checks_and_connections",
+      "breakpoints": true
     }
   ]
 }

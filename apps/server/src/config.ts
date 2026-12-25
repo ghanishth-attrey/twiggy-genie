@@ -16,12 +16,19 @@ export const config = {
   /** Free hosts put a quiet app to sleep, and waking takes a minute. Visiting our own public address keeps it up. */
   keepAwakeUrl: process.env.KEEP_AWAKE === '1' ? process.env.RENDER_EXTERNAL_URL : undefined,
 
+  /** The address people use, when the server can't tell from the request. Assistants are sent here to sign in. */
+  publicUrl: (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL)?.replace(/\/+$/, ''),
+
   travelKmh: 25,
   highValueAbove: 2000,
   maxQuantity: 50,
   maxCartLines: 20,
   confirmationMinutes: 10,
   tokenDays: 90,
+  /** An assistant that signed in by itself renews its token this often, without the person noticing. */
+  accessTokenHours: 24,
+  /** Far above what an assistant needs, low enough that a runaway one can't hurt everybody else. */
+  mcpCallsPerMinute: 1200,
   evalTokenDays: 7,
 
   /** Seconds after placing an order at which each stage begins. */

@@ -171,7 +171,8 @@ test('MCP: plain scripts, a slash too many and sign-in lookups get a useful answ
     202,
   );
   assert.equal((await ask('application/json, text/event-stream', '/mcp/')).status, 200);
-  const lookup = await t.fetch('http://twiggy.test/.well-known/oauth-protected-resource/mcp');
+  // Some clients ask for papers we don't have, and must not get a web page.
+  const lookup = await t.fetch('http://twiggy.test/.well-known/openid-configuration');
   assert.deepEqual([lookup.status, ((await lookup.json()) as { error: string }).error], [404, 'NOT_FOUND']);
 });
 

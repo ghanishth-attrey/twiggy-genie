@@ -13,6 +13,7 @@ import type { Ctx } from './domain/context.ts';
 import { DomainError } from './domain/errors.ts';
 import { createMcp } from './mcp/server.ts';
 import { createApi } from './routes/api.ts';
+import { createConnect } from './routes/connect.ts';
 
 const WEB = fileURLToPath(new URL('../../web/dist', import.meta.url));
 
@@ -44,14 +45,15 @@ export function createApp(ctx: Ctx, model: Model = createModel(config.genie)) {
   );
   app.on(['GET', 'POST', 'DELETE'], ['/mcp', '/mcp/'], c => mcp(c.req.raw));
   app.route('/api', createApi(ctx, createGenie(ctx, mcp, model)));
-  // The website. Every page address gets the same file; the app reads the address itself. MCP clients look for sign-in
-  // details under /.well-known, and must hear "nothing here" instead of getting a web page.
+  app.route('/', createConnect(ctx));
+  // The website. Every page address gets the same file; the app reads the address itself. MCP clients also
+  // look for sign-in details at addresses we don't use, and must hear "nothing here" instead of getting a web page.
   app.use(
     '/assets/*',
     serveStatic({ root: WEB, onFound: (_path, c) => c.header('Cache-Control', 'public, max-age=31536000, immutable') }),
   );
   app.get('*', async (c, next) => {
-    const page = /^\/(api|assets|mcp|\.well-known)\//.test(c.req.path)
+    const page = /^\/(api|assets|mcp|oauth|\.well-known)\//.test(c.req.path)
       ? undefined
       : await readFile(join(WEB, 'index.html'), 'utf8').catch(() => undefined);
     return page ? c.html(page, 200, { 'Cache-Control': 'no-cache' }) : next();

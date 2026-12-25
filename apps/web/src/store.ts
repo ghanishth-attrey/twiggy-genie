@@ -43,7 +43,7 @@ export interface State {
   /** Has an account, so the first screen opens on "Log in". */
   member: boolean;
 }
-export type Dialog = 'rules' | 'friends' | 'connect' | 'orders' | 'keep' | 'menu';
+export type Dialog = 'account' | 'rules' | 'friends' | 'connect' | 'orders' | 'keep' | 'menu';
 
 const EMPTY: Cart = {
   message: '',
@@ -241,10 +241,19 @@ export async function keepAccount(body: object) {
   set({ user, dialog: null });
   toast('Saved. Your rules, tiffin and past orders are yours now.');
 }
-export async function signOut() {
-  await attempt(() => api('/auth/logout', { method: 'POST' }));
+export async function signOut(everywhere = false) {
+  await attempt(() => api('/auth/logout', { body: { everywhere } }));
   signedOut();
 }
+export const copy = async (text: string, what: string) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`${what} copied.`);
+  } catch {
+    toast('Your browser blocked copying. Select the text and copy it by hand.');
+  }
+};
+
 export const refreshMoment = async () => {
   const moment = await api<Moment>('/moment').catch(() => null);
   if (moment) set({ moment });

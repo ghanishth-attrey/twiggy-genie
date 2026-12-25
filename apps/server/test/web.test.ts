@@ -13,7 +13,7 @@ after(() => t.close());
 const get = (path: string) => t.fetch(`http://twiggy.test${path}`);
 
 test('every page address opens the app, under a strict policy', { skip: !built }, async () => {
-  for (const path of ['/', '/j/ABCD2345']) {
+  for (const path of ['/', '/j/ABCD2345', '/connect?client_id=x']) {
     const res = await get(path),
       html = await res.text(),
       policy = res.headers.get('content-security-policy')!;

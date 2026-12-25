@@ -1,5 +1,8 @@
+import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
@@ -9,8 +12,10 @@ import {
   real,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { ALLERGENS, DIETS } from '../domain/profile.ts';
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const owner = () =>
@@ -18,57 +23,126 @@ const owner = () =>
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' });
 
-export const users = pgTable('users', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  /** Empty for users created by /api/eval/token, which have no password and cannot log in. */
-  email: text('email').unique(),
-  passwordHash: text('password_hash'),
+/** The code checks all of this already. The database checks it again, so a mistake in the code can't be stored. */
+const quoted = (values: readonly string[]) => sql.raw(values.map(v => `'${v}'`).join(', '));
+const oneOf = (column: AnyPgColumn, values: readonly string[]) => sql`${column} in (${quoted(values)})`;
+const onlyAllergens = (column: AnyPgColumn) => sql`${column} <@ array[${quoted(ALLERGENS)}]::text[]`;
+
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Empty for users created by /api/eval/token, which have no password and cannot log in. */
+    email: text('email').unique(),
+    passwordHash: text('password_hash'),
+    name: text('name').notNull(),
+    isEval: boolean('is_eval').notNull().default(false),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  t => [check('users_email_lowercase', sql`${t.email} = lower(${t.email})`)],
+);
+
+export const profiles = pgTable(
+  'profiles',
+  {
+    userId: owner().primaryKey(),
+    diet: text('diet').notNull(),
+    allergens: text('allergens').array().notNull(),
+    unverifiedAllergens: text('unverified_allergens').array().notNull(),
+    city: text('city').notNull(),
+    address: text('address').notNull(),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    budget: integer('budget'),
+  },
+  t => [
+    check('profiles_diet', oneOf(t.diet, DIETS)),
+    check('profiles_allergens', onlyAllergens(t.allergens)),
+    check('profiles_budget', sql`${t.budget} >= 0`),
+    check('profiles_place', sql`${t.lat} between -90 and 90 and ${t.lng} between -180 and 180`),
+  ],
+);
+
+/* ---------- assistants that sign in by themselves (OAuth) ---------- */
+/** An assistant that introduced itself so people can connect it, such as Claude. */
+export const clients = pgTable('oauth_clients', {
+  id: text('id').primaryKey(),
   name: text('name').notNull(),
-  isEval: boolean('is_eval').notNull().default(false),
-  createdAt: at('created_at').notNull().defaultNow(),
+  redirectUris: text('redirect_uris').array().notNull(),
+  createdAt: at('created_at').notNull(),
+});
+const client = () =>
+  text('client_id')
+    .notNull()
+    .references(() => clients.id, { onDelete: 'cascade' });
+
+/** One person's yes to one assistant. Deleting it switches off every token that came from it. */
+export const connections = pgTable(
+  'connections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: owner(),
+    clientId: client(),
+    createdAt: at('created_at').notNull(),
+  },
+  t => [index('connections_user').on(t.userId)],
+);
+const connection = () => uuid('connection_id').references(() => connections.id, { onDelete: 'cascade' });
+
+/** What the assistant gets after a yes. It is swapped once for tokens, which fills in `connectionId`. */
+export const codes = pgTable('oauth_codes', {
+  hash: text('hash').primaryKey(),
+  userId: owner(),
+  clientId: client(),
+  redirectUri: text('redirect_uri').notNull(),
+  challenge: text('challenge').notNull(),
+  expiresAt: at('expires_at').notNull(),
+  connectionId: connection(),
 });
 
-export const profiles = pgTable('profiles', {
-  userId: owner().primaryKey(),
-  diet: text('diet').notNull(),
-  allergens: text('allergens').array().notNull(),
-  unverifiedAllergens: text('unverified_allergens').array().notNull(),
-  city: text('city').notNull(),
-  address: text('address').notNull(),
-  lat: doublePrecision('lat').notNull(),
-  lng: doublePrecision('lng').notNull(),
-  budget: integer('budget'),
-});
-
-/** Web sessions, personal MCP tokens and eval tokens. Only a hash is stored. */
+const TOKEN_KINDS = ['session', 'mcp', 'eval', 'refresh'] as const;
+/** Web sessions, assistants' tokens and eval tokens. Only a hash is stored. */
 export const tokens = pgTable(
   'tokens',
   {
     hash: text('hash').primaryKey(),
     id: uuid('id').notNull().unique().defaultRandom(),
     userId: owner(),
-    kind: text('kind', { enum: ['session', 'mcp', 'eval'] }).notNull(),
+    /** A refresh token only buys new tokens. It opens nothing itself. */
+    kind: text('kind', { enum: TOKEN_KINDS }).notNull(),
     label: text('label'),
+    /** Set when an assistant signed in by itself. Empty for a key made by hand. */
+    connectionId: connection(),
+    /** When a refresh token was used. */
+    usedAt: at('used_at'),
     createdAt: at('created_at').notNull().defaultNow(),
     expiresAt: at('expires_at').notNull(),
   },
-  t => [index('tokens_user').on(t.userId)],
+  t => [
+    index('tokens_user').on(t.userId),
+    index('tokens_connection').on(t.connectionId),
+    check('tokens_kind', oneOf(t.kind, TOKEN_KINDS)),
+  ],
 );
 
-export const restaurants = pgTable('restaurants', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  city: text('city').notNull(),
-  cuisine: text('cuisine').notNull(),
-  /** Untrusted. Stored as provided and never returned by any route or tool. */
-  description: text('description').notNull(),
-  lat: doublePrecision('lat').notNull(),
-  lng: doublePrecision('lng').notNull(),
-  rating: real('rating').notNull(),
-  openHours: text('open_hours').notNull(),
-  isOpen: boolean('is_open').notNull(),
-  priceBand: integer('price_band').notNull(),
-});
+export const restaurants = pgTable(
+  'restaurants',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    city: text('city').notNull(),
+    cuisine: text('cuisine').notNull(),
+    /** Untrusted. Stored as provided and never returned by any route or tool. */
+    description: text('description').notNull(),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    rating: real('rating').notNull(),
+    openHours: text('open_hours').notNull(),
+    isOpen: boolean('is_open').notNull(),
+    priceBand: integer('price_band').notNull(),
+  },
+  t => [check('restaurants_rating', sql`${t.rating} between 0 and 5`)],
+);
 
 export const dishes = pgTable(
   'dishes',
@@ -86,19 +160,31 @@ export const dishes = pgTable(
     prepMinutes: integer('prep_minutes').notNull(),
     rating: real('rating').notNull(),
   },
-  t => [index('dishes_restaurant').on(t.restaurantId)],
+  t => [
+    index('dishes_restaurant').on(t.restaurantId),
+    check('dishes_veg_type', oneOf(t.vegType, ['veg', 'egg', 'nonveg'])),
+    check('dishes_allergens', onlyAllergens(t.allergens)),
+    check(
+      'dishes_numbers',
+      sql`${t.spiceLevel} between 0 and 5 and ${t.price} > 0 and ${t.prepMinutes} > 0 and ${t.rating} between 0 and 5`,
+    ),
+  ],
 );
 
 /** One open cart per user. Its row is also the lock that serialises everything the user does to it. */
-export const carts = pgTable('carts', {
-  userId: owner().primaryKey(),
-  restaurantId: text('restaurant_id').references(() => restaurants.id),
-  /** Goes up on every change, so a preview matches one exact state and never a later lookalike. */
-  version: integer('version').notNull().default(0),
-  /** Rules stated in conversation for this order. They can only add to the profile. */
-  extraDiet: text('extra_diet'),
-  extraAllergens: text('extra_allergens').array().notNull().default([]),
-});
+export const carts = pgTable(
+  'carts',
+  {
+    userId: owner().primaryKey(),
+    restaurantId: text('restaurant_id').references(() => restaurants.id),
+    /** Goes up on every change, so a preview matches one exact state and never a later lookalike. */
+    version: integer('version').notNull().default(0),
+    /** Rules stated in conversation for this order. They can only add to the profile. */
+    extraDiet: text('extra_diet'),
+    extraAllergens: text('extra_allergens').array().notNull().default([]),
+  },
+  t => [check('carts_diet', oneOf(t.extraDiet, DIETS)), check('carts_allergens', onlyAllergens(t.extraAllergens))],
+);
 
 export const cartItems = pgTable(
   'cart_items',
@@ -114,7 +200,10 @@ export const cartItems = pgTable(
     guestId: text('guest_id').notNull().default(''),
     addedAt: at('added_at').notNull().defaultNow(),
   },
-  t => [primaryKey({ columns: [t.userId, t.dishId, t.guestId] })],
+  t => [
+    primaryKey({ columns: [t.userId, t.dishId, t.guestId] }),
+    check('cart_items_quantity', sql`${t.quantity} between 1 and 50`),
+  ],
 );
 
 /** An open tiffin friends can add to through a link. */
@@ -135,7 +224,10 @@ export const groups = pgTable(
     closedAt: at('closed_at'),
     orderId: text('order_id'),
   },
-  t => [index('groups_host').on(t.hostId, t.createdAt)],
+  t => [
+    index('groups_host').on(t.hostId, t.createdAt),
+    uniqueIndex('groups_one_open').on(t.hostId).where(sql`${t.closedAt} is null`),
+  ],
 );
 
 /** A friend who opened the link. They have their own rules and no account. */
@@ -151,7 +243,11 @@ export const guests = pgTable(
     allergens: text('allergens').array().notNull(),
     tokenHash: text('token_hash').notNull(),
   },
-  t => [index('guests_group').on(t.groupId)],
+  t => [
+    index('guests_group').on(t.groupId),
+    check('guests_diet', oneOf(t.diet, DIETS)),
+    check('guests_allergens', onlyAllergens(t.allergens)),
+  ],
 );
 
 export const confirmations = pgTable(
@@ -167,7 +263,10 @@ export const confirmations = pgTable(
     replacedAt: at('replaced_at'),
     highValueToken: text('high_value_token'),
   },
-  t => [index('confirmations_user').on(t.userId)],
+  t => [
+    index('confirmations_user').on(t.userId),
+    check('confirmations_numbers', sql`${t.total} > 0 and ${t.expiresAt} > ${t.createdAt}`),
+  ],
 );
 
 export const orders = pgTable(
@@ -190,7 +289,10 @@ export const orders = pgTable(
     placedAt: at('placed_at').notNull(),
     cancelledAt: at('cancelled_at'),
   },
-  t => [index('orders_user_placed').on(t.userId, t.placedAt)],
+  t => [
+    index('orders_user_placed').on(t.userId, t.placedAt),
+    check('orders_numbers', sql`${t.total} > 0 and ${t.etaMinutes} > 0`),
+  ],
 );
 
 export const orderItems = pgTable(
@@ -208,7 +310,10 @@ export const orderItems = pgTable(
     guestId: text('guest_id').notNull().default(''),
     guestName: text('guest_name'),
   },
-  t => [primaryKey({ columns: [t.orderId, t.dishId, t.guestId] })],
+  t => [
+    primaryKey({ columns: [t.orderId, t.dishId, t.guestId] }),
+    check('order_items_numbers', sql`${t.quantity} > 0 and ${t.unitPrice} > 0`),
+  ],
 );
 
 /* ---------- Genie ---------- */

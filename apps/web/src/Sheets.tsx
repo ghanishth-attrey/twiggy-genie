@@ -1,8 +1,9 @@
-import { type FormEvent, useEffect, useState } from 'react';
-import { api, Refused } from './api.ts';
+import { useEffect, useState } from 'react';
+import { AccountSheet, ConnectSheet, KeepSheet } from './Account.tsx';
+import { api } from './api.ts';
 import { count, HEAT, inr, toYou } from './format.ts';
 import { Bowl, fly, Mark, RulesFields, rulesFrom, Sheet, toProfile } from './parts.tsx';
-import { again, closeGroup, forget, keepAccount, openGroup, pack, saveRules, signOut, toast, useApp } from './store.ts';
+import { again, closeGroup, copy, forget, openGroup, pack, saveRules, set, signOut, toast, useApp } from './store.ts';
 import type { Order } from './types.ts';
 
 export function Sheets() {
@@ -14,6 +15,8 @@ export function Sheets() {
       return <FriendsSheet />;
     case 'connect':
       return <ConnectSheet />;
+    case 'account':
+      return <AccountSheet />;
     case 'orders':
       return <OrdersSheet />;
     case 'keep':
@@ -49,6 +52,11 @@ function RulesSheet() {
         <button className="quiet" onClick={() => void forget()}>
           Delete this chat
         </button>
+        {!trial && (
+          <button className="quiet" onClick={() => set({ dialog: 'account' })}>
+            Password and account
+          </button>
+        )}
         <button className="quiet" onClick={() => void signOut()}>
           {trial ? 'Leave without saving' : 'Log out'}
         </button>
@@ -56,15 +64,6 @@ function RulesSheet() {
     </Sheet>
   );
 }
-
-export const copy = async (text: string, what: string) => {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(`${what} copied.`);
-  } catch {
-    toast('Your browser blocked copying. Select the text and copy it by hand.');
-  }
-};
 
 function FriendsSheet() {
   const group = useApp(s => s.group),
@@ -183,117 +182,6 @@ export const People = ({
   </ul>
 );
 
-interface Token {
-  id: string;
-  label: string | null;
-  created_at: string;
-  expires_at: string;
-}
-function ConnectSheet() {
-  const address = `${location.origin}/mcp`,
-    [tokens, setTokens] = useState<Token[]>([]),
-    [made, setMade] = useState(''),
-    [label, setLabel] = useState('');
-  const load = () =>
-    void api<{ tokens: Token[] }>('/tokens')
-      .then(r => setTokens(r.tokens))
-      .catch(() => {});
-  useEffect(load, []);
-  const create = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      setMade((await api<{ token: string }>('/tokens', { body: { label: label.trim() || 'My assistant' } })).token);
-      setLabel('');
-      load();
-    } catch (error) {
-      toast((error as Error).message);
-    }
-  };
-  const remove = async (id: string) => {
-    try {
-      await api(`/tokens/${id}`, { method: 'DELETE' });
-      load();
-    } catch (error) {
-      toast((error as Error).message);
-    }
-  };
-  return (
-    <Sheet title="Use Twiggy in another assistant">
-      <p>
-        Claude, Cursor and other assistants that speak MCP can order for you with the same rules. They can only order
-        exactly what they previewed, and they are told to show you that and wait for your yes.
-      </p>
-      <span className="line">Address</span>
-      <div className="copy">
-        <input readOnly className="field" value={address} aria-label="Address" onFocus={e => e.target.select()} />
-        <button className="pack" onClick={() => void copy(address, 'Address')}>
-          Copy
-        </button>
-      </div>
-      {made ? (
-        <>
-          <span className="line">Your personal key, shown once</span>
-          <div className="copy">
-            <input readOnly className="field" value={made} aria-label="Personal key" onFocus={e => e.target.select()} />
-            <button className="pack" onClick={() => void copy(made, 'Key')}>
-              Copy
-            </button>
-          </div>
-          <span className="line">For Claude Code, run this</span>
-          <pre>{`claude mcp add --transport http twiggy ${address} --header "Authorization: Bearer ${made.slice(0, 12)}…"`}</pre>
-          <button
-            className="quiet"
-            onClick={() =>
-              void copy(
-                `claude mcp add --transport http twiggy ${address} --header "Authorization: Bearer ${made}"`,
-                'Command',
-              )
-            }
-          >
-            Copy the full command
-          </button>
-        </>
-      ) : (
-        <form onSubmit={e => void create(e)}>
-          <label className="line" htmlFor="token-label">
-            Name this key
-          </label>
-          <input
-            id="token-label"
-            className="field"
-            value={label}
-            maxLength={60}
-            placeholder="Claude on my laptop"
-            onChange={e => setLabel(e.target.value)}
-          />
-          <button className="go">Make a key</button>
-        </form>
-      )}
-      {tokens.length > 0 && (
-        <ul className="people">
-          {tokens.map(t => (
-            <li key={t.id}>
-              <b>{t.label ?? 'Assistant'}</b>
-              <span>
-                Works until{' '}
-                {new Date(t.expires_at).toLocaleDateString('en-IN', {
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                })}
-              </span>
-              <button className="link" onClick={() => void remove(t.id)}>
-                Switch off
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="hint">A key can order food for you. It can't change your rules or make more keys.</p>
-    </Sheet>
-  );
-}
-
 function OrdersSheet() {
   const [orders, setOrders] = useState<Order[]>();
   useEffect(() => {
@@ -338,79 +226,6 @@ function OrdersSheet() {
         </ul>
       )}
     </Sheet>
-  );
-}
-
-function KeepSheet() {
-  return (
-    <Sheet title="Keep this account">
-      <p>Your rules, tiffin and past orders stay as they are. Without this they are deleted after 7 days.</p>
-      <AccountForm button="Sign up" onSend={keepAccount} />
-    </Sheet>
-  );
-}
-export function AccountForm({
-  button,
-  onSend,
-  login,
-}: {
-  button: string;
-  onSend: (body: { name?: string; email: string; password: string }) => Promise<void>;
-  login?: boolean;
-}) {
-  const [problem, setProblem] = useState(''),
-    [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget),
-      value = (k: string) => String(f.get(k) ?? '');
-    setBusy(true);
-    setProblem('');
-    try {
-      await onSend({ ...(!login && { name: value('name') }), email: value('email'), password: value('password') });
-    } catch (error) {
-      setProblem(error instanceof Refused ? error.message : 'Something went wrong. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="account" onSubmit={e => void submit(e)}>
-      {!login && (
-        <>
-          <label className="line" htmlFor="name">
-            First name
-          </label>
-          <input id="name" name="name" className="field" autoComplete="given-name" maxLength={80} required />
-        </>
-      )}
-      <label className="line" htmlFor="email">
-        Email
-      </label>
-      <input id="email" name="email" type="email" className="field" autoComplete="email" maxLength={254} required />
-      <label className="line" htmlFor="password">
-        Password
-      </label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        className="field"
-        autoComplete={login ? 'current-password' : 'new-password'}
-        minLength={login ? 1 : 10}
-        maxLength={200}
-        required
-      />
-      {!login && <p className="hint">At least 10 characters.</p>}
-      {problem && (
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      )}
-      <button className="go" disabled={busy}>
-        {button}
-      </button>
-    </form>
   );
 }
 

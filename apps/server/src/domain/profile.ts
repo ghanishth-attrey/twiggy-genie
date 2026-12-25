@@ -166,8 +166,8 @@ export function parseProfile(raw: Record<string, unknown>, base?: Profile): Prof
   let budget = base?.budget ?? null;
   if (raw.budget !== undefined) {
     const n = raw.budget === null || raw.budget === '' ? null : Number(raw.budget);
-    if (n !== null && (!Number.isFinite(n) || n < 0))
-      throw new DomainError('INVALID_INPUT', 'budget must be a positive number of rupees.');
+    if (n !== null && !(n >= 0 && n <= 1_000_000))
+      throw new DomainError('INVALID_INPUT', 'budget must be a number of rupees, up to 1000000.');
     budget = n === null ? null : Math.round(n);
   }
   const here = lat !== undefined && lng !== undefined;

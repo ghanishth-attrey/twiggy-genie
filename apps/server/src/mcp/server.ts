@@ -3,12 +3,16 @@ import {
   McpServer,
   OAuthError,
   OAuthErrorCode,
+  type OAuthTokenVerifier,
   requireBearerAuth,
 } from '@modelcontextprotocol/server';
+import { config } from '../config.ts';
 import { verifyToken } from '../domain/accounts.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
 import { type Operation, operations } from '../operations.ts';
+import { limiter } from '../routes/limit.ts';
+import { publicOrigin } from '../routes/request.ts';
 
 const INSTRUCTIONS = `Twiggy orders food for the signed-in user. Their saved city, address, diet and allergies are enforced by the server, so never ask for them.
 The server can't hear this chat. If the user mentions an allergy here, telling them it is noted saves nothing: pass it as exclude_allergens in your next search_restaurants. From then on it is enforced for the whole order.
@@ -30,15 +34,14 @@ const refusal = (code: string, message: string, details: Record<string, unknown>
 });
 
 export function createMcp(ctx: Ctx) {
-  const gate = requireBearerAuth({
-    verifier: {
-      async verifyAccessToken(token) {
-        const caller = await verifyToken(ctx, token);
-        if (!caller) throw new OAuthError(OAuthErrorCode.InvalidToken, 'This token is not valid or has expired.');
-        return { token, clientId: caller.userId, scopes: [], expiresAt: Math.floor(caller.expiresAt.getTime() / 1000) };
-      },
+  const verifier: OAuthTokenVerifier = {
+    async verifyAccessToken(token) {
+      const caller = await verifyToken(ctx, token);
+      if (!caller) throw new OAuthError(OAuthErrorCode.InvalidToken, 'This token is not valid or has expired.');
+      return { token, clientId: caller.userId, scopes: [], expiresAt: Math.floor(caller.expiresAt.getTime() / 1000) };
     },
-  });
+  };
+  const limit = limiter(config.mcpCallsPerMinute);
 
   // One server per request: nothing about a user is ever held between calls.
   const handler = createMcpHandler(() => {
@@ -74,8 +77,18 @@ export function createMcp(ctx: Ctx) {
   });
 
   return async (request: Request): Promise<Response> => {
-    const auth = await gate(request);
+    // The refusal says where to sign in, which is how Claude and ChatGPT find our sign-in page from the address alone.
+    const resourceMetadataUrl = `${publicOrigin(request)}/.well-known/oauth-protected-resource/mcp`,
+      auth = await requireBearerAuth({ verifier, resourceMetadataUrl })(request);
     if (auth instanceof Response) return auth;
+    try {
+      limit(auth.clientId);
+    } catch {
+      return Response.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Too many calls. Wait a minute and try again.' } },
+        { status: 429, headers: { 'Retry-After': '60' } },
+      );
+    }
     const accept = request.headers.get('accept') ?? '';
     if (request.method !== 'POST' || (/application\/json/i.test(accept) && /text\/event-stream/i.test(accept)))
       return handler.fetch(request, { authInfo: auth });

@@ -16,7 +16,7 @@
     "test": "npm test -w apps/server",
     "test:postgres": "npm run test:postgres -w apps/server",
     "typecheck": "npm run typecheck --workspaces",
-    "lint": "biome check",
+    "lint": "biome check --error-on-warnings",
     "format": "biome check --write",
     "traps": "npm run traps -w apps/server",
     "evals": "node --env-file-if-exists=.env evals/run.ts",

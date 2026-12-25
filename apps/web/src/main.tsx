@@ -3,6 +3,7 @@ import '@fontsource-variable/anek-latin/wdth.css';
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
+import { Connect, connecting } from './Connect.tsx';
 import { Join } from './Join.tsx';
 import { Sheets } from './Sheets.tsx';
 import { arrive, set, useApp } from './store.ts';
@@ -28,6 +29,8 @@ function App() {
     <>
       {code ? (
         <Join code={code} />
+      ) : connecting && (stage === 'in' || stage === 'out') ? (
+        <Connect signedIn={stage === 'in'} />
       ) : stage === 'in' ? (
         <>
           <Talk />

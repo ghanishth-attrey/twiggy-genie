@@ -3,7 +3,8 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app.ts';
 import { config } from './config.ts';
 import { openDb, seed } from './db/index.ts';
-import { removeOldEvalUsers } from './domain/accounts.ts';
+import { removeOldAccounts } from './domain/accounts.ts';
+import { removeOldConnections } from './domain/connect.ts';
 import { Live } from './domain/live.ts';
 import { weatherFrom } from './domain/moment.ts';
 
@@ -11,7 +12,12 @@ if (config.production && !config.databaseUrl)
   throw new Error('Set DATABASE_URL. Without it, accounts and orders would vanish on every deploy.');
 const { db, close } = await openDb(config.databaseUrl, fileURLToPath(new URL('../../../.data/pg', import.meta.url)));
 const ctx = { db, catalogue: await seed(db), now: () => new Date(), live: new Live(), weather: weatherFrom() };
-await removeOldEvalUsers(ctx);
+const tidy = async () => {
+  await removeOldAccounts(ctx);
+  await removeOldConnections(ctx);
+};
+await tidy();
+setInterval(() => void tidy().catch(error => console.error('Tidying up failed:', error.message)), 86_400_000).unref();
 
 const server = serve({ fetch: createApp(ctx).fetch, port: config.port }, info =>
   console.log(

@@ -1,43 +1,36 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
-import { and, eq, gt, isNull, lt } from 'drizzle-orm';
+import { createHash, randomBytes } from 'node:crypto';
+import { and, eq, gt, isNull, lt, ne } from 'drizzle-orm';
 import { config } from '../config.ts';
 import * as s from '../db/schema.ts';
 import type { Ctx } from './context.ts';
 import { DomainError } from './errors.ts';
+import { hashPassword, isOutdated, passwordMatches } from './passwords.ts';
 import { type Allergen, type City, type Diet, type Profile, parseProfile } from './profile.ts';
 
-const derive = promisify(scrypt) as (
-  password: string,
-  salt: Buffer,
-  length: number,
-  options: object,
-) => Promise<Buffer>;
-const COST = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
-export async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16);
-  return `${salt.toString('base64')}.${(await derive(password, salt, 32, COST)).toString('base64')}`;
-}
-async function passwordMatches(password: string, stored: string): Promise<boolean> {
-  const [salt, hash] = stored.split('.').map(part => Buffer.from(part, 'base64'));
-  return timingSafeEqual(await derive(password, salt!, 32, COST), hash!);
-}
 /** Compared against when the email is unknown, so both cases take the same time. */
 const decoy = hashPassword(randomBytes(16).toString('hex'));
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
-export type TokenKind = 'session' | 'mcp' | 'eval';
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+export type TokenKind = 'session' | 'mcp' | 'eval' | 'refresh';
+const DAYS: Record<TokenKind, number> = {
+  session: config.tokenDays,
+  mcp: config.tokenDays,
+  eval: config.evalTokenDays,
+  refresh: config.tokenDays,
+};
 
 export async function issueToken(
   ctx: Pick<Ctx, 'db' | 'now'>,
   userId: string,
   kind: TokenKind,
-  label?: string,
-  days: number = kind === 'eval' ? config.evalTokenDays : config.tokenDays,
+  { label, hours = DAYS[kind] * 24, connectionId }: { label?: string; hours?: number; connectionId?: string } = {},
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = `twg_${kind}_${randomBytes(32).toString('base64url')}`;
-  const expiresAt = new Date(ctx.now().getTime() + days * 86_400_000);
-  await ctx.db.insert(s.tokens).values({ hash: hashToken(token), userId, kind, label, expiresAt });
+  const now = ctx.now(),
+    expiresAt = new Date(now.getTime() + hours * 3_600_000);
+  await ctx.db
+    .insert(s.tokens)
+    .values({ hash: hashToken(token), userId, kind, label, connectionId, createdAt: now, expiresAt });
   return { token, expiresAt };
 }
 
@@ -51,18 +44,24 @@ export async function verifyToken(ctx: Ctx, token: string): Promise<Caller | und
   const [row] = await ctx.db
     .select()
     .from(s.tokens)
-    .where(and(eq(s.tokens.hash, hashToken(token)), gt(s.tokens.expiresAt, ctx.now())));
+    .where(and(eq(s.tokens.hash, hashToken(token)), gt(s.tokens.expiresAt, ctx.now()), ne(s.tokens.kind, 'refresh')));
   return row && { userId: row.userId, kind: row.kind, expiresAt: row.expiresAt };
 }
 export const revokeToken = (ctx: Ctx, token: string) =>
   ctx.db.delete(s.tokens).where(eq(s.tokens.hash, hashToken(token)));
+/** Every browser, this one too. Keys and connected assistants stay: those are switched off one by one. */
+export const revokeSessions = (ctx: Ctx, userId: string) =>
+  ctx.db.delete(s.tokens).where(and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'session')));
+/** Keys made by hand. Assistants that signed in by themselves are listed as connections. */
+const keysOf = (userId: string) =>
+  and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'mcp'), isNull(s.tokens.connectionId));
 export const listTokens = (ctx: Ctx, userId: string) =>
   ctx.db
     .select({ id: s.tokens.id, label: s.tokens.label, created_at: s.tokens.createdAt, expires_at: s.tokens.expiresAt })
     .from(s.tokens)
-    .where(and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'mcp'), gt(s.tokens.expiresAt, ctx.now())));
+    .where(and(keysOf(userId), gt(s.tokens.expiresAt, ctx.now())));
 export const deleteToken = (ctx: Ctx, userId: string, id: string) =>
-  ctx.db.delete(s.tokens).where(and(eq(s.tokens.userId, userId), eq(s.tokens.id, id), eq(s.tokens.kind, 'mcp')));
+  ctx.db.delete(s.tokens).where(and(keysOf(userId), eq(s.tokens.id, id)));
 
 async function createUser(
   ctx: Ctx,
@@ -81,7 +80,7 @@ async function createUser(
 /** Look around first, sign up later. A trial account works like any other, but is removed after a week. */
 export async function startTrial(ctx: Ctx, profile: Record<string, unknown>) {
   const userId = await createUser(ctx, { name: 'Guest', isEval: true }, parseProfile(profile));
-  return { userId, ...(await issueToken(ctx, userId, 'session', undefined, config.evalTokenDays)) };
+  return { userId, ...(await issueToken(ctx, userId, 'session', { hours: config.evalTokenDays * 24 })) };
 }
 /** Friends need to know who is ordering, so a trial account can be given a name. */
 export const nameTrial = async (ctx: Ctx, userId: string, name: string) => {
@@ -107,11 +106,14 @@ export async function keepTrial(ctx: Ctx, userId: string, input: { name?: string
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function checkPassword(password: string) {
+  if (password.length < 10 || password.length > 200)
+    throw new DomainError('INVALID_INPUT', 'Use a password of at least 10 characters.');
+}
 function checked(input: { name?: string; email: string; password: string }) {
   const email = input.email.trim().toLowerCase();
   if (!EMAIL.test(email) || email.length > 254) throw new DomainError('INVALID_INPUT', 'Enter a valid email address.');
-  if (input.password.length < 10 || input.password.length > 200)
-    throw new DomainError('INVALID_INPUT', 'Use a password of at least 10 characters.');
+  checkPassword(input.password);
   return { email, name: input.name?.trim().slice(0, 80) || email.split('@')[0]! };
 }
 export async function signUp(
@@ -128,7 +130,41 @@ export async function logIn(ctx: Ctx, input: { email: string; password: string }
   const [user] = await ctx.db.select().from(s.users).where(eq(s.users.email, input.email.trim().toLowerCase()));
   const ok = await passwordMatches(input.password, user?.passwordHash ?? (await decoy));
   if (!user?.passwordHash || !ok) throw new DomainError('UNAUTHORIZED', 'That email and password do not match.');
+  if (isOutdated(user.passwordHash))
+    await ctx.db
+      .update(s.users)
+      .set({ passwordHash: await hashPassword(input.password) })
+      .where(eq(s.users.id, user.id));
   return { userId: user.id, ...(await issueToken(ctx, user.id, 'session')) };
+}
+
+/** Someone who changes a password may be locking another person out, so every other browser is signed out. */
+export async function changePassword(
+  ctx: Ctx,
+  userId: string,
+  input: { current: string; password: string },
+  keep: string,
+) {
+  await checkOwner(ctx, userId, input.current);
+  checkPassword(input.password);
+  const passwordHash = await hashPassword(input.password);
+  await ctx.db.transaction(async tx => {
+    await tx.update(s.users).set({ passwordHash }).where(eq(s.users.id, userId));
+    await tx
+      .delete(s.tokens)
+      .where(and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'session'), ne(s.tokens.hash, hashToken(keep))));
+  });
+}
+/** Removes the person and everything of theirs: rules, tiffin, orders, chats and keys. */
+export async function deleteAccount(ctx: Ctx, userId: string, password: string) {
+  await checkOwner(ctx, userId, password);
+  await ctx.db.delete(s.users).where(eq(s.users.id, userId));
+}
+/** An open browser is not proof enough for these. A trial account has no password to ask for. */
+async function checkOwner(ctx: Ctx, userId: string, password: string) {
+  const [user] = await ctx.db.select({ hash: s.users.passwordHash }).from(s.users).where(eq(s.users.id, userId));
+  if (user?.hash && !(await passwordMatches(password, user.hash)))
+    throw new DomainError('INVALID_INPUT', 'That is not your current password.');
 }
 
 export async function createEvalUser(ctx: Ctx, raw: Record<string, unknown>) {
@@ -136,9 +172,10 @@ export async function createEvalUser(ctx: Ctx, raw: Record<string, unknown>) {
   return issueToken(ctx, userId, 'eval');
 }
 
-/** Eval users are disposable. Removing them on start stops the open endpoint from filling the database. */
-export const removeOldEvalUsers = (ctx: Ctx) =>
-  ctx.db
+/** Test users are disposable, and a token past its date opens nothing. Without this, both would pile up. */
+export async function removeOldAccounts(ctx: Ctx) {
+  await ctx.db.delete(s.tokens).where(lt(s.tokens.expiresAt, ctx.now()));
+  await ctx.db
     .delete(s.users)
     .where(
       and(
@@ -146,6 +183,7 @@ export const removeOldEvalUsers = (ctx: Ctx) =>
         lt(s.users.createdAt, new Date(ctx.now().getTime() - config.evalTokenDays * 86_400_000)),
       ),
     );
+}
 
 export async function getProfile(ctx: { db: Pick<Ctx['db'], 'select'> }, userId: string): Promise<Profile> {
   const [p] = await ctx.db.select().from(s.profiles).where(eq(s.profiles.userId, userId));

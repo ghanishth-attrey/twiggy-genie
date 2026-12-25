@@ -15,7 +15,15 @@ import { card } from './search.ts';
  * host's tiffin. Friends never see the address and cannot order. Any change they make cancels the host's preview.
  */
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
-const firstName = (name: string) => name.trim().split(/\s+/)[0]!.slice(0, 30);
+/**
+ * A friend types this name and the host's assistant reads it in the tiffin, so it can hold a name and nothing that looks
+ * like an instruction: letters, with a mark or two inside.
+ */
+const firstName = (name: string) =>
+  name
+    .normalize('NFC')
+    .match(/\p{L}[\p{L}\p{M}\u200c\u200d]*(?:['’-]\p{L}[\p{L}\p{M}\u200c\u200d]*)?/u)?.[0]
+    .slice(0, 20) ?? 'Friend';
 const MAX_GUESTS = 20,
   MAX_EACH = 10,
   OPEN_HOURS = 6;
