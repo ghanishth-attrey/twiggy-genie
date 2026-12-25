@@ -197,7 +197,7 @@ test('several rules at once, near misses, and allergies we cannot check', () => 
     ['no kaju please', [], undefined, []],
     ['main moongfali nahi khata', ['peanut'], undefined, []],
     ['paneer nahi khana', [], undefined, []],
-    ['no meat please', [], 'veg', []],
+    ['something with no meat for mum and chicken biryani for me', [], undefined, []],
     ['veg thali for mum and chicken biryani for me', [], undefined, []],
     ["I'm vegan", ['dairy'], 'veg', []],
     ['we are jain', [], 'jain', []],

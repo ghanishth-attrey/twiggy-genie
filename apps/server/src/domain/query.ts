@@ -256,7 +256,7 @@ export function rulesIn(text: string): Stated {
     /\b(?:i am|i'm|im|we are|we're|i eat|main|hum)(?: only| strictly| strict| pure| fully| a| an)* (jain|vegan|vegetarian|eggetarian|veg)\b/.exec(
       t,
     )?.[1];
-  const read = diet ? readDiet(diet) : NO_MEAT.test(t) ? readDiet('veg') : undefined;
+  const read = diet ? readDiet(diet) : undefined;
   read?.allergens.forEach(a => allergens.add(a));
   return { allergens: [...allergens], diet: read?.diet, unknown: [...unknown] };
 }

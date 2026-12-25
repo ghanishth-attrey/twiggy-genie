@@ -295,7 +295,7 @@ export const operations = {
     run: async (ctx, userId, i) => {
       const narrow = searchDiet(i.diet),
         whole = i.whole_order_diet ? readDiet(i.whole_order_diet) : undefined,
-        // An assistant may leave an allergy in the words of the search instead of in exclude_allergens.
+        // An assistant may leave "no nuts" or "I'm vegetarian" in the words of the search and forget the arguments.
         said = rulesIn(i.query ?? '');
       const { allergens, unverified } = normaliseAllergens([
         ...(i.exclude_allergens ?? []),
@@ -308,7 +308,7 @@ export const operations = {
         query: i.query,
         cuisine: i.cuisine,
         diet: narrow.diet,
-        orderDiet: whole?.diet,
+        orderDiet: whole?.diet ?? said.diet,
         maxPrice: i.max_price,
         maxEtaMinutes: i.max_eta_minutes,
         minRating: i.min_rating,

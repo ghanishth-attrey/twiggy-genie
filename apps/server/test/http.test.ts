@@ -131,6 +131,11 @@ test('MCP: an allergy left in the words of a search still counts, now and for th
     refused = await u.call('add_to_cart', { dish_id: egg.id });
   assert.equal(refused.ok, false);
   assert.match(JSON.stringify(refused), /egg/);
+
+  const v = await t.connect({ diet: 'nonveg', allergens: [], city: 'Hyderabad' });
+  await v.must('search_restaurants', { query: "biryani, I'm vegetarian" });
+  const chicken = await v.must('search_restaurants', { query: 'chicken biryani' });
+  assert.equal(chicken.total_matches, 0, 'so does a diet they state about themselves');
 });
 
 test('MCP: loose arguments are understood and bad ones explained', async () => {
