@@ -97,8 +97,9 @@ export async function plain(said: string, { use, cart, catalogue, hinglish, prev
   if (cart.items.length && !u.spans.some(s => s.kind === 'dish' || s.kind === 'cuisine') && /\b(order|checkout|check out|check|place|done|bas|ho gaya|that's all)\b/.test(text)) return checked(say('Here is your order.', 'Ye raha aapka order.'));
   if (/^ (no|nope|nah|nahi|nahin|leave it|never mind|not now|rehne do|mat karo)\b/.test(text) && !u.words.length && !u.allergens.length) return say('No problem, nothing was ordered. What would you like instead?', 'Koi baat nahi, kuch order nahi hua. Iski jagah kya chahiye?');
 
-  // "Jain food, gluten free" is enough to search with. "I'm allergic to gluten" only sets a rule.
-  const asksForFood = u.spans.some(s => s.kind === 'diet') || WANTS.test(text) && /\b(food|meal|lunch|dinner|breakfast|snacks?|khana|nashta|filling|hearty)\b/.test(text);
+  // "Jain food, gluten free" and "what's good near me?" are enough to search with. "I'm allergic to gluten" only sets a rule.
+  const browsing = /\b(what(?:'s|s| is| are| do you)? (?:good|nice|best|popular|available|there|nearby|have|recommend)|near me|nearby|recommend|suggest|surprise me)\b/.test(text);
+  const asksForFood = browsing || u.spans.some(s => s.kind === 'diet') || WANTS.test(text) && /\b(food|meal|lunch|dinner|breakfast|snacks?|khana|nashta|filling|hearty)\b/.test(text);
   if (!u.spans.some(s => s.kind !== 'allergen' && s.kind !== 'diet') && !u.unknown.length && !asksForFood) {
     if (previewed) return say('Your order is ready when you are.', 'Aapka order taiyaar hai.');
     const noted = u.allergens.length ? say(`Noted, no ${allergenWords(u.allergens)} in this order. `, `Theek hai, is order mein ${allergenWords(u.allergens)} nahi. `) : '';

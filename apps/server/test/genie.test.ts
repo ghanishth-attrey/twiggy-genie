@@ -239,6 +239,10 @@ test('without AI, rules said in chat are noted, and none can be switched off', a
   const jain = await user({ diet: 'jain', allergens: ['gluten'], city: 'Delhi' });
   ai.next(new DomainError('AI_BUSY', 'busy'));
   assert.equal((await say(jain, 'jain food, gluten free')).steps[0].tool, 'search_restaurants', 'a diet is enough to search with');
+  for (const text of ["what's good near me?", 'what do you recommend?', 'surprise me']) {
+    ai.next(new DomainError('AI_BUSY', 'busy'));
+    assert.equal((await say(jain, text)).steps[0]?.tool, 'search_restaurants', `"${text}" gets suggestions, not a question back`);
+  }
 });
 
 test('without AI, "my usual" comes from past orders, from a named kitchen too', async () => {
