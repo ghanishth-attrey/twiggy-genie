@@ -8,3 +8,4 @@ dist/
 # The brief we were given, not ours to publish
 *.zip
 .claude/
+.neon
