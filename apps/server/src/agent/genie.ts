@@ -18,7 +18,7 @@ import { aloud } from './aloud.ts';
 import { brief, finished, starting, type ToolName } from './brief.ts';
 import { consent, speaksHinglish } from './consent.ts';
 import type { Message, Model, ToolDefinition } from './model.ts';
-import { isCommand, ordersByName, plain, refusal } from './plain.ts';
+import { isCommand, type Offered, ordersByName, plain, refusal } from './plain.ts';
 import { PROMPT, situation } from './prompt.ts';
 
 /**
@@ -327,7 +327,15 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           done = new Set<string>(),
           changed = () => steps.some(step => step.tool === 'add_to_cart' && step.ok),
           inPlainCode = () =>
-            plain(message, { use, cart, catalogue: ctx.catalogue, hinglish, previewed: !!pending, before });
+            plain(message, {
+              use,
+              cart,
+              catalogue: ctx.catalogue,
+              hinglish,
+              previewed: !!pending,
+              before,
+              last: onTheTable(past),
+            });
         let sentBack = false,
           dropped = false;
         const command = isCommand(message, cart);
@@ -580,6 +588,21 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
   };
 }
 export type Genie = ReturnType<typeof createGenie>;
+
+/** The dishes shown last, unless one was packed. Turns that only talked leave them there. */
+function onTheTable(past: { text: string; steps: unknown }[]) {
+  const turn = past.findLast(t => (t.steps as Step[]).length > 0),
+    steps = (turn?.steps ?? []) as Step[],
+    found = steps.findLast(step => step.tool === 'search_restaurants' && step.ok)?.data as
+      | Record<'picks' | 'alternatives', Offered[]>
+      | undefined;
+  if (!turn || !found || steps.some(step => step.tool === 'add_to_cart' && step.ok)) return undefined;
+  return {
+    said: turn.text,
+    offered: found.picks.length ? found.picks : found.alternatives,
+    fresh: turn === past.at(-1),
+  };
+}
 
 /** Whether a reply says which food it is about. One in another script can't be checked, so it is trusted. */
 const names = (reply: string, items: { name: string }[]) =>

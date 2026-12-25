@@ -19,8 +19,10 @@ beforeEach(() => {
 
 const user = (profile: Record<string, unknown> = {}) =>
   t.connect({ diet: 'nonveg', allergens: [], city: 'Hyderabad', ...profile });
-const say = (u: User, message: string, extra?: object) =>
-  chat(t.fetch as typeof fetch, 'http://twiggy.test', u.token, message, extra);
+const say = (u: User, message: string, extra?: object) => {
+  t.clock.ms += 1000; // no two messages arrive at the same moment
+  return chat(t.fetch as typeof fetch, 'http://twiggy.test', u.token, message, extra);
+};
 const orders = async (u: User) =>
   (
     (await (
@@ -341,6 +343,99 @@ test('with no AI at all, people can still search, change the cart and order', as
   assert.equal((await u.must('view_cart')).item_count, 0);
   ai.next({ say: 'Which dosa do you like?' });
   assert.equal((await say(u, 'dosa')).done.simple, false, 'the AI takes over again as soon as it is back');
+});
+
+test('without AI, "cheaper" and "yes" are about what was just offered', async () => {
+  const down = (u: User, message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(u, message);
+    },
+    shelf = (r: Awaited<ReturnType<typeof say>>) => r.steps.find((x: any) => x.tool === 'search_restaurants').data;
+  const u = await user({ city: 'Mumbai', diet: 'veg' });
+  assert.match(
+    (await down(u, 'get me kadai paneer')).reply,
+    /No restaurant in Mumbai sells kadai paneer.*Want one of those/,
+  );
+  const cheaper = await down(u, 'hmm, anything cheaper?'),
+    [first, ...others] = shelf(cheaper).picks;
+  assert.match(cheaper.reply, /^Here is what fits/);
+  assert.match(first.name, /Paneer/, 'still about paneer');
+  assert.ok(others.every((d: any) => d.price >= first.price));
+  const yes = await down(u, 'ok do it');
+  assert.ok(yes.reply.startsWith(`I picked ${first.name}`), yes.reply);
+  assert.equal(yes.done.awaiting_yes, true);
+  assert.equal((await orders(u)).length, 0, 'a yes to a suggestion is not a yes to an order');
+
+  const w = await user({ city: 'Delhi' });
+  await down(w, 'noodles under 300');
+  const mild = shelf(await down(w, 'something less spicy'));
+  assert.ok(mild.picks.length && mild.picks.every((d: any) => /Noodles/.test(d.name) && d.price <= 300));
+  assert.match((await down(await user(), 'yes')).reply, /What are you in the mood for/);
+});
+
+test('without AI, "bhej do" and "do you have" are not an order for two', async () => {
+  for (const [said, expected] of [
+    ['masala dosa bhej do jaldi', 1],
+    ['masala dosa bhej do bhai', 1],
+    ['please do send me a masala dosa', 1],
+    ['do masala dosa bhej do', 2],
+    ['mujhe teen masala dosa chahiye', 3],
+    ['order masala dosa x3', 3],
+    ['order a masala dosa for 2 people', 2],
+    ['order a masala dosa under 450 in 45 minutes', 1],
+  ] as const) {
+    const u = await user();
+    ai.next(new DomainError('AI_BUSY', 'busy'));
+    await say(u, said);
+    assert.deepEqual(
+      (await u.must('view_cart')).items.map((i: any) => [i.name.replace(/ \(.*/, ''), i.quantity]),
+      [['Masala Dosa', expected]],
+      said,
+    );
+  }
+  const u = await user();
+  ai.next(new DomainError('AI_BUSY', 'busy'));
+  assert.match((await say(u, 'what do you have under 250?')).reply, /^Here is what fits/);
+});
+
+test('without AI, one of the dishes on the table can be chosen, compared or asked about', async () => {
+  const u = await user({ diet: 'nonveg', city: 'Bengaluru' }),
+    down = (message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(u, message);
+    },
+    cart = async () => (await u.must('view_cart')).items as any[],
+    shelf = async (message: string) =>
+      (await down(message)).steps.find((x: any) => x.tool === 'search_restaurants').data.picks as any[];
+  for (const [answer, expected] of [
+    ['the second one please', (d: any[]) => d[1]],
+    ['cheapest one', (d: any[]) => d.toSorted((a, b) => a.price - b.price)[0]],
+    ['ok the fastest', (d: any[]) => d.toSorted((a, b) => a.eta_minutes - b.eta_minutes)[0]],
+    ['butter chicken', (d: any[]) => d[0]],
+  ] as const) {
+    const dish = expected(await shelf('butter chicken'));
+    await down(answer);
+    assert.deepEqual(
+      (await cart()).map(i => i.dish_id),
+      [dish.dish_id],
+      answer,
+    );
+    assert.match((await down('is it spicy?')).reply, /is not vegetarian, .*(spicy|mild|hot), and contains dairy\./);
+    assert.match((await down('remove it')).reply, /^Took out the Butter Chicken.*empty now/);
+  }
+  await shelf('butter chicken');
+  assert.equal(
+    (await down('does it have dairy?')).reply,
+    'Butter Chicken is not vegetarian, gently spicy, and contains dairy.',
+    'before anything is packed, too',
+  );
+  assert.match((await down('and is it vegetarian?')).reply, /not vegetarian/, 'one question after another');
+  await down('order a masala dosa');
+  await shelf('something spicy');
+  const kitchen = (await cart())[0].restaurant_name ?? (await u.must('view_cart')).restaurant_name,
+    second = (await down('the second one')).reply;
+  assert.ok(second.includes(`your tiffin is from ${kitchen}`) || second.startsWith('I picked'), second);
+  assert.match((await say(await user(), 'where is my order?')).reply, /^You have not ordered anything yet/);
 });
 
 test('without AI, a change of mind keeps the number and takes the dish that was named', async () => {

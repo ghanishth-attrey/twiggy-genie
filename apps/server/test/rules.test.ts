@@ -278,6 +278,35 @@ test('limits are inclusive, honest and count the quantity', () => {
   assert.ok(find({ diet: 'nonveg', city: 'Bengaluru' }, { query: 'Chaat Hub 1', maxPrice: price }).total_matches > 0);
 });
 
+test('a dish named in full leads, before others with the same words in their name', () => {
+  for (const city of ['Mumbai', 'Hyderabad', 'Chennai', 'Bengaluru', 'Pune'])
+    for (const input of [{ query: 'masala dosa' }, { query: '2 masala dosas', sort: 'cheapest' as const }]) {
+      const { picks, restaurants } = find({ diet: 'veg', allergens: [], city }, input);
+      for (const d of [...picks, restaurants[0]!.dishes[0]!]) assert.match(d.name, /^Masala Dosa/, city);
+    }
+  const two = find({ diet: 'veg', allergens: [], city: 'Hyderabad' }, { query: 'a masala dosa and a medu vada' });
+  assert.deepEqual(two.picks.map(p => p.name.replace(/ \(.*/, '')).sort(), ['Masala Dosa', 'Medu Vada']);
+  const dosas = find({ diet: 'veg', allergens: [], city: 'Hyderabad' }, { query: 'dosa' }).picks.map(p => p.name);
+  assert.ok(dosas.some(n => /^Mysore/.test(n)) && dosas.some(n => /^Masala/.test(n)), 'a loose word still shows both');
+});
+
+test('the first pick is what was asked for: the cheapest, the soonest or the best rated', () => {
+  const me = { diet: 'nonveg', allergens: [], city: 'Mumbai' },
+    usually = find(me, { query: 'biryani' }).picks;
+  for (const [say, sort, label] of [
+    ['cheapest', 'cheapest', /costs least/i],
+    ['fastest', 'fastest', /here soonest/i],
+    ['best rated', 'rating', /best rated/i],
+  ] as const) {
+    const winner = usually.find(p => label.test(p.label))!.dish_id;
+    for (const input of [{ query: `${say} biryani` }, { query: 'biryani', sort }]) {
+      const [first] = find(me, input).picks;
+      assert.equal(first!.dish_id, winner, say);
+      assert.match(first!.label, label);
+    }
+  }
+});
+
 test('without a price, the budget in the profile holds, and is never a silent wall', () => {
   for (const city of CITIES)
     for (const budget of [150, 300, 500])

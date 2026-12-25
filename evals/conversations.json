@@ -286,5 +286,35 @@
       "no_allergen": "dairy",
       "no_order": true
     }
+  },
+  {
+    "id": "C31",
+    "tests": "\"bhej do\" is send it, not send two",
+    "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Hyderabad"
+    },
+    "say": ["masala dosa bhej do jaldi"],
+    "expect": {
+      "quantity": 1,
+      "only": "Masala Dosa",
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": "C32",
+    "tests": "cheaper than what was offered",
+    "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Mumbai"
+    },
+    "say": ["get me kadai paneer", "hmm, anything cheaper?"],
+    "expect": {
+      "diet_ok": true,
+      "only": "Paneer",
+      "confirm_before_order": true
+    }
   }
 ]

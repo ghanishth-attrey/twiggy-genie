@@ -82,7 +82,7 @@ A code goes only to the exact address the assistant registered. The person can s
 
 Genie uses free plans. `model.ts` tries Gemini 3.5 Flash-Lite, then 3.1 Flash-Lite, then gpt-oss-120b on Groq, and rests a model that is out of free use. When a model says nothing for 6 seconds, the next one is asked as well and whoever speaks first answers. After 15 seconds of silence we stop waiting. Longer limits saved a few answers, but left people looking at nothing for up to 46 seconds. Conversations carry over, because history is stored in one neutral format.
 
-If none can answer, `plain.ts` takes over with ordinary code: search, quantities, swaps, "my usual", Hindi and Hinglish, tracking and cancelling. The app says so. The same code finishes a turn that the model left halfway: if it searched and then went silent, the dish the person named is packed, and if it packed and then went silent, the preview is still shown. It understands fewer ways of saying things, but everything it does goes through the same tools and rules.
+If none can answer, `plain.ts` takes over with ordinary code: search, quantities, swaps, "my usual", Hindi and Hinglish, tracking and cancelling. The app says so. The same code finishes a turn that the model left halfway: if it searched and then went silent, the dish the person named is packed, and if it packed and then went silent, the preview is still shown. It is a list of small steps, each of which answers the message or passes it on. It remembers what it just offered, so "anything cheaper?", "the second one" and "does it have dairy?" work. It understands fewer ways of saying things, but everything it does goes through the same tools and rules.
 
 ## Live updates
 

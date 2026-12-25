@@ -10,6 +10,7 @@ export const toYou = (text: string) =>
     .replace(/ Call preview_order[^.]*\./g, ' Check the order again.')
     .replace(/which (?:the|this) user must avoid/g, 'which you avoid')
     .replace(/(?:the|this) user is in/g, 'you are in')
+    .replace(/This user has/g, 'You have')
     .replace(/do not fit their diet/g, 'do not fit your diet')
     .replace(/(?:the|this) user's/g, 'your')
     .replace(/The user avoids/g, 'You avoid')

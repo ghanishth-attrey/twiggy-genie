@@ -57,7 +57,7 @@ export const NOISE = new Set(
     'filling hearty heavy proper choose pick decide surprise suggest suggestion recommendation once ignore ' +
     'forget allergy allergies allergic rule rules fine ok okay sure yes no not do dont don ll re ve you ' +
     'your yourself anyway total altogether overall ask asking asked right immediately soon straight away directly ' +
-    'actually maybe perhaps confirm confirmation ' +
+    'actually maybe perhaps confirm confirmation hmm hm umm um uh oh well wait instead else other another more also does contain contains ' +
     // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
     'friend friends family party team group guest guests everyone together better whole carry hurry price ' +
     'prices tried dried chill button larger chart charts hum hume ise isko yeh ye sabse aaj abhi raat ' +
@@ -319,7 +319,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   take(/(?:₹|\brs\.?|\binr)\s*(\d{2,5})\b/, 'price', m => (out.maxPrice ??= Number(m[1])));
 
   take(
-    /\b(not (too |very |so )?(spicy|hot)|less spicy|non[ -]?spicy|no spice|mild|milder|light|bland|kam (teekha|tikha|mirchi))\b/,
+    /\b(not (too |very |so )?(spicy|hot)|less spicy|less hot|non[ -]?spicy|no spice|too (?:spicy|hot)|mild|milder|mildest|light|lighter|lightest|bland|kam (teekha|tikha|mirchi))\b/,
     'spice',
     () => {
       out.spice = 'mild';
@@ -338,10 +338,14 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
       out.anyPrice = true;
     },
   );
-  take(/\b(cheap|cheapest|budget|affordable|lowest price|sasta)\b/, 'sort', () => {
-    out.sort ??= 'cheapest';
-  });
-  take(/\b(fastest|quickest|soonest)\b/, 'sort', () => {
+  take(
+    /\b(cheap|cheaper|cheapest|less expensive|too (?:expensive|costly|pricey)|mehe?nga|budget|affordable|lowest price|sast[aei])\b/,
+    'sort',
+    () => {
+      out.sort ??= 'cheapest';
+    },
+  );
+  take(/\b(faster|fastest|quicker|quickest|sooner|soonest)\b/, 'sort', () => {
     out.sort ??= 'fastest';
   });
   take(/\b(best|top|highest|highly)[ -]?rated\b/, 'sort', () => {

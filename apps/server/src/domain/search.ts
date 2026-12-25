@@ -155,11 +155,15 @@ interface Row {
   text: number;
 }
 
-/** One dish can win twice ("Here soonest, costs least"). Spare places go to a different dish that is still good. */
+/**
+ * One dish can win twice ("Here soonest, costs least"). Spare places go to a different dish that is still good.
+ * What was asked for comes first: assistants pack the first pick, so "the cheapest" must lead with the cheapest.
+ */
 function pickThree(
   matches: Row[],
   history: ReadonlyMap<string, number>,
   order: Record<Sort, (a: Row, b: Row) => number>,
+  asked: Sort,
 ) {
   const picks: { row: Row; label: string }[] = [],
     base = (r: Row) => plainName(r.dish.name);
@@ -168,16 +172,18 @@ function pickThree(
     if (already) already.label += `, ${label.toLowerCase()}`;
     else if (row && picks.length < 3) picks.push({ row, label });
   };
+  const winners = [
+      ['rating', 'Best rated'],
+      ['fastest', 'Here soonest'],
+      ['cheapest', 'Costs least'],
+    ] as const,
+    win = ([by, label]: (typeof winners)[number]) => add([...matches].sort(order[by])[0], label);
+  winners.filter(([by]) => by === asked).forEach(win);
   add(
     matches.filter(r => history.has(r.dish.id)).sort((a, b) => history.get(b.dish.id)! - history.get(a.dish.id)!)[0],
     'Your usual',
   );
-  for (const [by, label] of [
-    ['rating', 'Best rated'],
-    ['fastest', 'Here soonest'],
-    ['cheapest', 'Costs least'],
-  ] as const)
-    add([...matches].sort(order[by])[0], label);
+  winners.filter(([by]) => by !== asked).forEach(win);
   for (const r of matches) if (!picks.some(p => base(p.row) === base(r))) add(r, 'Something different');
   for (const r of matches) if (!picks.some(p => p.row === r)) add(r, 'Also a good match');
   return picks;
@@ -291,7 +297,17 @@ export function search(
     cheapest: (a, b) => a.dish.price - b.dish.price || score(b) - score(a),
     rating: (a, b) => b.dish.rating - a.dish.rating || score(b) - score(a),
   };
-  matches.sort(order[f.sort]);
+  /** "Masala dosa" is the whole name of one dish and part of "Mysore Masala Dosa". Whoever says it means the first. */
+  const called = (words: string[]) => {
+    const all = new Set(words);
+    return (r: Row) => tokens(r.dish.name.replace(/\(.*\)/, '')).every(w => all.has(w));
+  };
+  const first =
+    (is: (r: Row) => boolean, then: (a: Row, b: Row) => number) =>
+    (a: Row, b: Row): number =>
+      Number(is(b)) - Number(is(a)) || then(a, b);
+  const byName = called(u.words);
+  matches.sort(first(byName, order[f.sort]));
   const toCard = (r: Row) => card(r.dish, r.restaurant, profile, history.get(r.dish.id) ?? 0);
 
   const kitchen = (g: Row[]) => {
@@ -320,19 +336,22 @@ export function search(
     const total = (set: Row[]) => set.reduce((n, r) => n + r.dish.price, 0),
       sum = (set: Row[]) => set.reduce((n, r) => n + score(r), 0),
       slowest = (set: Row[]) => Math.max(...set.map(r => r.eta));
-    const sets = (by: Sort) =>
+    const exact = parts.map(p => called(p.words)),
+      exactly = (set: Row[]) => set.filter((r, i) => exact[i]!(r)).length;
+    const sets = (sorted: (part: number) => (a: Row, b: Row) => number) =>
       city
-        .map(k => open.flatMap(list => list.filter(r => r.restaurant === k).sort(order[by])[0] ?? []))
+        .map(k => open.flatMap((list, i) => list.filter(r => r.restaurant === k).sort(sorted(i))[0] ?? []))
         .filter(set => set.length === parts.length);
-    const cheapest = sets('cheapest'),
+    const cheapest = sets(() => order.cheapest),
       // The usual budget holds here too, unless no kitchen can do it for that.
       limit = f.maxPrice ?? (cheapest.some(set => total(set) <= (usual ?? 0)) ? usual : undefined),
       affordable = (set: Row[]) => limit === undefined || total(set) <= limit;
-    const best = sets(f.sort)
+    const best = sets(i => first(exact[i]!, order[f.sort]))
       .map(set => (affordable(set) ? set : cheapest.find(c => c[0]!.restaurant === set[0]!.restaurant)!))
       .filter(affordable)
       .sort(
         (a, b) =>
+          exactly(b) - exactly(a) ||
           (f.sort === 'cheapest' ? total(a) - total(b) : f.sort === 'fastest' ? slowest(a) - slowest(b) : 0) ||
           sum(b) - sum(a),
       );
@@ -375,7 +394,11 @@ export function search(
     }
   }
 
-  const picks = pickThree(matches, history, order).map(({ row, label }) => ({ ...toCard(row), label }));
+  const exactly = matches.filter(byName);
+  const picks = pickThree(exactly.length ? exactly : matches, history, order, f.sort).map(({ row, label }) => ({
+    ...toCard(row),
+    label,
+  }));
 
   const groups = new Map<string, Row[]>();
   for (const r of matches) {
@@ -431,7 +454,11 @@ export function search(
         hints.push(`the soonest takes ${Math.min(...safe.map(r => r.eta))} minutes`);
       if (f.maxPrice !== undefined && !safe.some(fits.price))
         hints.push(`the cheapest comes to ${inr(Math.min(...safe.map(cost)))}`);
-      message = `${safe.length} safe ${safe.length === 1 ? 'dish matches' : 'dishes match'} ${label}, but not every limit${hints.length ? `: ${hints.join(' and ')}` : ''}.`;
+      const one = safe.length === 1,
+        some = `${safe.length} safe ${one ? 'dish' : 'dishes'}`,
+        there =
+          label === 'dishes' ? `There ${one ? 'is' : 'are'} ${some}` : `${some} ${one ? 'matches' : 'match'} ${label}`;
+      message = `${there}, but none within every limit${hints.length ? `: ${hints.join(' and ')}` : ''}.`;
     }
     const number = u.missingRestaurant?.match(/\d+$/)?.[0],
       similar = number ? city.find(r => r.name.endsWith(` ${number}`)) : undefined;

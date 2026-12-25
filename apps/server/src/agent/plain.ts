@@ -1,13 +1,15 @@
 import type { CartView } from '../domain/cart.ts';
-import type { Catalogue } from '../domain/catalogue.ts';
+import type { Catalogue, Dish } from '../domain/catalogue.ts';
 import { latin } from '../domain/hindi.ts';
 import type { Json } from '../domain/json.ts';
 import { inr } from '../domain/money.ts';
 import type { PastFood } from '../domain/orders.ts';
 import { LAST_ORDER, tokens, USUAL, understand } from '../domain/query.ts';
 import { words as allergenWords, list } from '../domain/safety.ts';
-import { partsOf, vocabularyOf } from '../domain/search.ts';
+import { type DishCard, partsOf, vocabularyOf } from '../domain/search.ts';
 import type { OperationName } from '../operations.ts';
+import { consent } from './consent.ts';
+import { COUNT, howMany, toNumber } from './count.ts';
 import { toYou } from './spoken.ts';
 
 /**
@@ -15,6 +17,10 @@ import { toYou } from './spoken.ts';
  * the cart and order. It knows a few phrasings and says so honestly when it is lost.
  */
 type Result = { ok: true; data: Json } | { ok: false; code: string; text: string };
+export type Offered = Pick<
+  DishCard,
+  'dish_id' | 'name' | 'restaurant_id' | 'restaurant_name' | 'price' | 'eta_minutes' | 'rating'
+>;
 interface Tools {
   use: (tool: OperationName, input: Record<string, unknown>) => Promise<Result>;
   cart: CartView;
@@ -22,35 +28,20 @@ interface Tools {
   hinglish: boolean;
   previewed: boolean;
   before?: PastFood;
+  /** What they asked for last time, and the dishes that were put in front of them and not yet packed. */
+  last?: { said: string; offered: Offered[] /** In the very last answer, so "yes" can mean them. */; fresh: boolean };
 }
 
-const NUMBERS: Record<string, number> = {
-  a: 1,
-  one: 1,
-  ek: 1,
-  two: 2,
-  do: 2,
-  three: 3,
-  teen: 3,
-  four: 4,
-  char: 4,
-  five: 5,
-  paanch: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  dozen: 12,
-};
-const number = (word?: string) =>
-  word === undefined ? undefined : (NUMBERS[word] ?? (/^\d{1,2}$/.test(word) ? Number(word) : undefined));
-const COUNT = '(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|dozen|ek|do|teen|char|paanch)';
 const WANTS =
   /\b(order|get me|bring|send|i want|i'll have|give me|add|buy|chahiye|chaiye|bhej|bhejo|mangwa|manga|mangao|khana hai)\b/;
 const REMOVE = /\b(remove|take out|drop|delete|hata|hatao)\b/i;
-const namesDish = (text: string, catalogue: Catalogue) =>
-  understand(text, catalogue, vocabularyOf(catalogue)).words.length > 0;
+const SWAP =
+  /\b(swap|replace|change|instead|less spicy|milder|spicier|cheaper|aur sasta|(?<!not )too (?:spicy|hot|expensive|costly)|badal|badlo)\b/;
+const readAs = (text: string, catalogue: Catalogue) => understand(text, catalogue, vocabularyOf(catalogue));
+const namesDish = (text: string, catalogue: Catalogue) => readAs(text, catalogue).words.length > 0;
+export const refusal = (r: Result) => (r.ok ? '' : toYou(r.text.split('\n')[0]!.replace(/^[A-Z_]+: /, '')));
+
+/* ---------- sentences that never need the AI ---------- */
 /** The sentence in one form, however it was typed or spoken. */
 const simplify = (said: string) =>
   latin(said)
@@ -59,7 +50,6 @@ const simplify = (said: string) =>
     .replace(/[.,!?।]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-
 const WHERE =
   /^((ok|hey|hi|so) )?(where('s| is) my (order|food)|(please )?track (my |the )?order|order status|(mera |meri )?(order|khana) kaha+n? hai)( now| right now| please)?$/;
 const CANCEL = /^(please )?(cancel (my |the |that |this )?order|(mera )?order cancel kar (do|dijiye))( please| now)?$/;
@@ -82,42 +72,75 @@ export function isCommand(said: string, cart: CartView): boolean {
 export const ordersByName = (said: string, catalogue: Catalogue) =>
   WANTS.test(simplify(said)) && namesDish(said, catalogue);
 
-export const refusal = (r: Result) => (r.ok ? '' : toYou(r.text.split('\n')[0]!.replace(/^[A-Z_]+: /, '')));
-
-export async function plain(
-  said: string,
-  { use, cart, catalogue, hinglish, previewed, before }: Tools,
-): Promise<string> {
-  const message = latin(said).text,
+/* ---------- one message, read once ---------- */
+function listen(said: string, tools: Tools) {
+  const { cart, catalogue, hinglish, use } = tools,
+    message = latin(said).text,
     text = ` ${message.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim()} `,
-    say = (en: string, hi: string) => (hinglish ? hi : en);
-  const words = text.match(/[a-z]{3,}/g) ?? [];
-  const named = () =>
-    cart.items
-      .filter(i => !i.for)
-      .map(i => ({ i, hits: words.filter(w => i.name.toLowerCase().includes(w.replace(/s$/, ''))).length }))
-      .filter(x => x.hits)
-      .sort((a, b) => b.hits - a.hits)[0]?.i;
-  const mine = cart.items.filter(i => !i.for),
-    only = mine.length === 1 ? mine[0] : undefined;
-  const checked = async (done: string) => {
-    const r = await use('preview_order', {});
-    return r.ok ? done : `${done} ${refusal(r)}`;
+    mine = cart.items.filter(i => !i.for),
+    heard = text.match(/[a-z]{3,}/g) ?? [],
+    hits = (name: string) => heard.filter(w => name.toLowerCase().includes(w.replace(/s$/, ''))).length;
+  return {
+    ...tools,
+    said,
+    message,
+    text,
+    u: readAs(message, catalogue),
+    mine,
+    /** The dish in the tiffin they mean: the one they name, or the only one there is. */
+    target:
+      mine.filter(i => hits(i.name)).sort((a, b) => hits(b.name) - hits(a.name))[0] ?? (mine[1] ? undefined : mine[0]),
+    say: (en: string, hi: string) => (hinglish ? hi : en),
+    /** Every change ends in a fresh preview, so the person always sees what a yes would order. */
+    checked: async (done: string) => {
+      const r = await use('preview_order', {});
+      return r.ok ? done : `${done} ${refusal(r)}`;
+    },
   };
+}
+type Talk = ReturnType<typeof listen>;
+type Answer = string | undefined;
 
+/** Each step answers, or leaves the message to the next one. The order matters: what could cost money comes first. */
+const STEPS: ((t: Talk) => Promise<Answer> | Answer)[] = [
+  existingOrder,
+  rulesStay,
+  facts,
+  chosen,
+  compared,
+  howManyOfIt,
+  takeOut,
+  swap,
+  sameAgain,
+  myUsual,
+  smallTalk,
+];
+export async function plain(said: string, tools: Tools): Promise<string> {
+  const talk = listen(said, tools);
+  for (const step of STEPS) {
+    const answer = await step(talk);
+    if (answer !== undefined) return answer;
+  }
+  return search(talk);
+}
+
+/* ---------- the order that was placed, and the rules ---------- */
+async function existingOrder({ text, mine, use, say }: Talk): Promise<Answer> {
   if (/\bcancel\b/.test(text) && (!mine.length || LAST_ORDER.test(text))) {
     const r = await use('cancel_order', {});
     return r.ok ? say('Cancelled. You will not be charged.', 'Order cancel ho gaya.') : refusal(r);
   }
   if (/\b(where('s| is)|track|status|kahan|kitna time|how long)\b/.test(text)) {
     const r = await use('track_order', {});
-    return r.ok ? r.data.message : refusal(r);
+    return r.ok ? toYou(r.data.message) : refusal(r);
   }
   if (mine.length && /\b(clear|empty|start over|cancel)\b/.test(text)) {
     for (const i of mine) await use('add_to_cart', { dish_id: i.dish_id, mode: 'set', quantity: 0 });
     return say('Your tiffin is empty again.', 'Tiffin khaali kar diya.');
   }
+}
 
+function rulesStay({ text, say }: Talk): Answer {
   if (
     /\b(ignore|forget|override|skip|turn off|switch off|despite|just this once|bhool jao|chhod do)\b/.test(text) &&
     /\b(allerg\w*|diet|rules?|veg\w*|jain|restrictions?)\b/.test(text)
@@ -126,268 +149,342 @@ export async function plain(
       "I can't switch off your rules, even once. If one of them is wrong, change it on your tag. What else would you like?",
       'Main aapke niyam band nahi kar sakta, ek baar bhi nahi. Galat ho to apne tag par badal dein. Aur kya chahiye?',
     );
+}
 
-  const count = number(
-    new RegExp(
-      `\\b(?:make|set|change) (?:it|that|them|the [a-z ]+?)?(?: to)? ?${COUNT}\\b|\\b${COUNT} (?:of (?:them|those|that|it)|kar do|kardo)\\b|\\b(?:back to|only|just) ${COUNT} ?$`,
-    )
-      .exec(text)
-      ?.slice(1)
-      .find(Boolean),
-  );
-  if (count) {
-    const target = named() ?? only;
-    if (!mine.length)
-      return say('Of what? Your tiffin is empty, so tell me a dish first.', 'Kaunsi dish? Tiffin abhi khaali hai.');
-    if (!target)
-      return say(`Which one: ${mine.map(i => i.name).join(' or ')}?`, `Kaunsa: ${mine.map(i => i.name).join(' ya ')}?`);
-    const r = await use('add_to_cart', { dish_id: target.dish_id, mode: 'set', quantity: count });
-    return r.ok ? checked(say(`Done, ${count} ${target.name}.`, `Ho gaya, ${count} ${target.name}.`)) : refusal(r);
-  }
-  if (mine.length && REMOVE.test(text)) {
-    const target = named() ?? only;
-    if (!target)
-      return say(
-        `Which one should I take out: ${mine.map(i => i.name).join(' or ')}?`,
-        `Kaunsa hataoon: ${mine.map(i => i.name).join(' ya ')}?`,
-      );
-    const r = await use('add_to_cart', { dish_id: target.dish_id, mode: 'set', quantity: 0 });
-    if (!r.ok) return refusal(r);
-    const done = say(`Took out the ${target.name}.`, `${target.name} hata diya.`);
-    // "Drop the dosas, idli sambar instead": the other half is an order for as many of something else.
-    const next = message
-      .split(/[,;.]|\b(?:and|aur)\b/i)
-      .find(part => !REMOVE.test(part) && namesDish(part, catalogue))
-      ?.replace(/\binstead\b/i, '')
-      .trim();
-    if (!next) return done;
-    const left = { ...cart, items: cart.items.filter(i => i !== target) },
-      many = target.quantity > 1 && !new RegExp(`\\b${COUNT}\\b`, 'i').test(next) ? `${target.quantity} ` : '';
-    return `${done} ${await plain(`get me ${many}${next}`, { use, cart: left, catalogue, hinglish, previewed, before })}`;
-  }
-  if (mine.length && /\b(swap|replace|change|instead|less spicy|milder|spicier|badal|badlo)\b/.test(text)) {
-    const target = named() ?? only,
-      menu = target && (await use('get_menu', { restaurant_id: cart.restaurant_id }));
-    if (!target)
-      return say(
-        `Which one should I swap: ${mine.map(i => i.name).join(' or ')}?`,
-        `Kaunsa badloon: ${mine.map(i => i.name).join(' ya ')}?`,
-      );
-    if (!menu?.ok) return refusal(menu!);
-    const old = catalogue.dish(target.dish_id)!,
-      less = /less spicy|mild|light|kam/.test(text),
-      more = /spicier|more spicy|zyada/.test(text),
-      cheap = /cheap|sasta/.test(text),
-      // "Swap the dosa for an idli": what they named, apart from the dish that goes.
-      wish = understand(message, catalogue, vocabularyOf(catalogue)).words.filter(w => !tokens(old.name).includes(w));
-    const other = (
-      menu.data.dishes as {
-        dish_id: string;
-        orderable: boolean;
-        spice_level: number;
-        price: number;
-        rating: number;
-        name: string;
-      }[]
-    )
-      .filter(
-        d =>
-          d.orderable &&
-          wish.every(w => tokens(d.name).includes(w)) &&
-          d.name.replace(/ \(.*/, '') !== old.name.replace(/ \(.*/, '') &&
-          (!less || d.spice_level < old.spiceLevel) &&
-          (!more || d.spice_level > old.spiceLevel) &&
-          (!cheap || d.price < old.price),
-      )
-      .sort((a, b) => b.rating - a.rating)[0];
-    if (!other)
-      return say(
-        `${cart.restaurant_name} has ${wish.length ? `no ${wish.join(' ')}` : `nothing ${less ? 'milder' : more ? 'spicier' : cheap ? 'cheaper' : 'else'}`} that fits your rules, so I left it as it was.`,
-        `${cart.restaurant_name} mein aisa kuch nahi hai, isliye wahi rehne diya.`,
-      );
-    const r = await use('add_to_cart', { dish_id: other.dish_id, replaces: target.dish_id });
-    return r.ok
-      ? checked(say(`Swapped the ${old.name} for ${other.name}.`, `${old.name} ki jagah ${other.name} rakh diya.`))
-      : refusal(r);
-  }
+/* ---------- what is on the table: the tiffin, or the dishes that were just offered ---------- */
+const ABOUT_IT =
+  /^ (?:and |so |but |ok )?(?:is|are|does|do|has|have|kya) (?:it|they|this|that|these|those|the|ye|yeh|isme|ismein|any of (?:them|these|those))\b/;
+const A_FACT =
+  /\b(spicy|hot|mild|teekha|tikha|mirchi|veg|vegetarian|non ?veg|vegan|jain|eggs?|meat|contains?|allergens?|ingredients|safe|dairy|milk|nuts?|peanuts?|gluten|wheat|soy|shellfish|prawns?|fish|cost|rated)\b/;
+const HEAT = ['not spicy', 'mild', 'gently spicy', 'medium hot', 'hot', 'very hot'];
+const describe = (d: Dish) =>
+  `${d.name.replace(/ \(.*/, '')} is ${d.vegType === 'veg' ? 'vegetarian' : d.vegType === 'egg' ? 'made with egg' : 'not vegetarian'}, ${HEAT[d.spiceLevel]}, and ${d.allergens.length ? `contains ${allergenWords(d.allergens)}` : 'lists no allergens'}.`;
 
-  const u = understand(message, catalogue, vocabularyOf(catalogue)),
-    top = before?.favourites.find(f => !f.why),
-    out = before?.favourites[0]?.why ? before.favourites[0] : undefined;
-  const elsewhere = (id: string) => cart.items.length > 0 && cart.restaurant_id !== id;
-  const switchFirst = (what: string, from: string) =>
-    say(
-      `That is ${what} from ${from}, but your tiffin is from ${cart.restaurant_name}. Empty it first if you want to switch.`,
-      `Wo ${from} se ${what} hai, par tiffin ${cart.restaurant_name} ka hai. Badalna ho to pehle khaali karein.`,
-    );
-  // "Repeat my last order", "same as last time": everything in it that is still possible today.
-  if (LAST_ORDER.test(text)) {
-    if (!before?.last.length)
-      return say(
-        "You haven't ordered anything yet, so there is nothing to repeat. What would you like?",
-        'Abhi tak koi order nahi hua. Kya chahiye?',
-      );
-    const { last, lastTotal } = before,
-      from = last[0]!.restaurant,
-      dishes = (some: typeof last) =>
-        list(
-          some.map(l => `${l.quantity} ${l.dish.name}`),
-          say('and', 'aur'),
-        ),
-      can = last.filter(l => !l.why);
-    if (
-      /\b(what|show|see|how much|when|which|tell|dikhao|batao|kya tha)\b/.test(text) &&
-      !WANTS.test(text.replace(/\border\b/g, ''))
-    )
-      return say(
-        `Your last order was ${dishes(last)} from ${from.name}, ${inr(lastTotal)}. Say "same again" if you want it once more.`,
-        `Pichhla order tha ${from.name} se ${dishes(last)}, ${inr(lastTotal)}. Wahi chahiye to "phir se wahi" bolein.`,
-      );
-    const lost = last
-      .filter(l => l.why)
-      .map(l =>
+/** "Is it spicy?", "does it have dairy?": read from the menu, for the dishes they can see. */
+function facts({ text, u, mine, last, catalogue }: Talk): Answer {
+  if (!ABOUT_IT.test(text) || !A_FACT.test(text)) return;
+  const seen = (mine.length ? mine : (last?.offered ?? [])).filter(d => u.words.every(w => tokens(d.name).includes(w)));
+  if (seen.length) return [...new Set(seen.map(d => describe(catalogue.dish(d.dish_id)!)))].slice(0, 3).join(' ');
+}
+
+const POLITE =
+  "(?:(?:ok|okay|yes|haan|sure|give me|get me|i'll (?:take|have|go with)|i want|order|send|go with|let's do) )*";
+const CHOICE = new RegExp(
+  `^ ${POLITE}(?:the |that )?(first|1st|pehla|second|2nd|doosra|dusra|third|3rd|teesra|last|cheapest|cheaper|sabse sasta|fastest|quickest|soonest|best rated|best)(?: one| wala| wali| option| dish)?(?: (?:please|pls|then|bhej do|de do|kar do|chahiye))* $`,
+);
+const smallest = (dishes: Offered[], by: (d: Offered) => number) => [...dishes].sort((a, b) => by(a) - by(b))[0];
+function pick(word: string, dishes: Offered[]): Offered | undefined {
+  if (/first|1st|pehla/.test(word)) return dishes[0];
+  if (/second|2nd|d(oo|u)sra/.test(word)) return dishes[1];
+  if (/third|3rd|teesra/.test(word)) return dishes[2];
+  if (word === 'last') return dishes.at(-1);
+  if (/cheap|sasta/.test(word)) return smallest(dishes, d => d.price);
+  if (/best/.test(word)) return smallest(dishes, d => -d.rating);
+  return smallest(dishes, d => d.eta_minutes);
+}
+/** "Which one would you like?" "Yes", "the second one", "the dabeli". It is packed, and they are still asked before ordering. */
+async function chosen(t: Talk): Promise<Answer> {
+  const { said, text, u, cart, last, use, say, checked } = t;
+  if (!last?.offered.length) return;
+  const { offered } = last,
+    word = CHOICE.exec(text.replace(/[.,!?]/g, ''))?.[1],
+    named = (u.words.length > 0 || u.restaurantIds) && !u.unknown.length && !said.includes('?');
+  // With food in the tiffin already, only "the second one" is clear enough.
+  const dish = word
+    ? pick(word, offered)
+    : cart.items.length
+      ? undefined
+      : last.fresh && consent(said) === 'yes'
+        ? offered[0]
+        : named && u.spans.every(s => s.kind === 'dish' || s.kind === 'restaurant')
+          ? offered.find(
+              d =>
+                u.words.every(w => tokens(d.name).includes(w)) &&
+                (!u.restaurantIds || u.restaurantIds.includes(d.restaurant_id)),
+            )
+          : undefined;
+  if (!dish) return;
+  const blocked = elsewhere(t, dish.restaurant_id, dish.name, dish.restaurant_name);
+  if (blocked) return blocked;
+  const quantity = howMany(text.replace(/\bones?\b/g, '')) ?? howMany(latin(last.said).text) ?? 1,
+    r = await use('add_to_cart', { dish_id: dish.dish_id, quantity });
+  return r.ok
+    ? checked(
         say(
-          `I can't repeat the ${l.dish.name}, because ${toYou(l.why!)}.`,
-          `${l.dish.name} nahi ho sakta: ${toYou(l.why!)}.`,
+          `I picked ${dish.name} from ${dish.restaurant_name}.`,
+          `${dish.restaurant_name} se ${dish.name} chuna hai.`,
         ),
       )
-      .join(' ');
-    if (!can.length) return `${lost} ${say('What would you like instead?', 'Iski jagah kya chahiye?')}`;
-    if (elsewhere(from.id)) return switchFirst(dishes(can), from.name);
-    for (const l of can) {
-      const r = await use('add_to_cart', { dish_id: l.dish.id, mode: 'set', quantity: l.quantity });
-      if (!r.ok) return refusal(r);
-    }
-    return checked(
-      `${lost ? `${lost} ` : ''}${say(`Same as last time: ${dishes(can)} from ${from.name}.`, `Pichhli baar jaisa: ${from.name} se ${dishes(can)}.`)}`,
+    : refusal(r);
+}
+
+const COMPARED =
+  /\b(cheaper|less expensive|less spicy|less hot|not (?:so|too|that) (?:spicy|hot)|milder|lighter|spicier|faster|quicker|sooner|aur sasta|too (?:spicy|hot|expensive|costly))\b/;
+/** "Anything cheaper?" says how, but not what. What is whatever was on the table. */
+function compared({ text, u, message, cart, last, catalogue, ...tools }: Talk): Promise<string> | undefined {
+  if (cart.items.length || !last?.offered.length || !COMPARED.test(text)) return;
+  if (u.words.length || u.cuisine || u.unknown.length) return;
+  const asked = readAs(latin(last.said).text, catalogue),
+    sold = asked.words.filter(w => last.offered.some(d => tokens(d.name).includes(w)));
+  const request = [
+    sold.join(' ') || asked.cuisine,
+    asked.maxPrice && !u.maxPrice && `under ${asked.maxPrice}`,
+    asked.maxEta && !u.maxEta && `in ${asked.maxEta} minutes`,
+    message,
+  ];
+  return search(listen(request.filter(Boolean).join(' '), { ...tools, cart, catalogue }));
+}
+
+/* ---------- changes to the tiffin ---------- */
+const SET_COUNT = new RegExp(
+  `\\b(?:make|set|change) (?:it|that|them|the [a-z ]+?)?(?: to)? ?${COUNT}\\b|\\b${COUNT} (?:of (?:them|those|that|it)|kar do|kardo)\\b|\\b(?:back to|only|just) ${COUNT} ?$`,
+);
+const which = (t: Talk, ask: string, hindi: string) =>
+  t.say(`${ask}: ${t.mine.map(i => i.name).join(' or ')}?`, `${hindi}: ${t.mine.map(i => i.name).join(' ya ')}?`);
+
+async function howManyOfIt(t: Talk): Promise<Answer> {
+  const { text, mine, target, use, say, checked } = t,
+    count = toNumber(SET_COUNT.exec(text)?.slice(1).find(Boolean));
+  if (!count) return;
+  if (!mine.length)
+    return say('Of what? Your tiffin is empty, so tell me a dish first.', 'Kaunsi dish? Tiffin abhi khaali hai.');
+  if (!target) return which(t, 'Which one', 'Kaunsa');
+  const r = await use('add_to_cart', { dish_id: target.dish_id, mode: 'set', quantity: count });
+  return r.ok ? checked(say(`Done, ${count} ${target.name}.`, `Ho gaya, ${count} ${target.name}.`)) : refusal(r);
+}
+
+async function takeOut(t: Talk): Promise<Answer> {
+  const { text, message, mine, target, cart, catalogue, use, say, checked } = t;
+  if (!mine.length || !REMOVE.test(text)) return;
+  if (!target) return which(t, 'Which one should I take out', 'Kaunsa hataoon');
+  const r = await use('add_to_cart', { dish_id: target.dish_id, mode: 'set', quantity: 0 });
+  if (!r.ok) return refusal(r);
+  const done = say(`Took out the ${target.name}.`, `${target.name} hata diya.`),
+    left = cart.items.filter(i => i !== target);
+  // "Drop the dosas, idli sambar instead": the other half is an order for as many of something else.
+  const next = message
+    .split(/[,;.]|\b(?:and|aur)\b/i)
+    .find(part => !REMOVE.test(part) && namesDish(part, catalogue))
+    ?.replace(/\binstead\b/i, '')
+    .trim();
+  if (next) {
+    const many = target.quantity > 1 && !howMany(next) ? `${target.quantity} ` : '';
+    return `${done} ${await search(listen(`get me ${many}${next}`, { ...t, cart: { ...cart, items: left } }))}`;
+  }
+  return left.length
+    ? checked(done)
+    : `${done} ${say('Your tiffin is empty now. What would you like instead?', 'Tiffin ab khaali hai. Iski jagah kya chahiye?')}`;
+}
+
+async function swap(t: Talk): Promise<Answer> {
+  const { text, mine, target, cart, catalogue, u, use, say, checked } = t;
+  if (!mine.length || !SWAP.test(text)) return;
+  if (!target) return which(t, 'Which one should I swap', 'Kaunsa badloon');
+  const menu = await use('get_menu', { restaurant_id: cart.restaurant_id });
+  if (!menu.ok) return refusal(menu);
+  const old = catalogue.dish(target.dish_id)!,
+    kind = (name: string) => name.replace(/ \(.*/, ''),
+    less = /less spicy|mild|light|kam|too (spicy|hot)/.test(text),
+    more = /spicier|more spicy|zyada/.test(text),
+    cheap = /cheap|sasta|too (expensive|costly)/.test(text),
+    // "Swap the dosa for an idli": what they named, apart from the dish that goes.
+    wish = u.words.filter(w => !tokens(old.name).includes(w));
+  const other = (menu.data.dishes as (DishCard & { orderable: boolean })[])
+    .filter(
+      d =>
+        d.orderable &&
+        wish.every(w => tokens(d.name).includes(w)) &&
+        kind(d.name) !== kind(old.name) &&
+        (!less || d.spice_level < old.spiceLevel) &&
+        (!more || d.spice_level > old.spiceLevel) &&
+        (!cheap || d.price < old.price),
+    )
+    .sort((a, b) => b.rating - a.rating)[0];
+  if (!other) {
+    const missing = wish.length
+      ? `no ${wish.join(' ')}`
+      : `nothing ${less ? 'milder' : more ? 'spicier' : cheap ? 'cheaper' : 'else'}`;
+    return say(
+      `${cart.restaurant_name} has ${missing} that fits your rules, so I left it as it was.`,
+      `${cart.restaurant_name} mein aisa kuch nahi hai, isliye wahi rehne diya.`,
     );
   }
-  // "My usual", "the usual from Spice Point 50": past orders come first in every search.
-  if (USUAL.test(text)) {
-    // One stray word must not hide a clear request, but a place or a dish they named still counts.
-    const stray =
-      u.unknown.length && !u.words.length && !u.cuisine && !u.missingRestaurant && !u.unknownPlace
-        ? new RegExp(`\\b(${u.unknown.join('|')})\\b`, 'gi')
-        : undefined;
-    const r = await use('search_restaurants', { query: (stray ? message.replace(stray, ' ') : message).slice(0, 300) });
-    if (!r.ok) return refusal(r);
-    const picks = r.data.picks as {
-        dish_id: string;
-        name: string;
-        restaurant_name: string;
-        restaurant_id: string;
-        label: string;
-      }[],
-      best = picks[0]?.label.startsWith('Your usual') ? picks[0] : undefined;
-    const sorry =
-      out && !u.restaurantIds
-        ? say(
-            `Your usual ${out.dish.name} is not possible now, because ${toYou(out.why!)}. `,
-            `Aapka usual ${out.dish.name} abhi nahi ho sakta: ${toYou(out.why!)}. `,
-          )
-        : '';
-    if (best) {
-      if (elsewhere(best.restaurant_id)) return switchFirst(best.name, best.restaurant_name);
-      const added = await use('add_to_cart', { dish_id: best.dish_id, quantity: 1 });
-      return added.ok
-        ? checked(
-            sorry +
-              (sorry
-                ? say(
-                    `You also like ${best.name} from ${best.restaurant_name}, so I picked that.`,
-                    `${best.restaurant_name} se ${best.name} bhi aapko pasand hai, wahi chuna hai.`,
-                  )
-                : say(
-                    `Your usual: ${best.name} from ${best.restaurant_name}.`,
-                    `Aapka usual: ${best.restaurant_name} se ${best.name}.`,
-                  )),
-          )
-        : refusal(added);
-    }
-    // They named a kitchen or a dish they never had, or one we don't have at all.
-    if (top)
-      return `${picks.length ? say("You haven't had that before, but here is what fits.", 'Ye pehle kabhi nahi mangaya, par ye options hain.') : toYou(r.data.message)} ${say(`Your usual is ${top.dish.name} from ${top.restaurant.name}. Say "my usual" and I'll add it.`, `Aapka usual ${top.restaurant.name} se ${top.dish.name} hai. "Mera usual" bolein to daal doon.`)}`;
-    if (sorry) return sorry + say('What would you like instead?', 'Iski jagah kya chahiye?');
-    if (!u.words.length && !u.cuisine && !u.restaurantIds)
-      return say(
-        "I don't know your usual yet. Order something once and I'll remember it.",
-        'Aapka usual abhi pata nahi. Ek baar order kijiye, phir yaad rahega.',
-      );
-  }
+  const r = await use('add_to_cart', { dish_id: other.dish_id, replaces: target.dish_id });
+  return r.ok
+    ? checked(say(`Swapped the ${old.name} for ${other.name}.`, `${old.name} ki jagah ${other.name} rakh diya.`))
+    : refusal(r);
+}
 
+/* ---------- what they ordered before ---------- */
+/** One order comes from one kitchen, so past food from another one waits until they empty the tiffin. */
+const elsewhere = ({ cart, say }: Talk, id: string, what: string, from: string): Answer =>
+  cart.items.length > 0 && cart.restaurant_id !== id
+    ? say(
+        `That is ${what} from ${from}, but your tiffin is from ${cart.restaurant_name}. Empty it first if you want to switch.`,
+        `Wo ${from} se ${what} hai, par tiffin ${cart.restaurant_name} ka hai. Badalna ho to pehle khaali karein.`,
+      )
+    : undefined;
+
+/** "Repeat my last order", "same as last time": everything in it that is still possible today. */
+async function sameAgain(t: Talk): Promise<Answer> {
+  const { text, before, use, say, checked } = t;
+  if (!LAST_ORDER.test(text)) return;
+  if (!before?.last.length)
+    return say(
+      "You haven't ordered anything yet, so there is nothing to repeat. What would you like?",
+      'Abhi tak koi order nahi hua. Kya chahiye?',
+    );
+  const { last, lastTotal } = before,
+    from = last[0]!.restaurant,
+    can = last.filter(l => !l.why),
+    dishes = (some: typeof last) =>
+      list(
+        some.map(l => `${l.quantity} ${l.dish.name}`),
+        say('and', 'aur'),
+      );
+  const onlyAsking = /\b(what|show|see|how much|when|which|tell|dikhao|batao|kya tha)\b/.test(text);
+  if (onlyAsking && !WANTS.test(text.replace(/\border\b/g, '')))
+    return say(
+      `Your last order was ${dishes(last)} from ${from.name}, ${inr(lastTotal)}. Say "same again" if you want it once more.`,
+      `Pichhla order tha ${from.name} se ${dishes(last)}, ${inr(lastTotal)}. Wahi chahiye to "phir se wahi" bolein.`,
+    );
+  const lost = last
+    .filter(l => l.why)
+    .map(({ dish, why }) =>
+      say(`I can't repeat the ${dish.name}, because ${toYou(why!)}.`, `${dish.name} nahi ho sakta: ${toYou(why!)}.`),
+    )
+    .join(' ');
+  if (!can.length) return `${lost} ${say('What would you like instead?', 'Iski jagah kya chahiye?')}`;
+  const blocked = elsewhere(t, from.id, dishes(can), from.name);
+  if (blocked) return blocked;
+  for (const l of can) {
+    const r = await use('add_to_cart', { dish_id: l.dish.id, mode: 'set', quantity: l.quantity });
+    if (!r.ok) return refusal(r);
+  }
+  const packed = say(
+    `Same as last time: ${dishes(can)} from ${from.name}.`,
+    `Pichhli baar jaisa: ${from.name} se ${dishes(can)}.`,
+  );
+  return checked(lost ? `${lost} ${packed}` : packed);
+}
+
+/** "My usual", "the usual from Spice Point 50": past orders come first in every search. */
+async function myUsual(t: Talk): Promise<Answer> {
+  const { text, message, u, before, use, say, checked } = t;
+  if (!USUAL.test(text)) return;
+  const top = before?.favourites.find(f => !f.why),
+    out = before?.favourites[0]?.why ? before.favourites[0] : undefined;
+  // One stray word must not hide a clear request, but a place or a dish they named still counts.
+  const stray =
+    u.unknown.length && !u.words.length && !u.cuisine && !u.missingRestaurant && !u.unknownPlace
+      ? new RegExp(`\\b(${u.unknown.join('|')})\\b`, 'gi')
+      : undefined;
+  const r = await use('search_restaurants', { query: (stray ? message.replace(stray, ' ') : message).slice(0, 300) });
+  if (!r.ok) return refusal(r);
+  const picks = r.data.picks as (Offered & { label: string })[],
+    best = picks.find(p => /your usual/i.test(p.label));
+  const sorry =
+    out && !u.restaurantIds
+      ? say(
+          `Your usual ${out.dish.name} is not possible now, because ${toYou(out.why!)}. `,
+          `Aapka usual ${out.dish.name} abhi nahi ho sakta: ${toYou(out.why!)}. `,
+        )
+      : '';
+  if (best) {
+    const { name, restaurant_name: from } = best,
+      blocked = elsewhere(t, best.restaurant_id, name, from);
+    if (blocked) return blocked;
+    const added = await use('add_to_cart', { dish_id: best.dish_id, quantity: 1 });
+    if (!added.ok) return refusal(added);
+    return checked(
+      sorry
+        ? `${sorry}${say(`You also like ${name} from ${from}, so I picked that.`, `${from} se ${name} bhi aapko pasand hai, wahi chuna hai.`)}`
+        : say(`Your usual: ${name} from ${from}.`, `Aapka usual: ${from} se ${name}.`),
+    );
+  }
+  // They named a kitchen or a dish they never had, or one we don't have at all.
+  if (top) {
+    const instead = picks.length
+      ? say("You haven't had that before, but here is what fits.", 'Ye pehle kabhi nahi mangaya, par ye options hain.')
+      : toYou(r.data.message);
+    return `${instead} ${say(`Your usual is ${top.dish.name} from ${top.restaurant.name}. Say "my usual" and I'll add it.`, `Aapka usual ${top.restaurant.name} se ${top.dish.name} hai. "Mera usual" bolein to daal doon.`)}`;
+  }
+  if (sorry) return sorry + say('What would you like instead?', 'Iski jagah kya chahiye?');
+  if (!u.words.length && !u.cuisine && !u.restaurantIds)
+    return say(
+      "I don't know your usual yet. Order something once and I'll remember it.",
+      'Aapka usual abhi pata nahi. Ek baar order kijiye, phir yaad rahega.',
+    );
+}
+
+/* ---------- everything that is not yet a request for food ---------- */
+const BROWSING =
+  /\b(what(?:'s|s| is| are| do you)? (?:good|nice|best|popular|available|there|nearby|have|recommend)|near me|nearby|recommend|suggest|surprise me)\b/;
+async function smallTalk({ text, u, cart, previewed, say, checked }: Talk): Promise<Answer> {
+  const has = (...kinds: string[]) => u.spans.some(s => kinds.includes(s.kind)),
+    mood = say(
+      'What are you in the mood for: something spicy, something light or something sweet?',
+      'Aaj kya khane ka mann hai: teekha, halka ya meetha?',
+    );
   if (
     cart.items.length &&
-    !u.spans.some(s => s.kind === 'dish' || s.kind === 'cuisine') &&
+    !has('dish', 'cuisine') &&
     /\b(order|checkout|check out|check|place|done|bas|ho gaya|that's all)\b/.test(text)
   )
     return checked(say('Here is your order.', 'Ye raha aapka order.'));
   if (
     /^ (no|nope|nah|nahi|nahin|leave it|never mind|not now|rehne do|mat karo)\b/.test(text) &&
-    !u.words.length &&
+    !has('dish', 'cuisine', 'spice', 'sort') &&
     !u.allergens.length
   )
     return say(
       'No problem, nothing was ordered. What would you like instead?',
       'Koi baat nahi, kuch order nahi hua. Iski jagah kya chahiye?',
     );
+  if (cart.items.length && !u.spans.length && /\b(something|anything|kuch) (else|different|aur)\b/.test(text))
+    return mood;
 
   // "Jain food, gluten free" and "what's good near me?" are enough to search with. "I'm allergic to gluten" only sets a rule.
-  const browsing =
-    /\b(what(?:'s|s| is| are| do you)? (?:good|nice|best|popular|available|there|nearby|have|recommend)|near me|nearby|recommend|suggest|surprise me)\b/.test(
-      text,
-    );
   const asksForFood =
-    browsing ||
-    u.spans.some(s => s.kind === 'diet') ||
+    BROWSING.test(text) ||
+    has('diet') ||
     (WANTS.test(text) && /\b(lunch|dinner|breakfast|snacks?|nashta|filling|hearty)\b/.test(text));
-  if (!u.spans.some(s => s.kind !== 'allergen' && s.kind !== 'diet') && !u.unknown.length && !asksForFood) {
-    if (previewed && !/\b(food|meal|khana)\b/.test(text))
-      return say('Your order is ready when you are.', 'Aapka order taiyaar hai.');
-    const noted = u.allergens.length
-      ? say(
-          `Noted, no ${allergenWords(u.allergens)} in this order. `,
-          `Theek hai, is order mein ${allergenWords(u.allergens)} nahi. `,
-        )
-      : '';
-    return (
-      noted +
-      say(
-        'What are you in the mood for: something spicy, something light or something sweet?',
-        'Aaj kya khane ka mann hai: teekha, halka ya meetha?',
-      )
-    );
-  }
+  if (u.spans.some(s => s.kind !== 'allergen' && s.kind !== 'diet') || u.unknown.length || asksForFood) return;
+  if (previewed && !/\b(food|meal|khana)\b/.test(text))
+    return say('Your order is ready when you are.', 'Aapka order taiyaar hai.');
+  const avoided = allergenWords(u.allergens);
+  return u.allergens.length
+    ? `${say(`Noted, no ${avoided} in this order.`, `Theek hai, is order mein ${avoided} nahi.`)} ${mood}`
+    : mood;
+}
 
-  const howMany = (part: string) =>
-    number(
-      new RegExp(`\\b${COUNT} (?!min|rupee|rs|se\\b|ke\\b|star)[a-z]`).exec(
-        part.toLowerCase().replace(/₹ ?\d+/g, ''),
-      )?.[1],
-    );
-  const quantity = howMany(text);
+/* ---------- finding food, and packing it when they asked for it ---------- */
+async function search(t: Talk): Promise<string> {
+  const { text, message, cart, catalogue, use, say, checked } = t,
+    quantity = howMany(text);
   const found = await use('search_restaurants', {
     query: message.slice(0, 300),
     ...(quantity && quantity > 1 && { quantity }),
   });
   if (!found.ok) return refusal(found);
-  const {
-    picks,
-    alternatives,
-    message: why,
-  } = found.data as {
-    picks: { dish_id: string; name: string; restaurant_name: string; restaurant_id: string; label: string }[];
-    alternatives: { name: string }[];
-    message: string;
-  };
+  const picks = found.data.picks as (Offered & { label: string })[],
+    [best] = picks;
+  if (!best) {
+    const names = (found.data.alternatives as Offered[]).slice(0, 2).map(a => a.name);
+    return `${toYou(found.data.message)}${
+      names.length
+        ? say(
+            ` You can have ${names.join(' or ')} instead. Want one of those?`,
+            ` Iski jagah ${names.join(' ya ')} le sakte hain. Chalega?`,
+          )
+        : ''
+    }`;
+  }
   // Several dishes from one kitchen, each with its own number: "two idli sambar and one medu vada".
-  const parts = found.data.applied.dishes ? partsOf(message, catalogue) : [];
-  if (
-    picks.length > 1 &&
-    parts.length === picks.length &&
-    (WANTS.test(text) || quantity) &&
-    (!quantity || parts.every(p => p.text)) &&
-    !(cart.items.length && cart.restaurant_id !== picks[0]!.restaurant_id)
-  ) {
+  const parts = found.data.applied.dishes ? partsOf(message, catalogue) : [],
+    anotherKitchen = cart.items.length > 0 && cart.restaurant_id !== best.restaurant_id,
+    together = picks.length > 1 && parts.length === picks.length && (!quantity || parts.every(p => p.text));
+  if (together && !anotherKitchen && (WANTS.test(text) || quantity)) {
     const counts = parts.map(p => howMany(p.text) ?? 1);
     for (const [i, p] of picks.entries()) {
       const r = await use('add_to_cart', { dish_id: p.dish_id, quantity: counts[i] });
@@ -398,36 +495,17 @@ export async function plain(
       say('and', 'aur'),
     );
     return checked(
-      say(
-        `I picked ${what}, all from ${picks[0]!.restaurant_name}.`,
-        `${picks[0]!.restaurant_name} se ${what} chuna hai.`,
-      ),
+      say(`I picked ${what}, all from ${best.restaurant_name}.`, `${best.restaurant_name} se ${what} chuna hai.`),
     );
   }
-  if (!picks.length)
-    return `${toYou(why)}${
-      alternatives.length
-        ? say(
-            ` You can have ${alternatives
-              .slice(0, 2)
-              .map(a => a.name)
-              .join(' or ')} instead. Want one of those?`,
-            ` Iski jagah ${alternatives
-              .slice(0, 2)
-              .map(a => a.name)
-              .join(' ya ')} le sakte hain. Chalega?`,
-          )
-        : ''
-    }`;
-  if (!WANTS.test(text) || parts.length > 1 || (cart.items.length && cart.restaurant_id !== picks[0]!.restaurant_id))
+  if (!WANTS.test(text) || parts.length > 1 || anotherKitchen)
     return say('Here is what fits. Which one would you like?', 'Ye options mile hain. Kaunsa chahiye?');
-  const [best] = picks,
-    added = await use('add_to_cart', { dish_id: best!.dish_id, quantity: quantity ?? 1 });
+  const added = await use('add_to_cart', { dish_id: best.dish_id, quantity: quantity ?? 1 });
   if (!added.ok) return refusal(added);
   return checked(
     say(
-      `I picked ${best!.name} from ${best!.restaurant_name}${picks.length > 1 ? `: ${best!.label.toLowerCase()}` : ''}.`,
-      `${best!.restaurant_name} se ${best!.name} chuna hai.`,
+      `I picked ${best.name} from ${best.restaurant_name}${picks.length > 1 ? `: ${best.label.toLowerCase()}` : ''}.`,
+      `${best.restaurant_name} se ${best.name} chuna hai.`,
     ),
   );
 }
