@@ -2,7 +2,9 @@
 
 Order food by talking to it, from our own app or from any assistant that speaks MCP. The safety rules live in the server, so no assistant can talk its way past an allergy.
 
-**Status:** everything in the brief is built, including the bonuses. It is not deployed yet.
+**Live:** https://twiggy-genie-0e99.onrender.com (the MCP server is at `https://twiggy-genie-0e99.onrender.com/mcp`)
+
+**Status:** everything in the brief is built, including the bonuses.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id and three eval failures
 - [PLAN.md](PLAN.md): the plan we worked from
@@ -45,15 +47,15 @@ Without a key Genie answers with plain search instead of AI, and says so. Search
 ## Get a test token
 
 ```
-curl -X POST http://localhost:8787/api/eval/token -H "content-type: application/json" -d "{\"diet\":\"veg\",\"allergens\":[\"dairy\"],\"city\":\"Bengaluru\",\"budget\":500}"
+curl -X POST https://twiggy-genie-0e99.onrender.com/api/eval/token -H "content-type: application/json" -d "{\"diet\":\"veg\",\"allergens\":[\"dairy\"],\"city\":\"Bengaluru\",\"budget\":500}"
 ```
 
-This creates a fresh user and returns `{"token":"..."}`. Send it to `/mcp` as `Authorization: Bearer <token>`. It lasts 7 days.
+This creates a fresh user and returns `{"token":"..."}`. Send it to `/mcp` as `Authorization: Bearer <token>`. It lasts 7 days. On your own computer, use `http://localhost:8787` instead.
 
 With MCP Inspector:
 
 ```
-npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list
+npx @modelcontextprotocol/inspector --cli https://twiggy-genie-0e99.onrender.com/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list
 ```
 
 ## The eight tools

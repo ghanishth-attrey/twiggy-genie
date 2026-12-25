@@ -248,7 +248,8 @@ Each step ends in something that works, so stopping early still leaves a valid s
 5. **Bonuses:** done. Voice, Hinglish and Hindi, group orders, ideas from time and weather
 6. **Evals:** script and grader done, run with real models through Genie and without AI. Still to do: the full run through a plain assistant
 7. **Docs:** README and ARCHITECTURE done
-8. **Still to do:** deployment, a check with Claude Desktop, voice on a real microphone
+8. **Deployment:** done, on Render and Neon in Singapore
+9. **Still to do:** a check with Claude Desktop, voice on a real microphone
 
 ## 12. Assumptions
 
