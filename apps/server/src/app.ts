@@ -23,13 +23,14 @@ export function createApp(ctx: Ctx, model: Model = createModel(config.genie)) {
     permissionsPolicy: { microphone: ['self'], camera: [], geolocation: [] },
   }));
   // Open to browser clients such as MCP Inspector. Safe because /mcp ignores cookies: only a bearer token counts.
-  app.use('/mcp', cors({ origin: '*', allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'], exposeHeaders: ['WWW-Authenticate', 'Mcp-Session-Id', 'Mcp-Protocol-Version'] }));
-  app.all('/mcp', c => mcp(c.req.raw));
+  app.use('/mcp/*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'], exposeHeaders: ['WWW-Authenticate', 'Mcp-Session-Id', 'Mcp-Protocol-Version'] }));
+  app.on(['GET', 'POST', 'DELETE'], ['/mcp', '/mcp/'], c => mcp(c.req.raw));
   app.route('/api', createApi(ctx, createGenie(ctx, mcp, model)));
-  // The website. Every page address gets the same file; the app reads the address itself.
+  // The website. Every page address gets the same file; the app reads the address itself. MCP clients look for sign-in
+  // details under /.well-known, and must hear "nothing here" instead of getting a web page.
   app.use('/assets/*', serveStatic({ root: WEB, onFound: (_path, c) => c.header('Cache-Control', 'public, max-age=31536000, immutable') }));
   app.get('*', async (c, next) => {
-    const page = /^\/(api|assets|mcp)\//.test(c.req.path) ? undefined : await readFile(join(WEB, 'index.html'), 'utf8').catch(() => undefined);
+    const page = /^\/(api|assets|mcp|\.well-known)\//.test(c.req.path) ? undefined : await readFile(join(WEB, 'index.html'), 'utf8').catch(() => undefined);
     return page ? c.html(page, 200, { 'Cache-Control': 'no-cache' }) : next();
   });
   app.notFound(c => c.json({ error: 'NOT_FOUND', message: 'Nothing here.' }, 404));

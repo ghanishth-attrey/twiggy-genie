@@ -54,7 +54,8 @@ export class Catalogue {
       if (menu) menu.push(d); else this.menus.set(d.restaurantId, [d]);
     }
   }
-  restaurant(id: string) { return this.restaurants.get(id.trim().toUpperCase()); }
+  /** By id, or by its full name, since no two restaurants share one. */
+  restaurant(id: string) { const wanted = id.trim().toUpperCase(); return this.restaurants.get(wanted) ?? [...this.restaurants.values()].find(r => r.name.toUpperCase() === wanted); }
   dish(id: string) { return this.dishes.get(id.trim().toUpperCase()); }
   menu(restaurantId: string) { return this.menus.get(restaurantId) ?? []; }
   inCity(city: City) { return [...this.restaurants.values()].filter(r => r.city === city); }

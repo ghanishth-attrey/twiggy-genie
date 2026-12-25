@@ -49,6 +49,15 @@ export function createMcp(ctx: Ctx) {
 
   return async (request: Request): Promise<Response> => {
     const auth = await gate(request);
-    return auth instanceof Response ? auth : handler.fetch(request, { authInfo: auth });
+    if (auth instanceof Response) return auth;
+    const accept = request.headers.get('accept') ?? '';
+    if (request.method !== 'POST' || (/application\/json/i.test(accept) && /text\/event-stream/i.test(accept))) return handler.fetch(request, { authInfo: auth });
+    // The library refuses callers that do not say they read streams, such as curl or a plain script. They get the same answer as plain JSON.
+    const headers = new Headers(request.headers);
+    headers.set('accept', 'application/json, text/event-stream');
+    const response = await handler.fetch(new Request(request, { headers }), { authInfo: auth });
+    if (!response.headers.get('content-type')?.includes('text/event-stream')) return response;
+    const answers = [...(await response.text()).matchAll(/^data: ?(\{.*)$/gm)].map(m => m[1]);
+    return new Response(answers.length === 1 ? answers[0] : `[${answers.join()}]`, { status: response.status, headers: { 'content-type': 'application/json' } });
   };
 }

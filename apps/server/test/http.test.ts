@@ -73,13 +73,40 @@ test('MCP: loose arguments are understood and bad ones explained', async () => {
   assert.equal((await u.must('add_to_cart', { dishId: 'd0001', quantity: '2', replaces: '', mode: null })).item_count, 2);
   assert.ok((await u.must('search_restaurants', { q: 'dosa', maxPrice: '₹300', veg_only: true })).total_matches > 0);
   assert.equal((await u.must('get_menu', { id: 'r001' })).dishes.length, 25);
+  assert.equal((await u.must('get_menu', { restaurant: t.ctx.catalogue.restaurant('R002')!.name.toLowerCase() })).restaurant_id, 'R002');
+  for (const [sent, level] of [[4, 'hot'], ['very spicy', 'hot'], ['not spicy', 'mild'], [0, 'mild'], ['2', 'medium']] as const) assert.equal((await u.must('search_restaurants', { spice_level: sent })).applied.spice, level, String(sent));
   for (const args of [{ dish_id: 'D0001', quantity: -1 }, { dish_id: 'D0001', quantity: 1.5 }, { dish_id: 'D0001', quantity: 51 }, {}]) {
     const reply = await u.call('add_to_cart', args);
-    assert.ok(!reply.ok && /quantity|dish_id/.test(reply.text));
+    assert.ok(!reply.ok && /quantity|dish_id: This is missing/.test(reply.text), JSON.stringify(reply));
   }
   const missing = await u.call('add_to_cart', { dish_id: "D9999' OR 1=1 --" });
   assert.ok(!missing.ok && missing.code === 'NOT_FOUND');
   assert.equal((await u.must('view_cart')).item_count, 2);
+});
+
+test('MCP: plain scripts, a slash too many and sign-in lookups get a useful answer', async () => {
+  const { token } = await t.connect({ diet: 'veg', city: 'Bengaluru' });
+  const ask = (accept: string | undefined, path = '/mcp', body = '{"jsonrpc":"2.0","id":7,"method":"tools/list"}') => t.fetch(`http://twiggy.test${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...(accept && { accept }) }, body });
+  for (const accept of ['application/json', '*/*', undefined]) {
+    const res = await ask(accept);
+    assert.match(res.headers.get('content-type')!, /^application\/json/);
+    const { id, result } = await res.json() as { id: number; result: { tools: unknown[] } };
+    assert.deepEqual([res.status, id, result.tools.length], [200, 7, 8], String(accept));
+  }
+  assert.equal((await ask('application/json', '/mcp', '{"jsonrpc":"2.0","method":"notifications/initialized"}')).status, 202);
+  assert.equal((await ask('application/json, text/event-stream', '/mcp/')).status, 200);
+  const lookup = await t.fetch('http://twiggy.test/.well-known/oauth-protected-resource/mcp');
+  assert.deepEqual([lookup.status, ((await lookup.json()) as { error: string }).error], [404, 'NOT_FOUND']);
+});
+
+test('text the database cannot store is cleaned, never an error', async () => {
+  const user = await t.connect({ diet: 'nonveg', allergens: ['pea\0nut', 'half \ud83d'], city: 'Bengaluru' }), headers = { authorization: `Bearer ${user.token}`, 'content-type': 'application/json' };
+  for (const [tool, args, code] of [['place_order', { confirmation_id: 'TWG\0' }, 'CONFIRMATION_INVALID'], ['track_order', { order_id: '\0\0ORD' }, 'NOT_FOUND'], ['add_to_cart', { dish_id: '\0' }, 'UNKNOWN']] as const) {
+    const reply = await user.call(tool, args);
+    assert.ok(!reply.ok && reply.code === code, `${tool}: ${JSON.stringify(reply)}`);
+  }
+  for (const path of ['/api/orders/%00', '/api/join/%00', '/api/restaurants?query=%00', '/api/look?q=%00']) assert.ok((await t.fetch(`http://twiggy.test${path}`, { headers })).status < 500, path);
+  assert.equal((await t.fetch('http://twiggy.test/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'a\0@b.co', password: 'x\0' }) })).status, 401);
 });
 
 test('MCP: users cannot see each other', async () => {

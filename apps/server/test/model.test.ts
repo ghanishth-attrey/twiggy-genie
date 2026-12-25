@@ -111,21 +111,29 @@ test('a model that goes silent is given up on, before its answer or in the middl
 
 test('a slow answer that keeps coming is not cut off', async () => {
   const parts = ['One ', 'two ', 'three ', 'four'], slow = () => new Response(new ReadableStream({
-    async start(c) { for (const p of parts) { await new Promise(r => setTimeout(r, 50)); c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta({ content: p }))}\n\n`)); } c.close(); },
+    async start(c) { for (const p of parts) { await new Promise(r => setTimeout(r, 120)); c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta({ content: p }))}\n\n`)); } c.close(); },
   }));
-  assert.equal((await setup([slow], { slowMs: 20, goneMs: 150, models: ['gemini:gemini-3.5-flash-lite'] }).model.complete(ask)).text, 'One two three four');
+  assert.equal((await setup([slow], { slowMs: 20, goneMs: 400, models: ['gemini:gemini-3.5-flash-lite'] }).model.complete(ask)).text, 'One two three four');
 });
 
 test('a slow model keeps its chance while the next one is asked, and only one of them is heard', async () => {
-  const after = (ms: number, text: string) => (signal: AbortSignal) => new Promise<Response>((done, fail) => { const t = setTimeout(() => done(stream(delta({ content: text }), usage)), ms); signal.addEventListener('abort', () => { clearTimeout(t); fail(signal.reason); }); });
-  const heard: string[] = [], onText = (text: string) => heard.push(text);
-  const first = setup([after(60, 'first'), after(400, 'second'), after(400, 'third')], { slowMs: 30 });
-  assert.equal((await first.model.complete(ask, { onText })).text, 'first', 'it was slow, but still quicker than starting over');
+  // Each answer waits until the test lets it go, so this does not depend on how busy the computer is.
+  const held = (text: string) => {
+    let release = () => {};
+    const gate = new Promise<void>(done => { release = done; });
+    return { release: () => release(), reply: (signal: AbortSignal) => new Promise<Response>((done, fail) => { void gate.then(() => done(stream(delta({ content: text }), usage))); signal.addEventListener('abort', () => fail(signal.reason)); }) };
+  };
+  const heard: string[] = [], onText = (text: string) => heard.push(text), two = { slowMs: 10, models: ['gemini:gemini-3.5-flash-lite', 'gemini:gemini-3.1-flash-lite'] };
+  const slow = held('first'), late = held('too late');
+  const first = setup([slow.reply, signal => { slow.release(); return late.reply(signal); }], two);
+  assert.equal((await first.model.complete(ask, { onText })).text, 'first', 'it was slow, but still quicker than the next one');
   assert.equal(first.sent.length, 2);
-  const second = setup([after(400, 'first'), after(10, 'second'), hello], { slowMs: 30 });
+  const slower = held('too late as well');
+  const second = setup([slower.reply, () => stream(delta({ content: 'second' }), usage), hello], two);
   assert.equal((await second.model.complete(ask, { onText })).text, 'second');
   assert.equal((await second.model.complete(ask, { onText })).model, 'gemini-3.1-flash-lite', 'the slow one is skipped for a moment');
-  await new Promise(r => setTimeout(r, 450));
+  late.release(); slower.release();
+  await new Promise(done => setTimeout(done, 20));
   assert.deepEqual(heard, ['first', 'second', 'Hel', 'lo ₹5']);
 });
 

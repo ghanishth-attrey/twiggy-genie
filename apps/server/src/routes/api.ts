@@ -11,6 +11,7 @@ import type { Genie } from '../agent/genie.ts';
 import { config } from '../config.ts';
 import * as accounts from '../domain/accounts.ts';
 import { look } from '../domain/browse.ts';
+import { clean } from '../domain/clean.ts';
 import { clearCart, viewCart } from '../domain/cart.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
@@ -41,7 +42,7 @@ async function follow(stream: SSEStreamingApi, listen: (wake: () => void) => () 
 }
 
 function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
-  const result = schema.safeParse(value);
+  const result = schema.safeParse(clean(value));
   if (result.success) return result.data;
   const issue = result.error.issues[0]!;
   throw new DomainError('INVALID_INPUT', `${issue.path.join('.') || 'Request'}: ${issue.message}`);
@@ -50,7 +51,7 @@ async function body(c: Context): Promise<Record<string, unknown>> {
   const text = await c.req.text();
   if (!text.trim()) return {};
   try {
-    const value: unknown = JSON.parse(text);
+    const value: unknown = clean(JSON.parse(text));
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
   } catch { /* fall through to the same answer */ }
   throw new DomainError('INVALID_INPUT', 'Send a JSON object.');
