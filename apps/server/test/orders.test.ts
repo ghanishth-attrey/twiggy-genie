@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { eq } from 'drizzle-orm';
+import { toYou } from '../src/agent/spoken.ts';
 import * as s from '../src/db/schema.ts';
 import { verifyToken } from '../src/domain/accounts.ts';
 import { placeOrder, previewOrder } from '../src/domain/orders.ts';
@@ -109,6 +110,19 @@ test('above ₹2,000 needs a second yes, and the token only fits its own preview
     'HIGH_VALUE_CONFIRMATION_REQUIRED',
   );
   assert.equal(await orderCount(u), 0);
+  assert.equal(
+    toYou(first.text.split('\n')[0]!.replace(/^\w+: /, '')),
+    'Not ordered yet. This order is ₹3,430, above ₹2,000. It needs a second yes.',
+    'the website shows people the short version',
+  );
+  assert.doesNotMatch(
+    toYou(refused(await u.call('preview_order', { max_total: 500 }), 'OVER_MAX_TOTAL').text),
+    /ask them|the user/,
+  );
+  assert.doesNotMatch(
+    toYou((await u.must('search_restaurants', { query: 'biryani', exclude_allergens: ['sesame'] })).message),
+    /tell (you|the user)/i,
+  );
   assert.ok(first.text.includes(`10 × ${p.items[0].name} from ${p.restaurant_name}, ₹3,430`), first.text);
   const p2 = await u.must('preview_order');
   refused(

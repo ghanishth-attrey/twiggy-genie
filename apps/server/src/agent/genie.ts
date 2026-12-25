@@ -19,7 +19,7 @@ import { aloud } from './aloud.ts';
 import { brief, finished, starting, type ToolName } from './brief.ts';
 import { consent, speaksHinglish } from './consent.ts';
 import type { Message, Model, ToolDefinition } from './model.ts';
-import { isCommand, type Offered, ordersByName, plain, refusal } from './plain.ts';
+import { isCommand, notHere, type Offered, ordersByName, plain, refusal } from './plain.ts';
 import { PROMPT, situation } from './prompt.ts';
 
 /**
@@ -634,6 +634,8 @@ const counted = (items: { name: string; quantity: number }[], hinglish: boolean)
 
 /** Used when the AI goes quiet after doing useful work. */
 function fallback(steps: Step[], looked: boolean, hinglish: boolean): string {
+  const found = steps.findLast(step => step.tool === 'search_restaurants' && step.ok)?.data as Json;
+  if (looked && !found.picks.length) return notHere(found, hinglish);
   if (looked)
     return hinglish ? 'Ye options mile hain. Kaunsa chahiye?' : 'Here is what I found. Which one would you like?';
   const last = steps.at(-1);

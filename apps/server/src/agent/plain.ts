@@ -460,9 +460,20 @@ async function smallTalk({ text, u, cart, previewed, say, checked }: Talk): Prom
 }
 
 /* ---------- finding food, and packing it when they asked for it ---------- */
+/** Nothing matched: why not, and two safe dishes to have instead. */
+export function notHere(found: Json, hinglish: boolean): string {
+  const names = (found.alternatives as Offered[]).slice(0, 2).map(a => a.name);
+  if (!names.length) return toYou(found.message);
+  return `${toYou(found.message)} ${
+    hinglish
+      ? `Iski jagah ${names.join(' ya ')} le sakte hain. Chalega?`
+      : `You can have ${names.join(' or ')} instead. Want one of those?`
+  }`;
+}
+
 const ASKS_PRICE = /\b(how much|costs?|price|kitne (?:ka|ki|ke)|kitna (?:hoga|lagega|padega)|daam)\b/;
 async function search(t: Talk): Promise<string> {
-  const { text, message, cart, catalogue, use, say, checked } = t,
+  const { text, message, cart, catalogue, use, say, checked, hinglish } = t,
     quantity = howMany(text);
   const found = await use('search_restaurants', {
     query: message.slice(0, 300),
@@ -471,17 +482,7 @@ async function search(t: Talk): Promise<string> {
   if (!found.ok) return refusal(found);
   const picks = found.data.picks as (Offered & { label: string })[],
     [best] = picks;
-  if (!best) {
-    const names = (found.data.alternatives as Offered[]).slice(0, 2).map(a => a.name);
-    return `${toYou(found.data.message)}${
-      names.length
-        ? say(
-            ` You can have ${names.join(' or ')} instead. Want one of those?`,
-            ` Iski jagah ${names.join(' ya ')} le sakte hain. Chalega?`,
-          )
-        : ''
-    }`;
-  }
+  if (!best) return notHere(found.data, hinglish);
   // Several dishes from one kitchen, each with its own number: "two idli sambar and one medu vada".
   const parts = found.data.applied.dishes ? partsOf(message, catalogue) : [],
     anotherKitchen = cart.items.length > 0 && cart.restaurant_id !== best.restaurant_id,

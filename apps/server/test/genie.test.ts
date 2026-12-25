@@ -663,6 +663,12 @@ test('if the AI goes silent after only looking, an order by name is still finish
   assert.equal((await say(u, 'yes')).done.ordered, true);
   const looking = await ask('is there any good chicken biryani?');
   assert.equal(looking.reply, 'Here is what I found. Which one would you like?');
+  ai.next({ use: [['search_restaurants', { query: 'pizza' }]] }, silent());
+  assert.match(
+    (await say(u, 'is there any pizza?')).reply,
+    /^No restaurant in Hyderabad sells pizza\. You can have .+ or .+ instead\. Want one of those\?$/,
+    'silence does not hide that it is not here',
+  );
   assert.ok(looking.steps.every(s => s.tool === 'search_restaurants'));
 
   // Silent after adding: the check that is left needs no AI, and it still knows the limit.
