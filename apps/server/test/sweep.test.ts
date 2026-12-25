@@ -3,9 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { Catalogue } from '../src/domain/catalogue.ts';
 import { ALLERGENS, type Allergen, CITIES, DIETS, parseProfile } from '../src/domain/profile.ts';
-import { limitIn, rulesIn, understand } from '../src/domain/query.ts';
+import { understand } from '../src/domain/query.ts';
 import { problems, tighten } from '../src/domain/safety.ts';
 import { search, vocabularyOf } from '../src/domain/search.ts';
+import { limitIn, rulesIn } from '../src/domain/stated.ts';
 
 /** Nothing here is about one allergen, one diet or one city. These tests walk through all of them. */
 const read = async (file: string) =>

@@ -50,7 +50,7 @@ Genie web ── /api/* ──────────── REST routes ──�
 `domain/` is plain functions with no knowledge of HTTP, MCP or the model. REST and MCP are thin wrappers over it, so no route can skip a rule.
 
 ```
-apps/server/src/domain/   accounts, profile, catalogue, query, search, browse, eta, safety, cart, orders
+apps/server/src/domain/   accounts, profile, catalogue, stated, query, search, browse, eta, safety, cart, orders
 apps/server/src/operations.ts   the eight operations, with Zod input and output types
 apps/server/src/mcp/      server.ts: registers the operations as tools
 apps/server/src/agent/    genie.ts (the turn), consent.ts (what counts as a yes), brief.ts (what the model sees), prompt.ts, model.ts

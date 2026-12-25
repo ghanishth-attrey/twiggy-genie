@@ -7,7 +7,8 @@ import type { Ctx } from './domain/context.ts';
 import { inr } from './domain/money.ts';
 import { cancelOrder, getOrder, placeOrder, previewOrder } from './domain/orders.ts';
 import { ALLERGENS, normaliseAllergens, readDiet } from './domain/profile.ts';
-import { rulesIn, SORT, SPICE } from './domain/query.ts';
+import { SORT, SPICE } from './domain/query.ts';
+import { rulesIn } from './domain/stated.ts';
 
 /** The eight things a user or an agent can do. MCP registers these as tools and REST calls the same
  *  functions, so there is one set of rules and no second way around them. */

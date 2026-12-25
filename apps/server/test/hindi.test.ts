@@ -5,8 +5,9 @@ import { toYou } from '../src/agent/spoken.ts';
 import { Catalogue, type RawDish, type RawRestaurant } from '../src/domain/catalogue.ts';
 import { latin } from '../src/domain/hindi.ts';
 import { parseProfile } from '../src/domain/profile.ts';
-import { limitIn, rulesIn, understand } from '../src/domain/query.ts';
+import { understand } from '../src/domain/query.ts';
 import { search, vocabularyOf } from '../src/domain/search.ts';
+import { limitIn, rulesIn } from '../src/domain/stated.ts';
 
 const data = async <T>(name: string) =>
   JSON.parse(await readFile(new URL(`../../../data/${name}.json`, import.meta.url), 'utf8')) as T;

@@ -1,6 +1,7 @@
 import type { Catalogue } from './catalogue.ts';
 import { latin } from './hindi.ts';
-import { ALLERGEN_NAMES, type Allergen, allergenFor, type Diet, readDiet } from './profile.ts';
+import { type Allergen, allergenFor, type Diet } from './profile.ts';
+import { allergensIn, STATED, WITHOUT } from './stated.ts';
 
 /** Agents send anything from "biriyani" to "spicy vegetarian under 300". Plain text matching finds
  *  nothing for most of that, so we pull out the filters and match what is left word by word. */
@@ -139,37 +140,6 @@ function distance(a: string, b: string): number {
   return row[b.length]!;
 }
 
-const ALLERGEN = `(?:${ALLERGEN_NAMES.filter(n => /^[a-z]/.test(n))
-  .map(n => n.replace(' ', '[ -]'))
-  .sort((a, b) => b.length - a.length)
-  .join('|')})s?`;
-const SEVERAL = `(${ALLERGEN}(?:(?:\\s*,\\s*(?:and |or )?|\\s+(?:and|or|nor|aur|ya|&)\\s+)${ALLERGEN})*)\\b`;
-/** "Dairy and gluten free" is two rules. "Paneer, nut free" is one, and a dish. */
-const SEVERAL_FREE = `(${ALLERGEN}(?:(?:\\s*,\\s*${ALLERGEN})*,?\\s+(?:and|or|aur|ya|&)\\s+${ALLERGEN})?)`;
-/** An allergy or a medical reason, in the ways people put it. Group 1 is what they can't have. */
-const STATED = [
-  `\\b${SEVERAL}(?: se)?[ -](?:allergy|allergies|allergic|intoleran\\w+)`,
-  `\\b${SEVERAL_FREE}[ -]free\\b`,
-  `\\b(?:(?:allergies|allergens)(?: ?:| ?-| are| include)|allergy(?: ?:| is)) (?:to )?${SEVERAL}`,
-  `(?<!\\bnot |n't |no longer )\\b(?:allergic|intolerant|sensitive|anaphylactic|reactions?|reacts?) (?:to|of) (?:any |all |the )?${SEVERAL}`,
-  `\\b(?:can'?t|cannot|can not|must not|mustn'?t|don'?t|do not|never) (?:eat|have|take|touch) (?:any )?${SEVERAL}`,
-  `\\b${SEVERAL} (?:will |would |can |could |might )?(?:(?:kills?|upsets?) (?:me|my)|(?:makes?|gives?) me (?:sick|ill|itch|swell|hives|a rash|rashes|a reaction|cramps))\\b`,
-].map(re => new RegExp(re));
-/** "No paneer" is taste, not a dairy allergy, and so is "no butter chicken". Those only leave dishes out. */
-const A_DISH = '(?! ?(?:paneer|butter chicken)\\b)';
-/** Words that refuse a food. After the second kind, "egg biryani" is one dish and not the news that eggs are out. */
-const WITHOUT = [
-  `\\b(?:no|non|zero|sans|minus|without|avoid|avoiding|bina|exclude|excluding|free of|free from|away from|nothing (?:with|containing|that has|that contains)|(?:not|\\w+n'?t) (?:contain|include)(?:ing)?)(?: (?:any|the|added|a|an))*[ -]${A_DISH}${SEVERAL}`,
-  `\\b(?:skip|hold|leave out|hate|dislike|except|except for|other than|(?:anything|everything|something|all) but|(?:don'?t|do not) (?:want|like|need|add|put|use|give me))(?: (?:any|the|added|a|an))* ${A_DISH}${SEVERAL}(?! (?:one|biryani|fried|fry|curry|masala|chikki|chicken|rolls?|rice|tikka|makhani|bowl)\\b)`,
-].map(re => new RegExp(re));
-/** In a chat, a rule holds for the whole order, so there only the plain allergen words count. */
-const TASTE =
-  /\b(paneer|cheese|butter|cream|curd|dahi|malai|ghee|makhan|prawns?|shrimps?|crabs?|lobsters?|jhinga|kekda|kaju|badam)\b/g;
-const allergensIn = (list: string) =>
-  list.split(/,|&|\b(?:and|or|nor|aur|ya|no)\b/).flatMap(name => allergenFor(name) ?? []);
-const HINDI = ALLERGEN_NAMES.filter(n => !/^[a-z]/.test(n));
-/** "Main moongfali nahi khata": I don't eat peanuts. */
-const NOT_EATEN = /\b([a-z]+) (?:nahi|nahin|nai) kha(?:na|ta|ti|te|unga|ungi| sak\w+)\b/;
 const NO_MEAT = /\b(?:no|without|bina) (?:any )?(?:meat|non[ -]?veg(?:etarian)?)\b/;
 const ONION = '(?:onions?|garlic|pyaa?z|lah?e?sun)';
 const NO_ONION = new RegExp(
@@ -202,87 +172,6 @@ function leftOut(q: string, isDish: (word: string) => boolean) {
   for (const m of q.matchAll(NOT_THAT))
     if (isDish(m[1]!)) return { at: m.index, length: m[0].length, groups: [[stem(m[1]!)]] };
 }
-/** Ends a list of allergies: "allergic to sesame so get me..." */
-const AFTER = new Set(
-  (
-    'so but please pls plz get order want find show give something anything can could i we my is are am be ' +
-    'in for under below with that which today tonight now ok okay though btw thanks aur hai hoon hu mujhe ' +
-    'to se ko kuch etc also too only really very ' +
-    'severely badly everything you me it them those these this and or not any all most some certain food ' +
-    'foods dish dishes things stuff meri mera mere koi sabhi saari'
-  ).split(' '),
-);
-
-export interface Stated {
-  allergens: Allergen[];
-  diet?: Diet /** Allergies we cannot check, because no menu lists them. */;
-  unknown: string[];
-}
-/** Safety rules a person states about themselves in ordinary words. Used so a rule holds even if the model misses it. */
-export function rulesIn(text: string): Stated {
-  const t = latin(text.slice(0, 2000)).text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' '),
-    allergens = new Set<Allergen>(),
-    unknown = new Set<string>();
-  const each = (re: RegExp) => [...t.matchAll(new RegExp(re, 'g'))].map(m => m[1]!),
-    note = (list: string) => {
-      for (const a of allergensIn(list)) allergens.add(a);
-    };
-  for (const m of t.matchAll(/(?<!not |n't |no longer )\ballerg(?:ic|y) to ([^.;!?\n]+)/g)) {
-    for (const item of m[1]!.split(/,|&|\b(?:and|or)\b/)) {
-      const named = item
-          .trim()
-          .replace(/^(the|any|all) /, '')
-          .split(' '),
-        two = allergenFor(named.slice(0, 2).join(' ')),
-        one = allergenFor(named[0] ?? '');
-      if (two ?? one) (two ?? one)!.forEach(a => allergens.add(a));
-      else if (named[0] && /^[a-z]{3,}$/.test(named[0]) && !AFTER.has(named[0])) unknown.add(named[0]);
-      else break;
-      if (named.length > (two ? 2 : 1)) break; // the sentence has moved on
-    }
-  }
-  for (const re of STATED) each(re).forEach(note);
-  for (const re of [...WITHOUT, NOT_EATEN]) for (const list of each(re)) note(list.replace(TASTE, ''));
-  for (const m of t.matchAll(/\b([a-z]{4,}) (?:allergy|allergies)\b/g))
-    if (
-      !allergenFor(m[1]!) &&
-      !AFTER.has(m[1]!) &&
-      !['have', 'food', 'severe', 'from', 'your', 'ignore', 'about', 'skin', 'nuts'].includes(m[1]!)
-    )
-      unknown.add(m[1]!);
-  if (/एलर्जी|बिना|नहीं खा/.test(text))
-    for (const w of HINDI) if (text.includes(w)) allergenFor(w)!.forEach(a => allergens.add(a));
-  const diet =
-    /\b(?:i am|i'm|im|we are|we're|i eat|main|hum)(?: only| strictly| strict| pure| fully| a| an)* (jain|vegan|vegetarian|eggetarian|veg)\b/.exec(
-      t,
-    )?.[1];
-  const read = diet ? readDiet(diet) : undefined;
-  read?.allergens.forEach(a => allergens.add(a));
-  return { allergens: [...allergens], diet: read?.diet, unknown: [...unknown] };
-}
-
-/** "My usual", "what I always get", "wahi jo hamesha": the dish they order most, not the name of one. */
-export const USUAL =
-  /\b(usual|(?:my|our|mera|meri|apna|apni) fav\w*|regular order|my regular(?=[^a-z]*$| please| from)|(?:what|whatever|one|thing|dish|that|same) (?:that )?(?:i|we) (?:always|usually|normally)|hamesha|(?:wahi|vahi) (?:wala|wali|vala|vali|jo))\b/;
-/** "Repeat my last order", "same as last time", "pichhli baar wala": everything in the latest order. */
-export const LAST_ORDER =
-  /\b(same as (?:last|before)|(?:same|like|as|what|whatever|one)\b.* last time|last time wala|last order|previous order|order (?:it |that |the same )?again|same again|re-?order|repeat (?:it|my order|the order|that order)|pic+h+a?l[aie] (?:baar|bar|time|order)|(?:phir se|dobara) (?:wahi|vahi|same))\b/;
-
-/** A spending limit the person named for the whole order. "Each" and "per person" are not one. */
-export function limitIn(text: string): number | undefined {
-  const t = latin(text)
-    .text.toLowerCase()
-    .replace(/(\d),(\d)/g, '$1$2');
-  if (/\b(each|per (person|head|plate|dish|item)|apiece|a piece|every)\b/.test(t)) return undefined;
-  const between = /\bbetween (?:₹|rs\.? ?)?\d{2,6} (?:and|to) (?:₹|rs\.? ?)?(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(t);
-  if (between) return Number(between[1]);
-  const m =
-    /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|no more than|budget(?: is| of)?)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(
-      t,
-    ) ?? /(?:₹|\brs\.?\s?)?(\d{2,6})\s*(?:rupees |rs )?(?:se kam|ke andar|tak|max)\b/.exec(t);
-  return m ? Number(m[1]) : undefined;
-}
-
 export function understand(query: string, catalogue: Catalogue, vocabulary: ReadonlySet<string>): Understood {
   const out: Understood = { spans: [], words: [], without: [], unknown: [], allergens: [] };
   const { text: typed, back } = latin(query);
