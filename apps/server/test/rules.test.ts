@@ -465,6 +465,74 @@ test('what is offered instead stays within the price and time that were named', 
   assert.ok(dear.alternatives.some(d => /biryani/i.test(d.name)));
 });
 
+test('when what was asked for misses a limit, the dish the message means is listed first', () => {
+  const profile = { diet: 'nonveg', allergens: ['peanut'] };
+  let seen = 0;
+  for (const city of ['Mumbai', 'Delhi', 'Bengaluru', 'Pune', 'Hyderabad'])
+    for (const query of ['masala dosa', 'biryani', 'paneer', 'noodles', 'dal'])
+      for (const limits of [
+        { maxPrice: 60 },
+        { maxPrice: 200 },
+        { maxEtaMinutes: 15 },
+        { maxPrice: 200, maxEtaMinutes: 25 },
+        { maxPrice: 200, maxEtaMinutes: 25, spice: 'hot' as const },
+      ]) {
+        const found = find({ ...profile, city }, { query, ...limits }),
+          [nearest] = found.alternatives,
+          words = query.split(' ');
+        if (found.total_matches || !/none within every limit/.test(found.message)) continue;
+        seen++;
+        const why = `${city}, ${query}, ${JSON.stringify(limits)}: ${found.message}`;
+        assert.ok(nearest && words.every(w => nearest.name.toLowerCase().includes(w)), why);
+        const minutes = /the soonest[^,;]*? takes (\d+) minutes/.exec(found.message)?.[1],
+          rupees = /the cheapest[^,;]*? comes to ₹([\d,]+)/.exec(found.message)?.[1];
+        if (minutes)
+          assert.ok(
+            found.alternatives.some(d => d.eta_minutes === Number(minutes)),
+            why,
+          );
+        if (rupees)
+          assert.ok(
+            found.alternatives.some(d => d.price === Number(rupees.replace(',', ''))),
+            why,
+          );
+        // From the raw menus: nobody can sell it for less than a message that names only a price says.
+        if (rupees && !minutes && !limits.spice && !limits.maxEtaMinutes)
+          assert.equal(
+            nearest.price,
+            Math.min(
+              ...rawDishes
+                .filter(d => {
+                  const r = rawRestaurants.find(k => k.id === d.restaurant_id)!;
+                  return (
+                    r.city === city &&
+                    r.is_open &&
+                    !d.allergens.includes('peanut') &&
+                    words.every(w => d.name.toLowerCase().includes(w))
+                  );
+                })
+                .map(d => d.price),
+            ),
+            why,
+          );
+      }
+  assert.ok(seen > 40, `only ${seen} searches missed a limit`);
+});
+
+test('after the nearest miss come dishes that keep the limit, and a sweet never stands in for a meal', () => {
+  const dosa = find({ diet: 'veg', allergens: ['peanut'], city: 'Pune' }, { query: 'masala dosa', maxPrice: 200 });
+  assert.equal(dosa.alternatives[0]!.price, 228);
+  assert.ok(dosa.alternatives[1]!.price <= 200, dosa.alternatives.map(d => `${d.name} ${d.price}`).join());
+  assert.doesNotMatch(dosa.alternatives[1]!.name, /jamun|rasmalai|custard|brownie|chikki/i);
+  // Two dishes that cost too much together: the cheapest pair from one place, not the best of each from anywhere.
+  const pair = find(
+    { diet: 'veg', allergens: ['peanut'], city: 'Pune' },
+    { query: 'two idli sambar and one medu vada', maxPrice: 200 },
+  );
+  assert.equal(new Set(pair.alternatives.map(d => d.restaurant_id)).size, 1);
+  assert.ok(pair.message.includes(`at least ₹${pair.alternatives.reduce((n, d) => n + d.price, 0)}`), pair.message);
+});
+
 test('a restaurant is recognised with punctuation around it, and a wrong number is said to be wrong', () => {
   const at = (query: string) => find({ diet: 'nonveg', city: 'Bengaluru' }, { query });
   for (const query of [

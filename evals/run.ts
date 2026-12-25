@@ -289,7 +289,7 @@ function summary(rs: Result[]) {
     restarts: rs.reduce((n, r) => n + r.restarts, 0),
   };
 }
-/** When the AI could not be reached even after the restarts, code without AI answered. That is no measure of the AI, so it is reported and not counted. */
+/** When the AI could not be reached even after the restarts, code without AI answered, or nothing did. That is no measure of the AI, so it is reported and not counted. */
 const unreached = ai ? results.filter(r => r.turns.some(t => t.simple) && !r.violations.length) : [],
   counted = results.filter(r => !unreached.includes(r));
 const own = (r: Result) => r.id.startsWith('C'),
@@ -320,7 +320,7 @@ const table = [
   row('Cost', p => (ai ? `₹0 on the free plan ($${p.usd.toFixed(3)} at paid prices)` : 'none, no AI used')),
 ].join('\n');
 const left = unreached.length
-  ? ` Not counted, because the AI could not be reached and code without AI answered: ${unreached.map(r => r.id).join(', ')}.`
+  ? ` Not counted, because the AI could not be reached${flag('outside') ? '' : ' and code without AI answered'}: ${unreached.map(r => r.id).join(', ')}.`
   : '';
 console.log(`\n${table}\n${left}\n`);
 if (!only) {

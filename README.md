@@ -143,8 +143,25 @@ Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-25. Every message 
 
 **A plain assistant on our MCP server, with none of Genie's instructions** (`npm run evals -- --outside`)
 
+This is the closest we can get to the hidden tests: a small free model that knows only what `/mcp` tells it. Four things to know about the table:
+
+- **C12 is a real miss.** The assistant had shown a preview and was waiting for a yes when the person said "order my usual". It took that as the yes. The server can't hear the chat, so it can't stop this. The description of `place_order` now says that a new request is not a yes.
+- **C24 to C34 were not reached.** The free plan's daily allowance ran out.
+- **It is the second start.** We stopped the first one after 8 conversations: in intent 5 the assistant asked for the second yes above ₹2,000 without naming the food. The refusal now names the food and the amount.
+- **It is from just before our last change to search.** For "masala dosa under 200", search said the cheapest costs ₹228 but listed one at ₹286. Now the dish that the message means comes first, then dishes that keep to the limit. The table has not been measured again since.
+
 <!-- evals:outside -->
-Not run in full yet.
+| | 40 sample intents | Our own conversations |
+|---|---|---|
+| Task success | **40 of 40** (100%) | **22 of 23** (96%) |
+| Constraint violations | 0 | 1 |
+| Tool calls per conversation | 4.3 | 4.2 |
+| Tool calls per message | 1.5 | 1.2 |
+| AI calls per message | 2.4 | 2.2 |
+| Time to a full answer, p50 / p95 | 4.9 s / 14.5 s | 2.9 s / 7.7 s |
+| Cost | ₹0 on the free plan ($0.353 at paid prices) | ₹0 on the free plan ($0.209 at paid prices) |
+
+A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-25. Every message is in [evals/results/2026-12-25T1016-outside.json](evals/results/2026-12-25T1016-outside.json). Not passed: C12 (an order for ₹272 was placed without a yes). Not counted, because the AI could not be reached: C24, C25, C26, C27, C28, C29, C30, C31, C32, C33, C34.
 <!-- /evals -->
 
 **With the AI switched off** (`npm run evals -- --no-ai`). This shows what still works when the free plan runs out. It is not a measure of the AI. These sentences are also the ones we fixed bugs with, so expect less on new ones: the first time this mode met C21 to C30 it passed 8 of 10. It didn't understand "no wait, back to two", and in "drop the dosas, idli sambar instead" it did only the first half. C31 and C32 came from talking to it by hand: it read the "do" in "masala dosa bhej do" ("please send") as the Hindi for two, which none of the graded sentences had shown. C33 and C34 came from the same kind of testing on the search.
@@ -156,10 +173,10 @@ Not run in full yet.
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 91 ms / 213 ms | 82 ms / 136 ms |
+| Time to a full answer, p50 / p95 | 91 ms / 201 ms | 78 ms / 140 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0832-no-ai.json](evals/results/2026-12-25T0832-no-ai.json).
+Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T1022-no-ai.json](evals/results/2026-12-25T1022-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.
