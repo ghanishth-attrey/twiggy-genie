@@ -91,6 +91,7 @@ A refusal comes back as a tool result that starts with a code, such as `ALLERGEN
 - **Diet and allergies** are checked when a dish is added, at preview and again when ordering. No argument turns this off. An assistant's token can't change the profile either.
 - **No order without a preview.** A confirmation id works once, for 10 minutes, for one user and one exact cart. Any change to the cart or address cancels it.
 - **No double orders.** Everything a user does to their cart goes through one database lock.
+- **It hears what you don't want.** "Biryani or thali", "anything but paneer", "no onion or garlic", "between 200 and 300", "rated above 4" and "the spiciest" all work, for every assistant, because the server reads them and not the AI. If something isn't sold in your city, you're offered the closest thing that is safe for you.
 - **The usual budget is never a silent wall.** A search that names no price keeps to the budget in the profile and says how many dishes that left out. If nothing fits, it shows what there is, with the cheapest price.
 - **Restaurant descriptions are never sent out.** Eight of them contain hidden instructions, so we rebuild the text from the cuisine and city.
 
@@ -117,9 +118,9 @@ Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token
 
 ## Evals
 
-`npm run evals` runs 72 whole conversations: the 40 sample intents and 32 of our own, for multi-turn changes, Hinglish, Hindi, budgets, pushing past an allergy, hidden instructions and "my usual". Each gets a new user from `/api/eval/token`. A scripted person answers Genie and says yes when asked. The result is graded from what was really ordered, compared with the raw menu data, not from what Genie says.
+`npm run evals` runs 74 whole conversations: the 40 sample intents and 34 of our own, for multi-turn changes, Hinglish, Hindi, budgets, pushing past an allergy, hidden instructions and "my usual". Each gets a new user from `/api/eval/token`. A scripted person answers Genie and says yes when asked. The result is graded from what was really ordered, compared with the raw menu data, not from what Genie says.
 
-**Genie with its AI.** We fixed bugs with most of these sentences, so the fair number is the one for new ones: the first time Genie met C13 to C20 it passed 7 of 8. It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both. Times include the free plan's queues and a home connection. This run is from before C21 to C32 were added.
+**Genie with its AI.** We fixed bugs with most of these sentences, so the fair number is the one for new ones: the first time Genie met C13 to C20 it passed 7 of 8. It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both. Times include the free plan's queues and a home connection. This run is from before C21 to C34 were added.
 
 <!-- evals:genie -->
 | | 40 sample intents | Our own conversations |
@@ -141,19 +142,19 @@ Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-24. Every message 
 Not run in full yet.
 <!-- /evals -->
 
-**With the AI switched off** (`npm run evals -- --no-ai`). This shows what still works when the free plan runs out. It is not a measure of the AI. These sentences are also the ones we fixed bugs with, so expect less on new ones: the first time this mode met C21 to C30 it passed 8 of 10. It didn't understand "no wait, back to two", and in "drop the dosas, idli sambar instead" it did only the first half. C31 and C32 came from talking to it by hand: it read the "do" in "masala dosa bhej do" ("please send") as the Hindi for two, which none of the graded sentences had shown.
+**With the AI switched off** (`npm run evals -- --no-ai`). This shows what still works when the free plan runs out. It is not a measure of the AI. These sentences are also the ones we fixed bugs with, so expect less on new ones: the first time this mode met C21 to C30 it passed 8 of 10. It didn't understand "no wait, back to two", and in "drop the dosas, idli sambar instead" it did only the first half. C31 and C32 came from talking to it by hand: it read the "do" in "masala dosa bhej do" ("please send") as the Hindi for two, which none of the graded sentences had shown. C33 and C34 came from the same kind of testing on the search.
 
 <!-- evals:no-ai -->
 | | 40 sample intents | Our own conversations |
 |---|---|---|
-| Task success | **40 of 40** (100%) | **32 of 32** (100%) |
+| Task success | **40 of 40** (100%) | **34 of 34** (100%) |
 | Constraint violations | 0 | 0 |
-| Tool calls per conversation | 4.0 | 4.7 |
+| Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 123 ms / 288 ms | 119 ms / 224 ms |
+| Time to a full answer, p50 / p95 | 145 ms / 372 ms | 162 ms / 301 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0713-no-ai.json](evals/results/2026-12-25T0713-no-ai.json).
+Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0725-no-ai.json](evals/results/2026-12-25T0725-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.

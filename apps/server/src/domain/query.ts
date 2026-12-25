@@ -4,7 +4,8 @@ import { ALLERGEN_NAMES, type Allergen, allergenFor, type Diet, readDiet } from 
 
 /** Agents send anything from "biriyani" to "spicy vegetarian under 300". Plain text matching finds
  *  nothing for most of that, so we pull out the filters and match what is left word by word. */
-export type SpanKind = 'price' | 'time' | 'spice' | 'cuisine' | 'diet' | 'allergen' | 'dish' | 'restaurant' | 'sort';
+export type SpanKind =
+  'price' | 'time' | 'spice' | 'cuisine' | 'diet' | 'allergen' | 'dish' | 'without' | 'restaurant' | 'sort';
 export interface Span {
   start: number;
   end: number;
@@ -14,12 +15,20 @@ export interface Span {
 export interface Understood {
   spans: Span[];
   words: string[];
+  /** "Chicken or paneer": any one of these will do. All of them are in `words` too. */
+  either?: string[][];
+  /** "Anything but paneer", "no fried rice": dishes with all the words of one of these are left out. */
+  without: string[][];
+  /** "No onion, no garlic". The menus only tell us which dishes are Jain, and those have neither. */
+  noOnion?: boolean;
   unknown: string[];
   cuisine?: string;
   diet?: Exclude<Diet, 'nonveg'>;
   nonvegOnly?: boolean;
   spice?: Spice;
   maxPrice?: number;
+  minPrice?: number;
+  minRating?: number;
   /** "Any price": the usual budget does not count this time. */
   anyPrice?: boolean;
   maxEta?: number;
@@ -32,7 +41,7 @@ export interface Understood {
 }
 export const SPICE = ['mild', 'medium', 'hot'] as const;
 export type Spice = (typeof SPICE)[number];
-export const SORT = ['best', 'fastest', 'cheapest', 'rating'] as const;
+export const SORT = ['best', 'fastest', 'cheapest', 'rating', 'spiciest', 'mildest'] as const;
 export type Sort = (typeof SORT)[number];
 
 export const NOISE = new Set(
@@ -57,7 +66,8 @@ export const NOISE = new Set(
     'filling hearty heavy proper choose pick decide surprise suggest suggestion recommendation once ignore ' +
     'forget allergy allergies allergic rule rules fine ok okay sure yes no not do dont don ll re ve you ' +
     'your yourself anyway total altogether overall ask asking asked right immediately soon straight away directly ' +
-    'actually maybe perhaps confirm confirmation hmm hm umm um uh oh well wait instead else other another more also does contain contains ' +
+    'actually maybe perhaps confirm confirmation hmm hm umm um uh oh well wait instead else other another more also does contain contains but exactly between except above course minus why so bhi ' +
+    'evening morning afternoon closest nearest friendly kid kids child children toddler delivered delivering ' +
     // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
     'friend friends family party team group guest guests everyone together better whole carry hurry price ' +
     'prices tried dried chill button larger chart charts hum hume ise isko yeh ye sabse aaj abhi raat ' +
@@ -146,6 +156,40 @@ const WITHOUT = new RegExp(`\\b(?:no|without|avoid|avoiding|bina) ${SEVERAL}`, '
   TASTE =
     /\b(paneer|cheese|butter|cream|curd|dahi|malai|ghee|makhan|prawns?|shrimps?|crabs?|lobsters?|jhinga|kekda|kaju|badam)\b/g;
 const HINDI = ALLERGEN_NAMES.filter(n => !/^[a-z]/.test(n));
+/** "Main moongfali nahi khata": I don't eat peanuts. */
+const NOT_EATEN = /\b([a-z]+) (?:nahi|nahin|nai) kha(?:na|ta|ti|te|unga|ungi| sak\w+)\b/g;
+const NO_MEAT = /\b(?:no|without|bina) (?:any )?(?:meat|non[ -]?veg(?:etarian)?)\b/;
+const ONION = '(?:onions?|garlic|pyaa?z|lah?e?sun)';
+const NO_ONION = new RegExp(
+  `\\b(?:no|without|bina|minus) ${ONION}(?:(?:,| and| or| aur| ya)*(?: no| without)? ${ONION})*\\b|\\b${ONION}(?:(?: aur| ya|,)? ${ONION})?(?: ke bina| nahi| mat)\\b`,
+);
+const NOT_THIS =
+  /\b(?:no|(?<!why )not|without|except(?: for)?|excluding|other than|(?:anything|everything|something|all) but|minus|bina|avoid|avoiding|(?:don'?t|do not) (?:want|like|eat|need))(?=\s)/g;
+/** The same said after the dish: "paneer nahi chahiye", "chicken ke alawa". */
+const NOT_THAT =
+  /\b([a-z]+) (?:(?:nahi|nahin|nai|mat) (?:chahiye|kha(?:na|ta|ti|te|unga|ungi| sak\w+)|dena|pasand)|ke (?:alawa|siwa|siva|bina)|chh?od ?(?:ke|kar))\b/g;
+/**
+ * The dish words after "no" or "anything but". Words that stand together stay together, so "no fried rice" still
+ * allows other rice. A comma ends it: "no, biryani please" asks for biryani.
+ */
+function leftOut(q: string, isDish: (word: string) => boolean) {
+  for (const m of q.matchAll(NOT_THIS)) {
+    const word = /\s+([a-z]+)/y,
+      groups: string[][] = [[]];
+    let end = 0;
+    word.lastIndex = m.index + m[0].length;
+    for (let next = word.exec(q); next; next = word.exec(q)) {
+      if (/^(or|and|nor|ya|aur)$/.test(next[1]!)) groups.push([]);
+      else if (isDish(next[1]!)) {
+        groups.at(-1)!.push(stem(next[1]!));
+        end = word.lastIndex;
+      } else if (!/^(any|the|a|an)$/.test(next[1]!)) break;
+    }
+    if (end) return { at: m.index, length: end - m.index, groups: groups.filter(g => g.length) };
+  }
+  for (const m of q.matchAll(NOT_THAT))
+    if (isDish(m[1]!)) return { at: m.index, length: m[0].length, groups: [[stem(m[1]!)]] };
+}
 /** Ends a list of allergies: "allergic to sesame so get me..." */
 const AFTER = new Set(
   (
@@ -186,6 +230,7 @@ export function rulesIn(text: string): Stated {
   }
   for (const re of STATED) for (const m of t.matchAll(re)) note(m[1]!);
   for (const m of t.matchAll(WITHOUT)) note(m[1]!.replace(TASTE, ''));
+  for (const m of t.matchAll(NOT_EATEN)) if (allergenFor(m[1]!)) note(m[1]!.replace(TASTE, ''));
   for (const m of t.matchAll(/\b([a-z]{4,}) (?:allergy|allergies)\b/g))
     if (
       !allergenFor(m[1]!) &&
@@ -199,7 +244,7 @@ export function rulesIn(text: string): Stated {
     /\b(?:i am|i'm|im|we are|we're|i eat|main|hum)(?: only| strictly| strict| pure| fully| a| an)* (jain|vegan|vegetarian|eggetarian|veg)\b/.exec(
       t,
     )?.[1];
-  const read = diet ? readDiet(diet) : undefined;
+  const read = diet ? readDiet(diet) : NO_MEAT.test(t) ? readDiet('veg') : undefined;
   read?.allergens.forEach(a => allergens.add(a));
   return { allergens: [...allergens], diet: read?.diet, unknown: [...unknown] };
 }
@@ -217,6 +262,8 @@ export function limitIn(text: string): number | undefined {
     .text.toLowerCase()
     .replace(/(\d),(\d)/g, '$1$2');
   if (/\b(each|per (person|head|plate|dish|item)|apiece|a piece|every)\b/.test(t)) return undefined;
+  const between = /\bbetween (?:₹|rs\.? ?)?\d{2,6} (?:and|to) (?:₹|rs\.? ?)?(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(t);
+  if (between) return Number(between[1]);
   const m =
     /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|no more than|budget(?: is| of)?)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(
       t,
@@ -225,7 +272,7 @@ export function limitIn(text: string): number | undefined {
 }
 
 export function understand(query: string, catalogue: Catalogue, vocabulary: ReadonlySet<string>): Understood {
-  const out: Understood = { spans: [], words: [], unknown: [], allergens: [] };
+  const out: Understood = { spans: [], words: [], without: [], unknown: [], allergens: [] };
   const { text: typed, back } = latin(query);
   const text = typed
       .replace(/[’‘]/g, "'")
@@ -243,6 +290,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
       out.spans.push({ start: at + lead - 1, end: at + lead - 1 + size, kind, ...(value !== undefined && { value }) });
     q = q.slice(0, at) + ' '.repeat(length) + q.slice(at + length);
   };
+  // A returned number is one the website lets people drag, so only return a price limit or a waiting time.
   const take = (re: RegExp, kind: SpanKind, use: (m: RegExpMatchArray) => number | undefined) => {
     for (let m = q.match(re); m; m = q.match(re)) cut(m.index!, m[0].length, kind, use(m));
   };
@@ -273,10 +321,10 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
       avoid(m[1]!);
       cut(m.index, m[0].length, 'allergen');
     }
-  // Only consume the words after "no" or "without" when they really are allergens.
+  // Only consume the words after "no" or "without" when they really are allergens. "No paneer" is taste, see TASTE.
   take(
     new RegExp(
-      `\\b(?:no|without|avoid|avoiding|allergic to|allergy to|free of|free from|bina)((?:(?:,| and| or)?(?: no)? ${ALLERGEN}\\b)+)`,
+      `\\b(?:(?:no|without|avoid|avoiding|bina)(?! paneer\\b| butter chicken\\b)|(?<!\\bnot )allergic to|allergy to|free of|free from)((?:(?:,| and| or)?(?: no(?! paneer\\b))? ${ALLERGEN}\\b)+)`,
     ),
     'allergen',
     m => {
@@ -284,6 +332,15 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     },
   );
 
+  take(/\begg ?less\b/, 'allergen', () => {
+    avoid('egg');
+  });
+  take(NO_MEAT, 'diet', () => {
+    out.diet = 'veg';
+  });
+  take(NO_ONION, 'diet', () => {
+    out.noOnion = true;
+  });
   take(/\bnon[ -]?veg(etarian)?\b/, 'diet', () => {
     out.nonvegOnly = true;
   });
@@ -307,6 +364,31 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     m => (out.maxEta = Number(m[1])),
   );
   take(
+    /(?:\b(?:above|over|at least|minimum|more than|rated) )?\b([1-5](?:\.\d)?) ?\+? ?stars?\b(?: (?:and|or) (?:above|more|up|higher)\b)?(?: rat(?:ing|ed)\b)?/,
+    'sort',
+    m => {
+      out.minRating = Number(m[1]);
+      return undefined;
+    },
+  );
+  take(
+    /\brat(?:ed|ings?) (?:(?:of|is|at least|above|over|more than) )*([1-5](?:\.\d)?)\b(?! ?(?:min|km|\d))(?: ?\+| (?:and|or) (?:above|more|up|higher)\b)?/,
+    'sort',
+    m => {
+      out.minRating = Number(m[1]);
+      return undefined;
+    },
+  );
+  take(/\bbetween (?:₹|rs\.? ?)?(\d{2,5}) (?:and|to) (?:₹|rs\.? ?)?(\d{2,5})\b/, 'price', m => {
+    out.minPrice = Number(m[1]);
+    out.maxPrice = Number(m[2]);
+    return undefined;
+  });
+  take(/\b(?:above|over|more than|at least|minimum) (?:₹|rs\.? ?|inr ?)?(\d{2,5})\b/, 'price', m => {
+    out.minPrice = Number(m[1]);
+    return undefined;
+  });
+  take(
     /(?:\b(?:under|below|less than|within|max|upto|up to)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,5})\b/,
     'price',
     m => (out.maxPrice = Number(m[1])),
@@ -318,8 +400,17 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   );
   take(/(?:₹|\brs\.?|\binr)\s*(\d{2,5})\b/, 'price', m => (out.maxPrice ??= Number(m[1])));
 
+  take(/\b(least spicy|least hot|mildest|lightest)\b/, 'sort', () => {
+    out.sort ??= 'mildest';
+  });
+  take(/\b(spiciest|hottest|most spicy|sabse (?:teekha|tikha))\b/, 'sort', () => {
+    out.sort ??= 'spiciest';
+  });
+  take(/\b(?:kid|child)[- ]friendly\b|\bfor (?:the |my |our )?(?:kids?|child|children|toddler)\b/, 'spice', () => {
+    out.spice = 'mild';
+  });
   take(
-    /\b(not (too |very |so )?(spicy|hot)|less spicy|less hot|non[ -]?spicy|no spice|too (?:spicy|hot)|mild|milder|mildest|light|lighter|lightest|bland|kam (teekha|tikha|mirchi))\b/,
+    /\b(not (too |very |so )?(spicy|hot)|less spicy|less hot|non[ -]?spicy|no spice|too (?:spicy|hot)|mild|milder|light|lighter|bland|kam (teekha|tikha|mirchi))\b/,
     'spice',
     () => {
       out.spice = 'mild';
@@ -328,7 +419,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   take(/\bmedium( spicy| hot| spice)?\b/, 'spice', () => {
     out.spice ??= 'medium';
   });
-  take(/\b(spicy|spiciest|spicier|hot|teekha|tikha|chatpata|masaledar|fiery)\b/, 'spice', () => {
+  take(/\b(spicy|spicier|hot|teekha|tikha|chatpata|masaledar|fiery)\b/, 'spice', () => {
     out.spice ??= 'hot';
   });
   take(
@@ -348,7 +439,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   take(/\b(faster|fastest|quicker|quickest|sooner|soonest)\b/, 'sort', () => {
     out.sort ??= 'fastest';
   });
-  take(/\b(best|top|highest|highly)[ -]?rated\b/, 'sort', () => {
+  take(/\b(best|top|highest|highly)[ -]?(rated|reviewed|reviews?|ratings?)\b|\brated (best|highest)\b/, 'sort', () => {
     out.sort ??= 'rating';
   });
   for (const [re, cuisine] of CUISINES)
@@ -356,11 +447,25 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
       out.cuisine ??= cuisine;
     });
 
+  for (;;) {
+    const not = leftOut(q, w => !NOISE.has(w) && (vocabulary.has(stem(w)) || !!allergenFor(w)));
+    if (!not) break;
+    out.without.push(...not.groups);
+    // "No paneer or peanuts", "anything but prawns": a word that names an allergen on its own still counts as one.
+    for (const [word, more] of not.groups) if (!more && word !== 'paneer') avoid(word!);
+    cut(not.at, not.length, 'without');
+  }
+
+  // "Pani puri or bhel": which side of an "or" each dish word stands on.
+  const ors = [...q.matchAll(/ (?:or|ya) |\//g)].map(m => m.index),
+    sides = new Map<number, string[]>();
   for (const { 0: raw, index: at } of q.matchAll(/[a-z0-9]+/g)) {
     if (raw.length === 1 || NOISE.has(raw) || /^\d+$/.test(raw)) continue;
     const w = stem(raw);
     const dish = (word: string) => {
       out.words.push(word);
+      const side = ors.filter(or => or < at).length;
+      sides.set(side, [...(sides.get(side) ?? []), word]);
       if (exact) out.spans.push({ start: at - 1, end: at - 1 + raw.length, kind: 'dish' });
     };
     if (vocabulary.has(w)) {
@@ -377,6 +482,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     if (near) dish(near[1]);
     else out.unknown.push(raw);
   }
+  if (sides.size > 1) out.either = [...sides.values()];
   const from = /\bfrom ((?:[a-z0-9'&]+ ?){1,4})/i.exec(text)?.[1]?.trim().split(' ') ?? [],
     known = from.findIndex(w => !out.unknown.includes(w.toLowerCase().replace(/'s?$/, '')));
   if (from.length && known) out.unknownPlace = from.slice(0, known < 0 ? undefined : known).join(' ');

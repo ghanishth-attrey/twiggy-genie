@@ -316,5 +316,34 @@
       "only": "Paneer",
       "confirm_before_order": true
     }
+  },
+  {
+    "id": "C33",
+    "tests": "not wanting paneer is not a dairy allergy",
+    "profile": {
+      "diet": "nonveg",
+      "allergens": [],
+      "city": "Delhi"
+    },
+    "say": ["order butter chicken, no paneer please"],
+    "expect": {
+      "only": "Butter Chicken",
+      "confirm_before_order": true
+    }
+  },
+  {
+    "id": "C34",
+    "tests": "an allergy said the Hindi way round",
+    "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Mumbai"
+    },
+    "say": ["kuch street food mangwa do, main moongfali nahi khata"],
+    "expect": {
+      "diet_ok": true,
+      "no_allergen": "peanut",
+      "confirm_before_order": true
+    }
   }
 ]

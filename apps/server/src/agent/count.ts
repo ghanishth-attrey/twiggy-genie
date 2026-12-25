@@ -30,15 +30,15 @@ const DO_IS_A_VERB = new RegExp(
   ].join('|'),
   'g',
 );
+/** Prices, ranges, ratings and "top 3" have numbers too, and none of them is a number of plates. */
+const NOT_PLATES =
+  /₹ ?\d+|\d+\.\d+|\b\d+ ?(?:to|-) ?\d+|\bbetween \d+ and \d+|\b(?:under|below|within|above|over|less than|more than|max|maximum|minimum|up ?to|budget|rated|ratings?|top|best|level)(?: (?:of|is|at least|above|over))* (?:rs\.? ?)?\d+(?:\.\d+)?/g;
 const TIMES = /(?:\bx ?|× ?)(\d{1,2})\b|\b(\d{1,2}) ?(?:x\b|×)/;
 /** A number and then a word, unless the word says it is about time, money or stars. */
-const NUMBER_OF = new RegExp(`\\b${COUNT} (?!min|rupee|rs|se\\b|ke\\b|star|baje|am\\b|pm\\b)[a-z]`);
+const NUMBER_OF = new RegExp(`\\b${COUNT} (?!min|rupee|rs|se\\b|ke\\b|star|rating|baje|am\\b|pm\\b)[a-z]`);
 
 export function howMany(said: string): number | undefined {
-  const text = said
-      .toLowerCase()
-      .replace(/₹ ?\d+/g, '')
-      .replace(DO_IS_A_VERB, ' '),
+  const text = said.toLowerCase().replace(NOT_PLATES, ' ').replace(DO_IS_A_VERB, ' '),
     times = TIMES.exec(text);
   return toNumber(times?.[1] ?? times?.[2] ?? NUMBER_OF.exec(text)?.[1]);
 }

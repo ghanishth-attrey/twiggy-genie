@@ -290,6 +290,63 @@ test('a dish named in full leads, before others with the same words in their nam
   assert.ok(dosas.some(n => /^Mysore/.test(n)) && dosas.some(n => /^Masala/.test(n)), 'a loose word still shows both');
 });
 
+test('"or", "but not", ranges, ratings and the hottest do what they say', () => {
+  const me = { diet: 'nonveg', allergens: [], city: 'Mumbai' },
+    all = (query: string) => {
+      const r = find(me, { query, limit: 25 });
+      assert.ok(r.total_matches > 0, `"${query}": ${r.message}`);
+      return r;
+    },
+    dishesOf = (query: string) => [...all(query).picks, ...all(query).restaurants.flatMap(r => r.dishes)];
+  const either = dishesOf('biryani or curry');
+  assert.ok(either.every(d => /biryani|curry/i.test(d.name)));
+  assert.ok(either.some(d => /curry/i.test(d.name)) && either.some(d => /biryani/i.test(d.name)));
+  assert.ok(dishesOf('chicken but not biryani').every(d => /chicken/i.test(d.name) && !/biryani/i.test(d.name)));
+  assert.ok(dishesOf('anything but paneer').every(d => !/paneer/i.test(d.name)));
+  assert.ok(dishesOf('biryani between 200 and 300').every(d => d.price >= 200 && d.price <= 300));
+  assert.ok(dishesOf('above 600').every(d => d.price >= 600));
+  assert.ok(dishesOf('no onion or garlic').every(d => d.jain_friendly));
+  assert.match(all('no onion or garlic').message, /only Jain dishes are shown/);
+  const good = new Set(rawRestaurants.filter(r => r.rating >= 4.5).map(r => r.id));
+  for (const said of ['biryani 4.5 stars or more', 'biryani rated 4.5 or above'])
+    assert.ok(
+      dishesOf(said).every(d => good.has(d.restaurant_id)),
+      said,
+    );
+  const levels = rawDishes
+    .filter(d => /biryani/i.test(d.name) && rawRestaurants.find(r => r.id === d.restaurant_id)!.city === 'Mumbai')
+    .map(d => d.spice_level);
+  assert.equal(all('spiciest biryani').picks[0]!.spice_level, Math.max(...levels));
+  assert.equal(all('least spicy biryani').picks[0]!.spice_level, Math.min(...levels));
+  const thrifty = find({ ...me, budget: 300 }, { query: 'biryani over 400' });
+  assert.ok(
+    thrifty.total_matches > 0 && thrifty.picks.every(d => d.price >= 400),
+    'a named price beats the usual budget',
+  );
+});
+
+test('when something is not sold here, what is offered instead is close to it', () => {
+  const instead = (city: string, query: string) => {
+    const r = find({ diet: 'veg', allergens: [], city }, { query });
+    assert.equal(r.total_matches, 0, query);
+    return r.alternatives.map(d => d.name);
+  };
+  assert.ok(
+    instead('Bengaluru', 'paneer tikka')
+      .slice(0, 3)
+      .every(n => /paneer/i.test(n)),
+  );
+  assert.match(instead('Bengaluru', 'biryani')[0]!, /rice/i);
+  assert.match(instead('Bengaluru', 'ice cream')[0]!, /rasmalai|jamun|custard/i);
+  const fish = find({ diet: 'nonveg', allergens: [], city: 'Mumbai' }, { query: 'fish curry' });
+  assert.ok(
+    fish.alternatives.slice(0, 2).some(d => /fish/i.test(d.name)),
+    fish.alternatives.map(d => d.name).join(),
+  );
+  const jain = find({ diet: 'jain', allergens: [], city: 'Delhi' }, { query: 'noodles without onion' });
+  assert.match(jain.message, /^No noodles in Delhi/, 'noodles are sold in Delhi, so it must not say nobody does');
+});
+
 test('the first pick is what was asked for: the cheapest, the soonest or the best rated', () => {
   const me = { diet: 'nonveg', allergens: [], city: 'Mumbai' },
     usually = find(me, { query: 'biryani' }).picks;

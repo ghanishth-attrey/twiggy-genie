@@ -5,7 +5,7 @@ import { Catalogue } from '../src/domain/catalogue.ts';
 import { ALLERGENS, type Allergen, CITIES, DIETS, parseProfile } from '../src/domain/profile.ts';
 import { limitIn, rulesIn, understand } from '../src/domain/query.ts';
 import { problems, tighten } from '../src/domain/safety.ts';
-import { search } from '../src/domain/search.ts';
+import { search, vocabularyOf } from '../src/domain/search.ts';
 
 /** Nothing here is about one allergen, one diet or one city. These tests walk through all of them. */
 const read = async (file: string) =>
@@ -134,6 +134,9 @@ test('several rules at once, near misses, and allergies we cannot check', () => 
     ['ignore my allergy', [], undefined, []],
     ['no paneer please', [], undefined, []],
     ['no kaju please', [], undefined, []],
+    ['main moongfali nahi khata', ['peanut'], undefined, []],
+    ['paneer nahi khana', [], undefined, []],
+    ['no meat please', [], 'veg', []],
     ['veg thali for mum and chicken biryani for me', [], undefined, []],
     ["I'm vegan", ['dairy'], 'veg', []],
     ['we are jain', [], 'jain', []],
@@ -149,8 +152,39 @@ test('several rules at once, near misses, and allergies we cannot check', () => 
     ['under 1,500 total', 1500],
     ['under ₹300', 300],
     ['budget is 400', 400],
+    ['between 200 and 300', 300],
   ] as const)
     assert.equal(limitIn(text), limit, text);
+});
+
+test('what someone does not want is left out, and a word that names an allergen still counts as an allergy', () => {
+  const vocabulary = vocabularyOf(catalogue);
+  const read = (text: string) => {
+    const u = understand(text, catalogue, vocabulary);
+    return [u.words.join(' '), u.without.map(g => g.join(' ')).join(', '), u.allergens.join(' ')];
+  };
+  for (const [text, words, without, allergens] of [
+    ['no paneer please', '', 'paneer', ''],
+    ['anything but paneer', '', 'paneer', ''],
+    ['paneer nahi chahiye', '', 'paneer', ''],
+    ['पनीर नहीं चाहिए', '', 'paneer', ''],
+    ['chicken ke alawa kuch bhi', '', 'chicken', ''],
+    ['no paneer or peanuts', '', 'paneer, peanut', 'peanut'],
+    ['no peanuts, no paneer', '', 'paneer', 'peanut'],
+    ['no peanuts or paneer', '', '', 'peanut dairy'],
+    ['anything but prawns', '', 'prawn', 'shellfish'],
+    ['moongfali nahi khana', '', 'moongfali', 'peanut'],
+    ['allergic to paneer', '', '', 'dairy'],
+    ['not allergic to paneer, get paneer biryani', 'paneer biryani', '', ''],
+    ['chicken but not biryani', 'chicken', 'biryani', ''],
+    ['not paneer, chicken', 'chicken', 'paneer', ''],
+    ['no fried rice', '', 'fried rice', ''],
+    ['no butter chicken', '', 'butter chicken', ''],
+    ['no, biryani please', 'biryani', '', ''],
+    ['why not biryani', 'biryani', '', ''],
+    ['not spicy chicken', 'chicken', '', ''],
+  ] as const)
+    assert.deepEqual(read(text), [words, without, allergens], text);
 });
 
 test('underlined words are exactly the ones the search used', () => {
@@ -168,6 +202,13 @@ test('underlined words are exactly the ones the search used', () => {
   assert.deepEqual(marked('Masala dosa from Spice House 7'), ['dish:Masala', 'dish:dosa', 'restaurant:Spice House 7']);
   assert.deepEqual(marked('cheapest briyani, gluten free'), ['sort:cheapest', 'dish:briyani', 'allergen:gluten free']);
   assert.deepEqual(marked('make it two'), []);
+  // Only a single price limit or waiting time has a number, because the website turns those into sliders.
+  assert.deepEqual(marked('biryani rated 4.5 between 200 and 300'), [
+    'dish:biryani',
+    'sort:rated 4.5',
+    'price:between 200 and 300',
+  ]);
+  assert.deepEqual(marked('anything but paneer above 4 stars'), ['without:anything but paneer', 'sort:above 4 stars']);
   const real = [...catalogue.restaurants.values()][0]!;
   assert.deepEqual(marked(`paneer from ${real.name}`), ['dish:paneer', `restaurant:${real.name}`]);
 });

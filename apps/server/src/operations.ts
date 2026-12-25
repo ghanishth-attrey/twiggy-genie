@@ -175,7 +175,7 @@ export const operations = {
           .max(300)
           .optional()
           .describe(
-            'What the user wants, in a few words: "paneer biryani", "something light", "Royal Kitchen 21". For several dishes in one order, join them with "and".',
+            'What the user wants, in a few words: "paneer biryani", "something light", "Royal Kitchen 21". For several dishes in one order, join them with "and". Their own words work too: "biryani or thali", "anything but paneer", "no onion or garlic", "between 200 and 300".',
           ),
         cuisine: z
           .string()
@@ -223,7 +223,7 @@ export const operations = {
           .describe(
             'Only if the user says everything in this order must follow a stricter diet than usual. Kept as a rule for this whole order.',
           ),
-        sort: z.enum(SORT).optional(),
+        sort: z.enum(SORT).optional().describe('What the first pick should be. Leave it out unless the user says.'),
         limit: z.number().int().min(1).max(20).optional().describe('Most restaurants to return. Default 8.'),
       },
       {

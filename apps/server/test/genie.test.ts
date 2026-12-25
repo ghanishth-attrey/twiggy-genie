@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { aloud, isNote } from '../src/agent/aloud.ts';
 import { consent, speaksHinglish } from '../src/agent/consent.ts';
+import { howMany } from '../src/agent/count.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { inr } from '../src/domain/money.ts';
 import { chat, scripted, start, type User } from './helper.ts';
@@ -371,6 +372,28 @@ test('without AI, "cheaper" and "yes" are about what was just offered', async ()
   const mild = shelf(await down(w, 'something less spicy'));
   assert.ok(mild.picks.length && mild.picks.every((d: any) => /Noodles/.test(d.name) && d.price <= 300));
   assert.match((await down(await user(), 'yes')).reply, /What are you in the mood for/);
+});
+
+test('a number is only a number of plates when it is one', () => {
+  for (const [said, plates] of [
+    ['two masala dosas', 2],
+    ['do masala dosa bhej do', 2],
+    ['masala dosa x3', 3],
+    ['at least 2 dosas under 300', 2],
+    ['2 or 3 dosas', 2],
+    ['make it 4', undefined],
+    ['biryani rated 4 or above', undefined],
+    ['biryani rated 4.5 or above', undefined],
+    ['dosa with a rating of 4 please', undefined],
+    ['above 4 rating biryani', undefined],
+    ['biryani 4 stars and up', undefined],
+    ['biryani between 50 and 90 please', undefined],
+    ['20 to 30 minutes', undefined],
+    ['under 90 and spicy', undefined],
+    ['top 3 dishes', undefined],
+    ['₹90 or less', undefined],
+  ] as const)
+    assert.equal(howMany(said), plates, said);
 });
 
 test('without AI, "bhej do" and "do you have" are not an order for two', async () => {
