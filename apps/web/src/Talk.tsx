@@ -62,6 +62,12 @@ function Hints({ moment }: { moment: Moment | null }) {
 }
 
 /* ---------- one exchange ---------- */
+/** Free models can stay silent for half a minute at busy hours. After 8 quiet seconds, say what is going on. */
+function Thinking({ turn }: { turn: Turn }) {
+  const [slow, setSlow] = useState(false), step = turn.steps.findLast(s => s.ok === undefined)?.say;
+  useEffect(() => { const timer = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(timer); }, []);
+  return <p className="thinking" role="status">{turn.waiting ? `The AI is catching its breath. Trying again in ${Math.ceil(turn.waiting)} seconds.` : step ?? (slow ? 'The free AI is slow right now. This can take half a minute' : 'Thinking')}</p>;
+}
 function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: boolean }) {
   const { dishes, more, note, excluded, packed } = cardsOf(turn), [others, setOthers] = useState(false), [all, setAll] = useState(false);
   const mine = packed.filter(i => !i.for), preview = turn.steps.findLast(s => s.tool === 'preview_order' && s.ok)?.data as Preview | undefined, ordered = turn.steps.some(s => s.tool === 'place_order' && s.ok);
@@ -70,7 +76,7 @@ function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: b
     <section className={latest ? 'turn' : 'turn past'}>
       {turn.said && <Said turn={turn} editable={latest && !turn.working && !mine.length && dishes.length > 0} />}
       {turn.steps.length > 0 && <Trace turn={turn} />}
-      {turn.working && !turn.reply && <p className="thinking" role="status">{turn.waiting ? `The AI is catching its breath. Trying again in ${Math.ceil(turn.waiting)} seconds.` : turn.steps.findLast(s => s.ok === undefined)?.say ?? 'Thinking'}</p>}
+      {turn.working && !turn.reply && <Thinking key={turn.steps.length} turn={turn} />}
       {turn.problem && <p className="reply problem">{turn.problem} {latest && <button className="link" onClick={() => void ask(turn.said)}>Try again</button>}</p>}
       {turn.tuned ? <p className="reply">{note}</p> : turn.reply && <p className="reply">{turn.reply}</p>}
       {latest && tell && <p className="hint">Genie's AI is not available right now, so this answer comes from plain search. Everything else works as usual.</p>}
