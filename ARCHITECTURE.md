@@ -73,6 +73,15 @@ If none can answer, `plain.ts` takes over with ordinary code: search, quantities
 
 The page keeps one server-sent event stream, `/api/live`. It carries the cart, the group and each order stage. If a friend or another assistant changes the cart, the tiffin on screen changes too, and order stages appear in the chat. Order status is not stored. It is worked out from the time the order was placed, so nothing has to run in the background and a restart loses nothing.
 
+Phones lose the line, so both streams are built to be cut:
+
+- **Tracking.** The page remembers the last stage it heard for each order. After a gap it tells whatever changed meanwhile, including "Delivered". Before we tested this by stopping the server mid-delivery, the page stayed on "Accepted" for good.
+- **Answers.** Genie finishes a turn even when nobody is listening. `GET /api/chat` says which message is still being answered, so the page waits for that answer instead of asking again. Asking again used to pack the dish twice.
+
+## "Your usual"
+
+`pastFood` in `orders.ts` finds the dish ordered most and the last order that wasn't cancelled, and checks each dish against today's rules. If a new allergy, a closed kitchen or another city is in the way, Genie gets the reason and says it. "My usual" and "same as last time" are told apart in code (`query.ts`), and the model is given one or the other. With both in front of it, it mixed them up.
+
 ## Group orders
 
 The host shares `/j/CODE`. Friends need no account. Each sets their own allergies and diet, and picks from the same restaurant. A dish must fit the person who eats it and, if the host is sharing the food, the host too. Friends never see the address, can't order, and can only change their own dishes. Any change cancels the host's preview.

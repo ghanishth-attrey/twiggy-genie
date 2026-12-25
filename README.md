@@ -30,6 +30,7 @@ To work on it, run `npm run dev` and `npm run dev:web` in two terminals and open
 - **Set your rules once:** diet, any of eight allergens, city, budget. They hold everywhere, whatever is said later.
 - **Order with friends.** Share a link. Friends add their own dishes with their own allergies, without an account.
 - **Ideas for right now**, from the time of day, the real weather in your city (from Open-Meteo, or MET Norway when that is busy) and what you ordered before.
+- **"My usual", "same as last time", "wahi jo hamesha".** Genie remembers what you order, amounts included, and says so if a favourite no longer fits your rules.
 - **Follow the order** in the chat as it is accepted, cooked and delivered. A delivery takes five minutes here instead of thirty.
 - **Use your own assistant.** "Connect" gives you a key for Claude, Cursor or any other MCP client.
 

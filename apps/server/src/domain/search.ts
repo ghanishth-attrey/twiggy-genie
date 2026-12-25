@@ -218,9 +218,12 @@ export function search(catalogue: Catalogue, profile: Profile, cartRules: { diet
   let message: string, alternatives: DishCard[] = [];
   if (matches.length) {
     message = `${matches.length} ${matches.length === 1 ? 'dish fits' : 'dishes fit'} in ${profile.city}.`;
-    if (u.unknown.length) message += ` Nothing matched "${u.unknown.join(' ')}", so that word was ignored.`;
+    const place = u.unknownPlace?.toLowerCase().replace(/'s?\b/g, '').split(' ') ?? [], ignored = u.unknown.filter(w => !place.includes(w));
+    if (u.unknownPlace) message += ` There is no restaurant called "${u.unknownPlace}" in ${profile.city}, so these are from other places.`;
+    if (ignored.length) message += ` Nothing matched "${ignored.join(' ')}", so that word was ignored.`;
   } else {
-    if (u.missingRestaurant) message = `There is no restaurant called "${u.missingRestaurant}" in ${profile.city}.`;
+    const absent = u.missingRestaurant ?? (nothingKnown ? u.unknownPlace : undefined);
+    if (absent) message = `There is no restaurant called "${absent}" in ${profile.city}.`;
     else if (!asked.length) message = scope && !city.some(r => scope.has(r.id)) ? `That restaurant does not deliver in ${profile.city}.` : `No restaurant in ${profile.city} sells ${label}.`;
     else if (!safe.length) message = excluded.allergen ? `Every match for ${label} is unavailable to this user: ${excluded.allergen} contain ${words([...blockers])}${excluded.diet ? `, ${excluded.diet} do not fit their diet` : ''}${excluded.closed ? `, ${excluded.closed} are from closed restaurants` : ''}.`
       : excluded.diet ? `No ${label} in ${profile.city} fits this user's diet.` : `Restaurants serving ${label} are closed right now.`;

@@ -6,10 +6,10 @@ import { rememberRules, viewCart } from '../domain/cart.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
 import { getProfile } from '../domain/accounts.ts';
-import { orderHistory } from '../domain/orders.ts';
-import { limitIn, rulesIn } from '../domain/query.ts';
-import { list } from '../domain/safety.ts';
-import { words } from '../domain/safety.ts';
+import { latin } from '../domain/hindi.ts';
+import { pastFood, type PastFood } from '../domain/orders.ts';
+import { LAST_ORDER, limitIn, rulesIn, USUAL } from '../domain/query.ts';
+import { list, tighten, words } from '../domain/safety.ts';
 import type { OperationName } from '../operations.ts';
 import { aloud } from './aloud.ts';
 import { brief, finished, starting, type ToolName } from './brief.ts';
@@ -46,7 +46,8 @@ const ASKS_TO_PLACE = /\b(((shall|should|can|may) i|(want|like) me to) (go ahead
 /** The model has no way to order, so if it says it did, that is wrong. */
 const CLAIMS_ORDERED = /\b(i('ve| have) (just )?(placed|ordered|confirmed)|(your |the )?order (has been|is|was) (now )?(placed|confirmed)|order placed|successfully (placed|ordered))\b/i;
 const WANTS_VEGAN = /(?<!\b(?:not|isn't|aren't|non)[ -](?:a |strictly )?)\bvegan\b/i;
-const USUAL = /\b(usual|again|last time|same as|previous|regular|before|phir se|wahi)\b/i;
+/** Wider than what the plain helper acts on: a reminder of past orders costs the model little. */
+const PAST = /\b(again|last|same|previous|regular|before|always|usually|normally|phir se|dobara|wahi|vahi)\b/;
 
 /** The public wording tells an outside assistant how to order. Genie's model has no such step. */
 const REWORDED: Record<string, string> = { preview_order: 'Check the cart and put the preview on the user\'s screen: dishes, total, address and delivery time. Twiggy then asks them to confirm. This does not order anything.' };
@@ -58,7 +59,8 @@ const slim = (schema: unknown): unknown => Array.isArray(schema) ? schema.map(sl
 const shown = (tool: OperationName, data: any) => tool === 'get_menu' ? undefined : tool === 'search_restaurants' ? { ...data, restaurants: undefined } : data;
 
 export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Response>, model: Model) {
-  const busy = new Map<string, number>();
+  const busy = new Map<string, { message: string; until: number }>();
+  const working = (userId: string) => { const turn = busy.get(userId); return turn && turn.until > Date.now() ? turn.message : null; };
   let toolList: Promise<ToolDefinition[]> | undefined;
 
   async function connect(token: string) {
@@ -156,9 +158,14 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         const weather = await Promise.race([ctx.weather(profile.city), new Promise<null>(resolve => setTimeout(resolve, 300, null))]); // nice to have, never worth waiting for
         if (pending) notes.push(`A preview for ${inr(pending.total)} is on screen, waiting for the user's yes.`);
         if (limit != null) notes.push(`The user's limit for this order is ${inr(limit)}.`);
-        if (!past.length || USUAL.test(message)) {
-          const favourites = [...await orderHistory(ctx, userId)].sort((a, b) => b[1] - a[1]).slice(0, 3).flatMap(([id, n]) => { const d = ctx.catalogue.dish(id); return d ? [`${d.name} (${id}) from ${ctx.catalogue.restaurant(d.restaurantId)!.name}, ${n}×`] : []; });
-          if (favourites.length) notes.push(`Ordered before: ${favourites.join('; ')}. If one fits the request, offer it first as their usual.`);
+        const heard = latin(message).text.toLowerCase(), repeats = LAST_ORDER.test(heard);
+        let before: PastFood | undefined;
+        if (!past.length || repeats || USUAL.test(heard) || PAST.test(heard)) {
+          before = await pastFood(ctx, userId);
+          const name = ({ dish, restaurant, why }: PastFood['last'][number] | PastFood['favourites'][number]) => `${dish.name} (${dish.id}) from ${restaurant.name}${why ? ` (not possible now because ${why}: say so)` : ''}`, [usual, ...others] = before.favourites;
+          // One or the other: with both in front of it, the model mixes them up.
+          if (repeats && before.last.length) notes.push(`Their last order was ${before.last.map(l => `${l.quantity} of ${name(l)}`).join(' and ')}. If they want it again, add exactly that and preview it.`);
+          else if (usual) notes.push(`Their usual is ${name(usual)}.${others.length ? ` Less often they order ${others.map(name).join(' and ')}.` : ''} "My usual" means the ${usual.dish.name}: add one of it and preview it without asking which, unless they name another place. If any of these fits another request, offer it first.`);
         }
         messages.push({ role: 'user', content: `${situation({ now: ctx.now(), city: weather ? `${profile.city}, ${weather.say}` : profile.city, cart: brief('view_cart', cart), notes })}\n${message}` });
         const history = past.flatMap(t => t.messages as Message[]), done = new Set<string>();
@@ -171,10 +178,11 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             onText: voice.hear, onWait: seconds => emit('waiting', { seconds }),
           }).catch(error => {
             // The work already done is on screen and still useful, so finish in plain code instead of failing.
-            if (error instanceof DomainError && !spoken) return steps.some(step => step.ok) ? undefined : 'plain' as const;
+            if (error instanceof DomainError && steps.some(step => step.ok)) return undefined;
+            if (error instanceof DomainError && !spoken) return 'plain' as const;
             throw error;
           });
-          if (answer === 'plain') { simple = true; speak(await plain(message, { use, cart, catalogue: ctx.catalogue, hinglish, previewed: !!pending })); break; }
+          if (answer === 'plain') { simple = true; speak(await plain(message, { use, cart, catalogue: ctx.catalogue, hinglish, previewed: !!pending, before })); break; }
           if (!answer) break;
           const text = voice.finish();
           stats.model = answer.model; stats.model_calls++; stats.tokens_in += answer.usage.input; stats.tokens_out += answer.usage.output;
@@ -241,8 +249,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
     /** Checks everything that can fail before the reply starts streaming, then hands back the turn to run. */
     async begin(input: TurnInput) {
       const { userId } = input, since = new Date(ctx.now().getTime() - 86_400_000);
-      if ((busy.get(userId) ?? 0) > Date.now()) throw new DomainError('CONFLICT', 'Genie is still working on your last message.');
-      busy.set(userId, Date.now() + BUSY_FOR_MS);
+      if (working(userId) !== null) throw new DomainError('CONFLICT', 'Genie is still working on your last message.');
+      busy.set(userId, { message: input.message, until: Date.now() + BUSY_FOR_MS });
       try {
         const [row] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(s.turns).innerJoin(s.conversations, eq(s.conversations.id, s.turns.conversationId))
           .where(and(eq(s.conversations.userId, userId), gt(s.turns.createdAt, since)));
@@ -255,11 +263,11 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
       const conversation = await openConversation(userId), pending: Pending = { confirmationId: preview.confirmation_id, total: preview.total, armed: true };
       await ctx.db.update(s.conversations).set({ pending, updatedAt: ctx.now() }).where(eq(s.conversations.id, conversation.id));
     },
-    /** The current conversation, for a page that reloads. */
+    /** The current conversation, for a page that reloads or lost the line. `working` is the message still being answered, read first so a turn can't fall between the two. */
     async history(userId: string) {
-      const conversation = await currentConversation(userId), pending = conversation?.pending as Pending | null | undefined;
+      const unanswered = working(userId), conversation = await currentConversation(userId), pending = conversation?.pending as Pending | null | undefined;
       return {
-        awaiting_yes: !!pending?.armed, confirmation_id: pending?.confirmationId ?? null,
+        working: unanswered, awaiting_yes: !!pending?.armed, confirmation_id: pending?.confirmationId ?? null,
         turns: !conversation ? [] : (await lastTurns(conversation.id, 50)).map(t => ({ id: t.id, text: t.text, reply: t.reply, steps: t.steps as Step[], at: t.createdAt.toISOString() })),
       };
     },

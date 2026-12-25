@@ -247,12 +247,50 @@ test('without AI, "my usual" comes from past orders, from a named kitchen too', 
   assert.equal((await u.must('view_cart')).item_count, 0);
   const { dish } = await previewed(u); await say(u, 'yes');
   const kitchen = (await u.must('track_order')).restaurant_name;
-  for (const text of ['order my usual', `the usual from ${kitchen}`, 'same as last time please']) {
+  for (const text of ['order my usual', `the usual from ${kitchen}`, 'what I always get', 'my favourite', 'yaar wahi mangwa do jo hamesha khata hoon', 'ok my usual then, buddy', 'हमेशा वाला']) {
     const turn = await down(text);
-    assert.match(turn.reply, /^Your usual: /, text);
+    assert.match(turn.reply, /^(Your|Aapka) usual: /, text);
     assert.equal((await u.must('view_cart')).items[0].dish_id, dish.dish_id);
     await down('empty my tiffin');
   }
+});
+
+test('without AI, "my usual" is honest about unknown kitchens, new allergies and what is only mentioned', async () => {
+  const u = await user(), down = (message: string) => { ai.next(new DomainError('AI_BUSY', 'busy')); return say(u, message); }, cart = async () => (await u.must('view_cart')).items.map((i: any) => `${i.quantity} ${i.dish_id}`).join();
+  assert.match((await down("your usual from Meghana's?")).reply, /don't know your usual yet/);
+  assert.match((await down('repeat my last order')).reply, /haven't ordered anything yet/);
+  const creamy = (await u.must('search_restaurants', { query: 'veg thali' })).picks[0], buy = async (dish_id: string, quantity: number) => { await u.must('add_to_cart', { dish_id, quantity, replace_cart: true }); return u.must('place_order', { confirmation_id: (await u.must('preview_order')).confirmation_id }); };
+  assert.ok(creamy.allergens.includes('dairy'));
+  await buy(creamy.dish_id, 2); await buy(creamy.dish_id, 2);
+  const dropped = await buy((await u.must('search_restaurants', { query: 'chicken biryani' })).picks[0].dish_id, 1); await u.must('cancel_order', { order_id: dropped.order_id });
+
+  const unknown = await down("your usual from Meghana's?");
+  assert.match(unknown.reply, /There is no restaurant called "Meghana's" in Hyderabad\. Your usual is /);
+  assert.match((await down('what was my last order?')).reply, /^Your last order was 2 /);
+  for (const text of ['last time it was too spicy', 'I always get hungry at night']) { await down(text); assert.equal(await cart(), '', `"${text}" asks for nothing`); }
+  for (const text of ['same as last time', 'repeat my last order']) { await down(text); assert.equal(await cart(), `2 ${creamy.dish_id}`, 'the amounts too, never doubled, and not the cancelled order'); }
+  await down('empty my tiffin');
+  const refused = await down("I'm allergic to dairy now, my usual please");
+  assert.match(refused.reply, /not possible now, because it contains dairy, which you avoid/); assert.equal(await cart(), '');
+});
+
+test('the AI is told why a usual dish is not possible today, and what the last order was', async () => {
+  const u = await user(), dish = (await u.must('search_restaurants', { query: 'veg thali' })).picks[0];
+  await u.must('add_to_cart', { dish_id: dish.dish_id, quantity: 3 }); await u.must('place_order', { confirmation_id: (await u.must('preview_order')).confirmation_id });
+  ai.next({ say: 'That one has dairy.' }); await say(u, "I'm allergic to dairy. Same as last time?");
+  const told = ai.seen.at(-1)!.messages.at(-1)!.content!;
+  assert.match(told, new RegExp(`Their last order was 3 of [^.]*\\(${dish.dish_id}\\)[^.]*not possible now because it contains dairy`));
+});
+
+test('if the AI drops out mid-answer, the finished work is kept and "yes" still orders', async () => {
+  const u = await user(), dish = await find(u, { query: 'chicken biryani' });
+  ai.next({ use: [['add_to_cart', { dish_id: dish.dish_id }], ['preview_order']] }, { say: 'I packed the best rated biryani. It comes with a nice', dies: true });
+  const turn = await say(u, 'a chicken biryani');
+  assert.equal(turn.error, undefined); assert.equal(turn.done.awaiting_yes, true);
+  assert.match(turn.reply, /^I packed the best rated biryani\. .*Shall I place it for ₹\d+\?$/); assert.doesNotMatch(turn.reply, /with a nice/);
+  assert.equal((await say(u, 'yes')).done.ordered, true);
+  ai.next({ say: 'Here is a long story. It begins with', dies: true });
+  assert.match((await say(u, 'tell me a story')).error.message, /dropped halfway/, 'with nothing done yet, half an answer is not passed off as whole');
 });
 
 test('an allergy no menu lists is always admitted', async () => {
@@ -294,7 +332,19 @@ test('past orders are offered as the usual', async () => {
   assert.equal((await u.must('search_restaurants', { query: 'biryani' })).picks[0].label.startsWith('Your usual'), true);
   ai.next({ say: 'The biryani again?' });
   await say(u, 'my usual');
-  assert.match(ai.seen.at(-1)!.messages.at(-1)!.content!, new RegExp(`Ordered before: ${dish.name.replace(/[()]/g, '\\$&')} \\(${dish.dish_id}\\)`));
+  assert.match(ai.seen.at(-1)!.messages.at(-1)!.content!, new RegExp(`Their usual is ${dish.name.replace(/[()]/g, '\\$&')} \\(${dish.dish_id}\\)`));
+});
+
+test('a page that lost the line can see what is still being answered, then the whole answer', async () => {
+  const u = await user(), chatNow = async () => (await t.fetch('http://twiggy.test/api/chat', { headers: { authorization: `Bearer ${u.token}` } })).json() as Promise<any>;
+  assert.equal((await chatNow()).working, null);
+  let finish = () => {}; ai.next({ say: 'Here you go.', until: new Promise(done => { finish = done; }) });
+  const seen = ai.seen.length, answer = say(u, 'something nice'); // nobody reads this one: the phone is in a tunnel
+  while (ai.seen.length === seen) await new Promise(done => setTimeout(done, 5));
+  const during = await chatNow(); assert.equal(during.working, 'something nice'); assert.deepEqual(during.turns, []);
+  assert.match((await say(u, 'something nice')).error.message, /still working on your last message/, 'asking again cannot do the work twice');
+  finish(); await answer;
+  const after = await chatNow(); assert.equal(after.working, null); assert.deepEqual(after.turns.map((x: any) => [x.text, x.reply]), [['something nice', 'Here you go.']]);
 });
 
 test('one message at a time, private history, and a chat that can be deleted', async () => {

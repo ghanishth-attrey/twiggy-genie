@@ -3,6 +3,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Completion, Hooks, Model, Request as ModelRequest } from '../src/agent/model.ts';
 import { createApp } from '../src/app.ts';
 import { openDb, seed } from '../src/db/index.ts';
+import { DomainError } from '../src/domain/errors.ts';
 import { Live } from '../src/domain/live.ts';
 import type { Weather } from '../src/domain/moment.ts';
 
@@ -42,7 +43,7 @@ export async function connect(base: string, profile: object, fetchImpl: typeof f
 export type User = Awaited<ReturnType<typeof connect>>;
 
 /* ---------- Genie ---------- */
-type Reaction = { say?: string; use?: [name: string, input?: object][] } | Error;
+type Reaction = { say?: string; use?: [name: string, input?: object][]; dies?: boolean; until?: Promise<void> } | Error;
 /** A stand-in for the AI that does exactly what a test tells it, one reaction per model call. */
 export function scripted() {
   const queue: (Reaction | ((request: ModelRequest) => Reaction))[] = [], seen: ModelRequest[] = [];
@@ -54,7 +55,9 @@ export function scripted() {
       if (!next) throw new Error('The test gave the model nothing more to do');
       const reaction = typeof next === 'function' ? next(request) : next;
       if (reaction instanceof Error) throw reaction;
+      await reaction.until;
       for (const word of reaction.say?.match(/\S+\s*/g) ?? []) hooks.onText?.(word);
+      if (reaction.dies) throw new DomainError('AI_BUSY', 'The connection to the AI dropped halfway.');
       return { text: reaction.say ?? '', calls: (reaction.use ?? []).map(([name, input = {}], i) => ({ id: `c${seen.length}_${i}`, type: 'function', function: { name, arguments: JSON.stringify(input) } })), model: 'scripted', usage: { input: 100, output: 10, usd: 0.0001 } };
     },
   };

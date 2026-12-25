@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { api, Refused, stream } from './api.ts';
+import { api, DROPPED, DROPPED_CODE, Refused, stream } from './api.ts';
 import { clink, list, still, toYou } from './format.ts';
 import type { Cart, Dish, Group, Look, Menu, Moment, Order, Preview, Profile, SearchData, Step, Turn, User } from './types.ts';
 import { voice } from './voice.ts';
@@ -53,20 +53,48 @@ async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
 }
 
 /* ---------- arriving and leaving ---------- */
+interface Chat { working: string | null; confirmation_id: string | null; turns: { id: string; text: string; reply: string; steps: Step[]; at: string }[] }
+/** The newest answer this page has from the server. Anything after it was missed. */
+let newest: string | undefined;
+/** The latest preview, if it can still be ordered. People often ask something else before they say yes. */
+function openPreview(chat: Chat, cart: Cart): State['preview'] {
+  const kept = chat.turns.flatMap(t => t.steps).findLast(s => s.tool === 'preview_order' && s.ok)?.data as Preview | undefined;
+  return kept && kept.confirmation_id === chat.confirmation_id && Date.parse(kept.expires_at) > Date.now() && signature(kept) === signature(cart) ? { ...kept, signature: signature(kept) } : null;
+}
+const pause = (ms: number) => new Promise<void>(done => window.setTimeout(done, ms));
+/** Genie finishes its work even when the line drops. So the answer is fetched, never asked for twice: that could pack a dish twice. */
+async function pickUp(id: string, message: string): Promise<string | undefined> {
+  for (const until = Date.now() + 90_000; Date.now() < until; await pause(1500)) {
+    const chat = await api<Chat>('/chat').catch(() => undefined), last = chat?.turns.at(-1);
+    if (last && last.id !== newest && last.text === message) {
+      const cart = await api<Cart>('/cart').catch(() => undefined);
+      newest = last.id; patchTurn(id, () => ({ reply: last.reply, steps: last.steps }));
+      if (cart) { setCart(cart); set({ preview: openPreview(chat!, cart) }); }
+      return last.reply;
+    }
+    if (chat && chat.working === null) return undefined; // it never arrived, or the server restarted
+  }
+}
 let live: EventSource | undefined;
 export async function arrive() {
   try {
     const [{ user, profile }, health] = await Promise.all([api<{ user: User; profile: Profile }>('/me'), api<{ genie: boolean }>('/health')]);
     set({ user, profile, genie: health.genie });
-    const [cart, chat] = await Promise.all([api<Cart>('/cart'), api<{ confirmation_id: string | null; turns: { id: string; text: string; reply: string; steps: Step[]; at: string }[] }>('/chat')]);
-    const turns = chat.turns.map(t => newTurn(t.text, { id: t.id, reply: t.reply, steps: t.steps, at: Date.parse(t.at) })), kept = turns.at(-1)?.steps.findLast(s => s.tool === 'preview_order' && s.ok)?.data as Preview | undefined;
-    set({ stage: 'in', turns, cart, preview: kept && kept.confirmation_id === chat.confirmation_id && Date.parse(kept.expires_at) > Date.now() && signature(kept) === signature(cart) ? { ...kept, signature: signature(kept) } : null });
+    const [cart, chat] = await Promise.all([api<Cart>('/cart'), api<Chat>('/chat')]);
+    const turns = chat.turns.map(t => newTurn(t.text, { id: t.id, reply: t.reply, steps: t.steps, at: Date.parse(t.at) }));
+    newest = turns.at(-1)?.id;
+    set({ stage: 'in', turns, cart, preview: openPreview(chat, cart) });
     follow(); void refreshMoment();
+    if (chat.working !== null && !state.busy) { // the page was reloaded in the middle of an answer
+      const turn = newTurn(chat.working, { working: true });
+      set({ turns: [...turns, turn], busy: true });
+      void pickUp(turn.id, chat.working).then(reply => { patchTurn(turn.id, () => ({ working: false, ...(reply === undefined && { problem: DROPPED }) })); set({ busy: false }); });
+    }
   } catch (error) { set({ stage: error instanceof Refused && error.status === 401 ? 'out' : 'unreachable' }); }
 }
 function signedOut(expired = false) {
   const member = !!state.user.email;
-  live?.close(); voice.quiet(); set({ stage: 'out', member, turns: [], cart: EMPTY, preview: null, order: null, group: null, dialog: null, moment: null, draft: '', toast: '' });
+  live?.close(); heard.clear(); voice.quiet(); set({ stage: 'out', member, turns: [], cart: EMPTY, preview: null, order: null, group: null, dialog: null, moment: null, draft: '', toast: '' });
   if (expired) toast(member ? 'Your session ended. Log in to carry on. Your tiffin is safe.' : 'Your trial ended. Start again whenever you like.');
 }
 export async function signIn(path: 'signup' | 'login' | 'trial', body: object) { await api(`/auth/${path}`, { body }); set({ stage: 'loading' }); await arrive(); }
@@ -79,6 +107,9 @@ const NEWS: Record<string, (o: Order) => string> = {
   ACCEPTED: o => `${o.restaurant_name} accepted your order.`, PREPARING: () => "They're cooking now, so it can't be cancelled any more.",
   OUT_FOR_DELIVERY: () => 'Your food is on the way.', DELIVERED: () => 'Delivered. Enjoy your meal.', CANCELLED: () => 'Your order was cancelled.',
 };
+/** The last stage heard for each order. A phone can sleep through a few, so whatever differs from this is news. */
+const heard = new Map<string, Order['status']>();
+const over = (status: Order['status']) => status === 'DELIVERED' || status === 'CANCELLED';
 function follow() {
   live?.close();
   live = new EventSource('/api/live');
@@ -86,16 +117,24 @@ function follow() {
   on('cart', (cart: Cart) => { const more = cart.version > state.cart.version && state.cart.items.length && cart.item_count > state.cart.item_count && cart.items.find(i => i.for && !state.cart.items.some(j => j.dish_id === i.dish_id && j.for === i.for && j.quantity >= i.quantity)); setCart(cart); if (more) { toast(`${more.for} added ${more.name}.`); clink(state.sound); } });
   on('group', ({ group }: { group: Group | null }) => set({ group }));
   on('order', ({ order, first }: { order: Order; first: boolean }) => {
-    if (first && finished(order)) return;
-    const known = state.order?.order_id === order.order_id;
-    set({ order, ...(!known && { preview: null }) });
-    const line = !first && NEWS[order.status]?.(order), last = state.turns.at(-1);
-    if (!line) return;
+    const shown = state.order, known = shown?.order_id === order.order_id, before = heard.get(order.order_id) ?? (known ? shown.status : undefined), fresh = before ? before !== order.status : !first;
+    heard.set(order.order_id, order.status);
+    if (!fresh && over(order.status)) return;
+    // With two orders on the way the page shows the newer one, and the chat tells about both.
+    if (known || finished(shown) || order.placed_at >= shown!.placed_at) set({ order, ...(!known && { preview: null }) });
+    const text = fresh && NEWS[order.status]?.(order), last = state.turns.at(-1);
+    if (!text) return;
+    const several = [...heard].some(([id, status]) => id !== order.order_id && !over(status)), line = several && !text.startsWith(order.restaurant_name) ? `${order.restaurant_name}: ${text}` : text;
     clink(state.sound, 1700, .06);
     if (last) patchTurn(last.id, t => ({ news: [...t.news, line] })); else set({ turns: [newTurn('', { news: [line] })] });
     if (state.aloud && voiceFree()) voice.say(line);
   });
-  live.onerror = () => { if (live?.readyState === EventSource.CLOSED) window.setTimeout(() => { if (state.stage === 'in') void arrive(); }, 3000); };
+  live.onerror = () => { if (live?.readyState === EventSource.CLOSED) window.setTimeout(rejoin, 3000); };
+}
+/** The browser reconnects by itself unless the server turns it away, as it does for a moment during an update. Then we knock again and leave the chat as it is. */
+async function rejoin() {
+  if (state.stage !== 'in' || live?.readyState !== EventSource.CLOSED) return;
+  try { await api('/me'); if (state.stage === 'in') follow(); } catch (error) { if (error instanceof Refused && error.status === 401) signedOut(true); else window.setTimeout(rejoin, 5000); }
 }
 const voiceFree = () => !state.busy && !document.querySelector('.bar[data-phase=listening], .bar[data-phase=heard], .bar[data-phase=speaking]');
 
@@ -127,6 +166,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
         case 'text': reply += data.delta; change(t => ({ reply: t.reply + data.delta, waiting: undefined })); break;
         case 'waiting': change(() => ({ waiting: data.seconds })); break;
         case 'done':
+          newest = data.turn_id;
           expects = data.awaiting_yes || /\?\s*$/.test(data.reply);
           change(() => ({ reply: data.reply, simple: data.simple, stats: data.stats }));
           break;
@@ -136,7 +176,8 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     if (error.status === 401) return signedOut(true);
-    change(() => ({ problem: error.message }));
+    const kept = error.code === DROPPED_CODE ? await pickUp(turn.id, message) : undefined;
+    if (kept === undefined) change(() => ({ problem: error.message })); else { reply = kept; expects = /\?\s*$/.test(kept); }
   } finally { change(() => ({ working: false, waiting: undefined })); set({ busy: false }); }
   // A spoken question gets a spoken answer, and if Genie asked something, it listens for the reply.
   if (options.aloud && reply) voice.say(reply, () => { if (expects) voice.listen(words => void ask(words, { aloud: true })); });

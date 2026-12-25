@@ -5,7 +5,7 @@ import * as s from '../db/schema.ts';
 import { emptyCart, loadCart, toView, warnings, type CartState } from './cart.ts';
 import type { Ctx } from './context.ts';
 import { DomainError } from './errors.ts';
-import { assertOrderable } from './safety.ts';
+import { assertOrderable, problems } from './safety.ts';
 import { inr } from './money.ts';
 
 /** No vowels, 0, 1, I, L or O: easy to read aloud and never spells anything. */
@@ -155,3 +155,16 @@ export async function orderHistory(ctx: Ctx, userId: string): Promise<Map<string
     .innerJoin(s.orders, eq(s.orders.id, s.orderItems.orderId)).where(and(eq(s.orders.userId, userId), eq(s.orderItems.guestId, ''), isNull(s.orders.cancelledAt))).groupBy(s.orderItems.dishId);
   return new Map(rows.map(r => [r.dishId, r.times]));
 }
+/** The three dishes this user orders most and the latest order they kept. `why` says what stands in the way today: a new allergy, a closed kitchen, another city. */
+export async function pastFood(ctx: Ctx, userId: string) {
+  const [history, [row], { rules }] = await Promise.all([
+    orderHistory(ctx, userId), ctx.db.select().from(s.orders).where(and(eq(s.orders.userId, userId), isNull(s.orders.cancelledAt))).orderBy(desc(s.orders.placedAt)).limit(1), loadCart(ctx, ctx.db, userId),
+  ]), latest = row && await describe(ctx, row);
+  const about = (id: string) => { const dish = ctx.catalogue.dish(id), restaurant = dish && ctx.catalogue.restaurant(dish.restaurantId); return dish && restaurant ? [{ dish, restaurant, why: problems(dish, restaurant, rules)[0]?.reason }] : []; };
+  return {
+    favourites: [...history].sort((a, b) => b[1] - a[1]).slice(0, 3).flatMap(([id, times]) => about(id).map(d => ({ ...d, times }))),
+    last: latest?.items.filter(i => !i.for).flatMap(i => about(i.dish_id).map(d => ({ ...d, quantity: i.quantity }))) ?? [],
+    lastTotal: latest?.total ?? 0,
+  };
+}
+export type PastFood = Awaited<ReturnType<typeof pastFood>>;

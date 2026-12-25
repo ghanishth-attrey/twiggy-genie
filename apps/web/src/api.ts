@@ -3,6 +3,7 @@ export class Refused extends Error {
   constructor(status: number, code: string, message: string) { super(message); this.status = status; this.code = code; }
 }
 const OFFLINE = 'You seem to be offline. Nothing was changed.';
+export const DROPPED = 'The connection dropped before Genie finished.', DROPPED_CODE = 'DROPPED';
 
 export async function api<T>(path: string, options: { method?: string; body?: object; signal?: AbortSignal } = {}): Promise<T> {
   let res: Response;
@@ -33,5 +34,5 @@ export async function stream(path: string, body: object, on: (event: string, dat
       }
     }
   } catch { /* handled below: the connection dropped */ }
-  if (!ended) throw new Refused(0, 'DROPPED', 'The connection dropped before Genie finished.');
+  if (!ended) throw new Refused(0, DROPPED_CODE, DROPPED);
 }

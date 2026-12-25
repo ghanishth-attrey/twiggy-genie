@@ -19,6 +19,8 @@ export interface Understood {
   allergens: Allergen[];
   restaurantIds?: string[];
   missingRestaurant?: string;
+  /** "Dosa from Truffles": a place named after "from" that we don't have. Also counted in `unknown`. */
+  unknownPlace?: string;
   sort?: Sort;
 }
 export const SPICE = ['mild', 'medium', 'hot'] as const;
@@ -28,7 +30,7 @@ export type Sort = (typeof SORT)[number];
 
 export const NOISE = new Set(('a an the some any something anything food foods dish dishes meal meals item items plate portion order get me us i my we want need would like please for with and or of in on at to ' +
   'from by near nearby around good nice tasty great yummy delicious best top popular recommended breakfast lunch dinner brunch snack snacks starter starters main mains course tonight today now quick quickly fast asap ' +
-  'restaurant restaurants kitchen place places option options that which is are be have has serve serves can you find show search rs inr rupees only just under below within less than over up max minutes minute mins min one two person people whatever they recommend very really im am available open mujhe muje chahiye chaiye kuch kuchh hai hain kya bhej bhejo mangwa manga mangao karo kar do dijiye wala wali aur thoda zyada jaldi bhai yaar khana ek it them that this mera mere ke ka ki se mein me liye accha acha achha thank thanks hey hi hello genie craving feel feeling eat eating make give let lets sort bring grab delivery deliver arrive arrives home office usual same again last previous before time as bro dude man mom mum dad son sir madam friend boss ' +
+  'restaurant restaurants kitchen place places option options that which is are be have has serve serves can you find show search rs inr rupees only just under below within less than over up max minutes minute mins min one two person people whatever they recommend very really im am available open mujhe muje chahiye chaiye kuch kuchh hai hain kya bhej bhejo mangwa manga mangao karo kar do dijiye wala wali aur thoda zyada jaldi bhai yaar khana ek it them that this mera mere ke ka ki se mein me liye accha acha achha thank thanks hey hi hello genie craving feel feeling eat eating make give let lets sort bring grab delivery deliver arrive arrives home office usual same again last previous before time as favourite favourites favorite favorites fav always usually normally reorder repeat what had ordered anywhere somewhere here there hamesha pichli pichhli pichhali pichle pichhle pichla baar bar wahi vahi jo tha thi mangaya mangwaya phir dobara khata khati khate leta leti mangata mangati haan haanji ji theek thik namaste namaskar then was were too hungry bhookh bhook lagi night bro dude man mom mum dad son sir madam friend boss ' +
   'filling hearty heavy proper choose pick decide surprise suggest suggestion recommendation once ignore forget allergy allergies allergic rule rules fine ok okay sure yes no not do dont don ll re ve you your yourself anyway ' +
   // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
   'friend friends family party team group guest guests everyone together better whole carry hurry price prices tried dried chill button larger chart charts hum hume ise isko yeh ye sabse aaj abhi raat nashta lo jagah hoon nahi mirchi tak kam andar').split(' '));
@@ -90,6 +92,11 @@ export function rulesIn(text: string): Stated {
   read?.allergens.forEach(a => allergens.add(a));
   return { allergens: [...allergens], diet: read?.diet, unknown: [...unknown] };
 }
+
+/** "My usual", "what I always get", "wahi jo hamesha": the dish they order most, not the name of one. */
+export const USUAL = /\b(usual|(?:my|our|mera|meri|apna|apni) fav\w*|regular order|my regular(?=[^a-z]*$| please| from)|(?:what|whatever|one|thing|dish|that|same) (?:that )?(?:i|we) (?:always|usually|normally)|hamesha|(?:wahi|vahi) (?:wala|wali|vala|vali|jo))\b/;
+/** "Repeat my last order", "same as last time", "pichhli baar wala": everything in the latest order. */
+export const LAST_ORDER = /\b(same as (?:last|before)|(?:same|like|as|what|whatever|one)\b.* last time|last time wala|last order|previous order|order (?:it |that |the same )?again|same again|re-?order|repeat (?:it|my order|the order|that order)|pic+h+a?l[aie] (?:baar|bar|time|order)|(?:phir se|dobara) (?:wahi|vahi|same))\b/;
 
 /** A spending limit the person named for the whole order. "Each" and "per person" are not one. */
 export function limitIn(text: string): number | undefined {
@@ -158,6 +165,8 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     const near = w.length >= 5 ? [...vocabulary].map(v => [distance(w, v), v] as const).filter(([d, v]) => v.length >= 4 && d <= (w.length >= 8 ? 2 : 1)).sort((a, b) => a[0] - b[0])[0] : undefined;
     if (near) dish(near[1]); else out.unknown.push(raw);
   }
+  const from = /\bfrom ((?:[a-z0-9'&]+ ?){1,4})/i.exec(text)?.[1]?.trim().split(' ') ?? [], known = from.findIndex(w => !out.unknown.includes(w.toLowerCase().replace(/'s?$/, '')));
+  if (from.length && known) out.unknownPlace = from.slice(0, known < 0 ? undefined : known).join(' ');
   out.spans = out.spans.map(s => { const [start, end] = back(s.start, s.end); return { ...s, start, end }; }).sort((a, b) => a.start - b.start);
   out.words = [...new Set(out.words)];
   out.allergens = [...new Set(out.allergens)];

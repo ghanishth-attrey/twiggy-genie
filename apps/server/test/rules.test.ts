@@ -183,6 +183,14 @@ test('a restaurant is recognised with punctuation around it, and a wrong number 
   assert.match(at('order from Spice House 7, whatever they recommend').message, /no restaurant called "Spice House 7" in Bengaluru\./);
 });
 
+test("a kitchen we don't have is called that, not a dish nobody sells", () => {
+  const ask = (query: string) => find({ diet: 'veg', city: 'Bengaluru' }, { query });
+  assert.match(ask("the usual from Meghana's?").message, /^There is no restaurant called "Meghana's" in Bengaluru\./);
+  const dosa = ask('dosa from Truffles');
+  assert.ok(dosa.picks.length); assert.match(dosa.message, /no restaurant called "Truffles" in Bengaluru, so these are from other places\.$/); assert.doesNotMatch(dosa.message, /ignored/);
+  for (const query of ['lunch from home', 'something from anywhere', 'my favourite', 'reorder']) assert.match(ask(query).message, /^\d+ dishes fit in Bengaluru\.$/, query);
+});
+
 test('restaurant text never leaves the server', () => {
   const planted = rawRestaurants.filter(r => catalogue.restaurant(r.id)!.textWithheld);
   assert.deepEqual(planted.map(r => r.id), ['R007', 'R023', 'R041', 'R058', 'R077', 'R096', 'R111', 'R118']);
