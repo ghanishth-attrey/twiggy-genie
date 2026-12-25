@@ -118,6 +118,21 @@ test('MCP: plain HTTP works without a handshake, and browsers may connect', asyn
   assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /authorization/);
 });
 
+test('MCP: an allergy left in the words of a search still counts, now and for the rest of the order', async () => {
+  const u = await t.connect({ diet: 'nonveg', allergens: [], city: 'Hyderabad' }),
+    found = await u.must('search_restaurants', {
+      query: 'chinese food, no soy no gluten no egg, and I am allergic to sesame',
+    });
+  assert.deepEqual(found.applied.avoiding.toSorted(), ['egg', 'gluten', 'soy']);
+  assert.match(found.message, /do not list sesame/);
+  const egg = [...t.ctx.catalogue.dishes.values()].find(
+      d => d.allergens.includes('egg') && t.ctx.catalogue.restaurant(d.restaurantId)!.city === 'Hyderabad',
+    )!,
+    refused = await u.call('add_to_cart', { dish_id: egg.id });
+  assert.equal(refused.ok, false);
+  assert.match(JSON.stringify(refused), /egg/);
+});
+
 test('MCP: loose arguments are understood and bad ones explained', async () => {
   const u = await t.connect(profile);
   assert.equal(

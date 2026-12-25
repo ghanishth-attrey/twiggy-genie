@@ -7,7 +7,7 @@ import type { Ctx } from './domain/context.ts';
 import { inr } from './domain/money.ts';
 import { cancelOrder, getOrder, placeOrder, previewOrder } from './domain/orders.ts';
 import { ALLERGENS, normaliseAllergens, readDiet } from './domain/profile.ts';
-import { SORT, SPICE } from './domain/query.ts';
+import { rulesIn, SORT, SPICE } from './domain/query.ts';
 
 /** The eight things a user or an agent can do. MCP registers these as tools and REST calls the same
  *  functions, so there is one set of rules and no second way around them. */
@@ -294,11 +294,15 @@ export const operations = {
     }),
     run: async (ctx, userId, i) => {
       const narrow = searchDiet(i.diet),
-        whole = i.whole_order_diet ? readDiet(i.whole_order_diet) : undefined;
+        whole = i.whole_order_diet ? readDiet(i.whole_order_diet) : undefined,
+        // An assistant may leave an allergy in the words of the search instead of in exclude_allergens.
+        said = rulesIn(i.query ?? '');
       const { allergens, unverified } = normaliseAllergens([
         ...(i.exclude_allergens ?? []),
         ...narrow.allergens,
         ...(whole?.allergens ?? []),
+        ...said.allergens,
+        ...said.unknown,
       ]);
       const result = await findDishes(ctx, userId, {
         query: i.query,

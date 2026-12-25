@@ -151,10 +151,10 @@ Not run in full yet.
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 145 ms / 372 ms | 162 ms / 301 ms |
+| Time to a full answer, p50 / p95 | 161 ms / 381 ms | 144 ms / 291 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0725-no-ai.json](evals/results/2026-12-25T0725-no-ai.json).
+Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T0729-no-ai.json](evals/results/2026-12-25T0729-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.

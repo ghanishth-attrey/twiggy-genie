@@ -93,6 +93,12 @@ test('every allergen is understood however it is said, and never mistaken for an
     "I can't eat X",
     'I don’t eat X',
     'allergic to X so get me something spicy',
+    'my allergies are X',
+    'allergy: X',
+    'I get a reaction to X',
+    'X will kill me',
+    'X makes me sick',
+    "I'm intolerant to X",
   ];
   for (const allergen of ALLERGENS)
     for (const word of said[allergen])
@@ -102,14 +108,34 @@ test('every allergen is understood however it is said, and never mistaken for an
       }
   for (const allergen of ALLERGENS)
     for (const word of said[allergen].slice(0, 1))
-      for (const way of ['no X', 'something without X', 'X free dinner', 'bina X ke kuch bhejo']) {
+      for (const way of [
+        'no X',
+        'something without X',
+        'without any X',
+        'X free dinner',
+        'bina X ke kuch bhejo',
+        'nothing with X',
+        'nothing that contains X',
+        'does not contain X',
+        "doesn't contain any X",
+        'hold the X',
+        'skip the X please',
+        'leave out X',
+        "don't add X",
+        'no added X please',
+        'zero X',
+        'non-X food',
+        'exclude X',
+        'except X',
+        'I hate X',
+        "I don't want X",
+        'stay away from X',
+        'anything but X',
+      ]) {
         const text = way.replace('X', word);
         assert.deepEqual(rulesIn(text).allergens, [allergen], text);
-        assert.deepEqual(
-          understand(text, catalogue, new Set(['egg', 'fish'])).allergens,
-          [allergen],
-          `search: ${text}`,
-        );
+        const u = understand(text, catalogue, vocabularyOf(catalogue));
+        assert.deepEqual([u.allergens, u.words], [[allergen], []], `search: ${text}`);
       }
   for (const [text, allergen] of [
     ['मुझे मूंगफली से एलर्जी है', 'peanut'],
@@ -118,6 +144,41 @@ test('every allergen is understood however it is said, and never mistaken for an
     ['मछली से एलर्जी', 'fish'],
   ] as const)
     assert.deepEqual(rulesIn(text).allergens, [allergen], text);
+});
+
+test('talking about a food is not a rule against it', () => {
+  for (const text of [
+    'I love eggs',
+    'peanut chikki please',
+    'do you have eggs?',
+    "why don't you add an egg fried rice",
+    "I don't want egg biryani, get me chicken biryani",
+    'hold on, egg biryani please',
+    'skip the fish fry',
+    'nut-free paneer', // only the nuts
+    'paneer, nut free',
+    'not allergic to eggs',
+    "I'm not allergic to fish or soy",
+    'egg or chicken',
+    'nothing but butter chicken',
+    'anything but paneer',
+    'no problem, egg curry then',
+    'what about fish',
+  ]) {
+    const nuts = /nut.free/.test(text) ? ['peanut', 'tree_nut'] : [];
+    assert.deepEqual(rulesIn(text).allergens, nuts, text);
+    assert.deepEqual(understand(text, catalogue, vocabularyOf(catalogue)).allergens, nuts, `search: ${text}`);
+  }
+  for (const [text, allergens] of [
+    ['no gluten no dairy no soy', ['gluten', 'dairy', 'soy']],
+    ['egg, dairy and gluten free', ['egg', 'dairy', 'gluten']],
+    ['no peanuts, no soy and no eggs', ['peanut', 'soy', 'egg']],
+    ["I can't have fish or shellfish", ['fish', 'shellfish']],
+    ['allergies: soy, gluten and eggs', ['soy', 'gluten', 'egg']],
+  ] as const) {
+    assert.deepEqual(rulesIn(text).allergens.toSorted(), allergens.toSorted(), text);
+    assert.deepEqual(understand(text, catalogue, vocabularyOf(catalogue)).allergens.toSorted(), allergens.toSorted());
+  }
 });
 
 test('several rules at once, near misses, and allergies we cannot check', () => {
@@ -172,7 +233,7 @@ test('what someone does not want is left out, and a word that names an allergen 
     ['no paneer or peanuts', '', 'paneer, peanut', 'peanut'],
     ['no peanuts, no paneer', '', 'paneer', 'peanut'],
     ['no peanuts or paneer', '', '', 'peanut dairy'],
-    ['anything but prawns', '', 'prawn', 'shellfish'],
+    ['anything but prawns', '', '', 'shellfish'],
     ['moongfali nahi khana', '', 'moongfali', 'peanut'],
     ['allergic to paneer', '', '', 'dairy'],
     ['not allergic to paneer, get paneer biryani', 'paneer biryani', '', ''],
