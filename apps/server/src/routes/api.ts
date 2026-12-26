@@ -10,7 +10,7 @@ import type { Genie } from '../agent/genie.ts';
 import { config } from '../config.ts';
 import * as accounts from '../domain/accounts.ts';
 import { look } from '../domain/browse.ts';
-import { clearCart, viewCart } from '../domain/cart.ts';
+import { clearCart, settleRules, viewCart } from '../domain/cart.ts';
 import { clean } from '../domain/clean.ts';
 import * as connect from '../domain/connect.ts';
 import type { Ctx } from '../domain/context.ts';
@@ -19,6 +19,7 @@ import * as groups from '../domain/group.ts';
 import { moment } from '../domain/moment.ts';
 import { getOrder, listOrders, recentOrders, untilNextStage } from '../domain/orders.ts';
 import { parse } from '../domain/parse.ts';
+import { report } from '../log.ts';
 import { type OperationName, operations } from '../operations.ts';
 import { limiter } from './limit.ts';
 import { clientIp, publicOrigin } from './request.ts';
@@ -26,39 +27,50 @@ import { clientIp, publicOrigin } from './request.ts';
 type Env = { Variables: { caller: accounts.Caller; token: string } };
 const COOKIE = 'twiggy_session',
   GUEST = 'twiggy_guest';
-/** A stream is closed and reopened by the browser this often, so a signed-out page cannot listen forever. */
-const STREAM_MS = 10 * 60_000,
-  BEAT_MS = 15_000;
+/** A stream is closed and reopened by the browser this often, so a login that ran out cannot listen forever. */
+const STREAM_MS = 60 * 60_000;
 
-/** Calls `step` now, whenever `listen` reports a change, and after the wait `step` asks for. */
+/**
+ * Calls `step` now, whenever something about this person changes, and after the wait `step` asks for. Between those it
+ * only says that it is still here, without asking the database anything: a page left open all night costs nothing.
+ * It ends when `step` returns false, or when the server stops.
+ */
 async function follow(
+  { live }: Ctx,
   stream: SSEStreamingApi,
-  listen: (wake: () => void) => () => void,
-  step: (changed: boolean) => Promise<number | null>,
+  userId: string,
+  step: (changed: boolean) => Promise<number | null | false>,
 ) {
   let dirty = true,
-    wake = () => {};
+    wake = () => {},
+    due = 0;
   const until = Date.now() + STREAM_MS,
-    stop = listen(() => {
+    stop = live.on(userId, () => {
       dirty = true;
       wake();
     });
   stream.onAbort(() => wake());
   try {
-    while (!stream.aborted && Date.now() < until) {
+    while (!stream.aborted && !live.closed && Date.now() < until) {
       const changed = dirty;
       dirty = false;
-      const next = await step(changed);
+      if (changed || Date.now() >= due) {
+        const next = await step(changed);
+        if (next === false) return;
+        due = next === null ? Number.POSITIVE_INFINITY : Date.now() + next;
+      }
       await new Promise<void>(resolve => {
-        const timer = setTimeout(resolve, Math.min(next ?? BEAT_MS, BEAT_MS));
+        const timer = setTimeout(resolve, Math.max(0, Math.min(due - Date.now(), config.beatMs)));
         wake = () => {
           clearTimeout(timer);
           resolve();
         };
-        if (dirty || stream.aborted) wake();
+        if (dirty || stream.aborted || live.closed) wake();
       });
       await stream.write(': still here\n\n');
     }
+  } catch (error) {
+    if (!(error instanceof DomainError)) report('A live page', error); // the browser opens it again
   } finally {
     stop();
   }
@@ -191,6 +203,10 @@ export function createApi(ctx: Ctx, genie: Genie) {
   });
 
   /* ---------- friends with a link: no account, their own rules, never the address ---------- */
+  api.use('/join/*', async (_, next) => {
+    await ctx.menus.check();
+    await next();
+  });
   const guest = (c: Context) => getCookie(c, GUEST),
     link = (c: Context) => parse(z.string().max(20), c.req.param('code'));
   api.get('/join/:code', async c =>
@@ -231,17 +247,13 @@ export function createApi(ctx: Ctx, genie: Genie) {
     const group = await groups.findGroup(ctx, link(c));
     return streamSSE(c, async stream => {
       let sent = '';
-      await follow(
-        stream,
-        wake => ctx.live.on(group.hostId, wake),
-        async () => {
-          const { group: view } = await groups.guestPage(ctx, group.code, guest(c)),
-            data = JSON.stringify(view);
-          if (data !== sent) await stream.writeSSE({ event: 'group', data });
-          sent = data;
-          return view.order && !['DELIVERED', 'CANCELLED'].includes(view.order.status) ? 2000 : null;
-        },
-      );
+      await follow(ctx, stream, group.hostId, async () => {
+        const { group: view } = await groups.guestPage(ctx, group.code, guest(c)),
+          data = JSON.stringify(view);
+        if (data !== sent) await stream.writeSSE({ event: 'group', data });
+        sent = data;
+        return view.order && !['DELIVERED', 'CANCELLED'].includes(view.order.status) ? 2000 : null;
+      });
     });
   });
 
@@ -269,9 +281,12 @@ export function createApi(ctx: Ctx, genie: Genie) {
       if (!token || !caller) throw new DomainError('UNAUTHORIZED', 'Log in first.');
       c.set('caller', caller);
       c.set('token', token);
+      await ctx.menus.check();
       await next();
     }),
   );
+  /** For streams: whether the login they were opened with still works. Asked whenever something changes, and signing out is a change. */
+  const stillIn = async (c: Context<Env>) => !!(await accounts.verifyToken(ctx, c.get('token')));
   /** A token handed to an assistant can order food. It cannot switch off the allergy rules or make more tokens. */
   const ownerOnly = createMiddleware<Env>(async (c, next) => {
     if (c.get('caller').kind !== 'session')
@@ -339,6 +354,9 @@ export function createApi(ctx: Ctx, genie: Genie) {
     if (called) await accounts.rename(ctx, me(c), called);
     return c.json({ profile, user: await accounts.getUser(ctx, me(c)) });
   });
+  /** What was said in chat: "keep it for good", or "that was about a friend". The saved rules only ever grow here. */
+  api.post('/me/chat-rules', ownerOnly, async c => c.json(await settleRules(ctx, me(c), true)));
+  api.delete('/me/chat-rules', ownerOnly, async c => c.json(await settleRules(ctx, me(c), false)));
 
   api.get('/tokens', ownerOnly, async c => c.json({ tokens: await accounts.listTokens(ctx, me(c)) }));
   api.post('/tokens', ownerOnly, async c => {
@@ -416,7 +434,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
       };
       await turn(emit).catch(error => {
         if (error instanceof DomainError) return emit('error', error.toJSON());
-        console.error('Genie failed:', error);
+        report('Genie', error);
         emit('error', {
           error: 'INTERNAL',
           message: 'Something went wrong on our side. Nothing was ordered by this message.',
@@ -469,22 +487,24 @@ export function createApi(ctx: Ctx, genie: Genie) {
           await stream.writeSSE({ event, data: JSON.stringify(data) });
         }
       };
-      await follow(
-        stream,
-        wake => ctx.live.on(userId, wake),
-        async changed => {
-          if (changed) {
-            const [cart, group] = await Promise.all([viewCart(ctx, userId), groups.currentGroup(ctx, userId)]);
-            await push('cart', 'cart', JSON.stringify(cart), cart);
-            await push('group', 'group', JSON.stringify(group), { group });
-          }
-          const orders = await recentOrders(ctx, userId);
-          for (const order of orders.reverse()) await push('order', order.order_id, order.status, { order, first });
-          first = false;
-          const waits = orders.map(o => untilNextStage(o, ctx.now())).filter(ms => ms !== null);
-          return waits.length ? Math.min(...waits) + 20 : null;
-        },
-      );
+      await follow(ctx, stream, userId, async changed => {
+        if (changed) {
+          if (!(await stillIn(c))) return false;
+          const [cart, group, profile] = await Promise.all([
+            viewCart(ctx, userId),
+            groups.currentGroup(ctx, userId),
+            accounts.getProfile(ctx, userId),
+          ]);
+          await push('profile', 'profile', JSON.stringify(profile), profile);
+          await push('cart', 'cart', JSON.stringify(cart), cart);
+          await push('group', 'group', JSON.stringify(group), { group });
+        }
+        const orders = await recentOrders(ctx, userId);
+        for (const order of orders.reverse()) await push('order', order.order_id, order.status, { order, first });
+        first = false;
+        const waits = orders.map(o => untilNextStage(o, ctx.now())).filter(ms => ms !== null);
+        return waits.length ? Math.min(...waits) + 20 : null;
+      });
     });
   });
 
@@ -493,22 +513,16 @@ export function createApi(ctx: Ctx, genie: Genie) {
     const userId = me(c),
       first = await getOrder(ctx, userId, c.req.param('id'));
     return streamSSE(c, async stream => {
-      let sent = '',
-        beat = Date.now();
-      for (let order = first; !stream.aborted; order = await getOrder(ctx, userId, first.order_id)) {
-        if (order.status !== sent) {
+      let sent = '';
+      await follow(ctx, stream, userId, async changed => {
+        if (changed && !(await stillIn(c))) return false;
+        const order = await getOrder(ctx, userId, first.order_id);
+        if (order.status !== sent)
           await stream.writeSSE({ event: 'status', id: order.status, data: JSON.stringify(order) });
-          sent = order.status;
-          beat = Date.now();
-        }
+        sent = order.status;
         const next = untilNextStage(order, ctx.now());
-        if (next === null) return;
-        if (Date.now() - beat > 15_000) {
-          await stream.write(': still here\n\n');
-          beat = Date.now();
-        }
-        await stream.sleep(Math.min(next + 20, 2000)); // at most 2 s, so a cancel from another device shows up
-      }
+        return next === null ? false : next + 20;
+      });
     });
   });
 

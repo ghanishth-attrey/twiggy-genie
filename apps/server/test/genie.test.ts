@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
+import { eq } from 'drizzle-orm';
 import { aloud, isNote } from '../src/agent/aloud.ts';
 import { consent, speaksHinglish } from '../src/agent/consent.ts';
 import { howMany } from '../src/agent/count.ts';
 import { atTheDesk } from '../src/agent/desk.ts';
+import * as s from '../src/db/schema.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { inr } from '../src/domain/money.ts';
 import { chat, scripted, start, type User } from './helper.ts';
@@ -288,12 +290,10 @@ test('a bare yes answers the last question asked, so it cannot order by accident
   assert.match(yes.reply, /Shall I place it for ₹[\d,]+\?$/, 'the preview is still there, so it is offered again');
   ai.next({ say: 'Want me to swap it?' });
   await say(u, 'hmm');
-  ai.next({ use: [['preview_order']] }, { say: 'Here is the current total.' }, { say: 'Want me to swap it?' });
-  assert.equal(
-    (await say(u, 'Place order', { confirmation_id: 'TWG-0000-0000' })).done.ordered,
-    false,
-    'a button from an older preview never orders the newer one',
-  );
+  const old = await say(u, 'Place order', { confirmation_id: 'TWG-0000-0000' });
+  assert.equal(old.done.ordered, false, 'a button from an older preview never orders the newer one');
+  assert.match(old.reply, /^I checked again: 2 .*Shall I place it for ₹/);
+  ai.next({ say: 'Want me to swap it?' });
   await say(u, 'hmm');
   assert.equal((await say(u, 'Place order')).done.ordered, true, 'naming the order is clear whatever was asked last');
   assert.equal(typeof id, 'string');
@@ -314,7 +314,6 @@ test('the button on the preview works whatever was said since, and only for the 
     { say: 'Changed to three. Anything else?' },
   );
   await say(v, 'three of those would be better');
-  ai.next({ say: 'Let me check that again first.' });
   await say(v, 'Order from the old card', { confirmation_id: first });
   assert.equal((await orders(v)).length, 0, 'an old card cannot order a changed cart');
 });
@@ -393,13 +392,81 @@ test('a model that lies or grabs for the ordering tool gets nowhere', async () =
 test('changing the cart by hand after the preview cancels the yes', async () => {
   const u = await user(),
     { dish } = await previewed(u, 1);
-  await u.must('add_to_cart', { dish_id: dish.dish_id, quantity: 5, mode: 'set' });
-  ai.next({ use: [['preview_order']] }, { say: 'Your cart changed, so here is the new total.' });
-  const turn = await say(u, 'yes');
+  await u.must('add_to_cart', { dish_id: dish.dish_id, quantity: 2, mode: 'set' });
+  const asked = ai.seen.length,
+    turn = await say(u, 'yes');
   assert.equal(turn.done.ordered, false);
-  assert.match(JSON.stringify(ai.seen.at(-2)!.messages), /preview no longer holds/);
-  assert.match(turn.reply, new RegExp(`${inr(dish.price * 5)}\\?$`));
+  assert.match(turn.reply, new RegExp(`^Your order changed after I asked\\. It is now 2 .*${inr(dish.price * 2)}\\?$`));
   assert.equal((await orders(u)).length, 0);
+  await say(u, 'yes');
+  assert.equal((await orders(u))[0].total, dish.price * 2);
+  assert.equal(ai.seen.length, asked, 'none of this waits for the AI');
+});
+
+test('a yes that comes too late says why, and the next yes still works', async () => {
+  const u = await user(),
+    { dish } = await previewed(u, 1);
+  t.clock.ms += 11 * 60_000;
+  assert.match((await say(u, 'yes')).reply, /^That was a while ago, so I checked again: 1 .*Shall I place it for ₹/);
+
+  await t.ctx.db
+    .update(s.dishes)
+    .set({ price: dish.price + 90 })
+    .where(eq(s.dishes.id, dish.dish_id));
+  try {
+    const dearer = await say(u, 'yes');
+    assert.match(
+      dearer.reply,
+      new RegExp(`^The price just changed: .* from ${inr(dish.price)} to ${inr(dish.price + 90)}\\.`),
+    );
+    assert.equal((await orders(u)).length, 0);
+    await say(u, 'fine, yes');
+    assert.equal((await orders(u))[0].total, dish.price + 90);
+  } finally {
+    await t.ctx.db.update(s.dishes).set({ price: dish.price }).where(eq(s.dishes.id, dish.dish_id));
+    await t.ctx.menus.check(true);
+  }
+});
+
+test('a kitchen that closes before the yes: the reason, the same dish elsewhere, and a yes to that', async () => {
+  const u = await user({ diet: 'veg', city: 'Chennai' });
+  ai.next(new DomainError('AI_BUSY', 'busy'));
+  await say(u, 'order a masala dosa');
+  const { restaurant_id: id } = await u.must('view_cart'),
+    set = (isOpen: boolean) => t.ctx.db.update(s.restaurants).set({ isOpen }).where(eq(s.restaurants.id, id));
+  await set(false);
+  try {
+    const turn = await say(u, 'yes');
+    assert.match(
+      turn.reply,
+      / is closed\. Nothing was ordered\. .* has .*Dosa.* for ₹\d+, in \d+ minutes\. Would you like it\?$/,
+    );
+    ai.next(new DomainError('AI_BUSY', 'busy'));
+    assert.match((await say(u, 'yes please')).reply, /Shall I place it for ₹/);
+    assert.notEqual((await u.must('view_cart')).restaurant_id, id);
+    await say(u, 'yes');
+    assert.equal((await orders(u)).length, 1);
+  } finally {
+    await set(true);
+    await t.ctx.menus.check(true);
+  }
+});
+
+test('"remove the peanut thing" takes off no rule and no dish, and says who can', async () => {
+  const u = await user({ diet: 'nonveg', city: 'Delhi' });
+  for (const message of [
+    'my friend cannot have peanuts, get me a kathi roll',
+    'she is not coming, remove the peanut thing',
+  ]) {
+    ai.next(new DomainError('AI_BUSY', 'busy'));
+    const turn = await say(u, message);
+    if (/remove/.test(message)) assert.match(turn.reply, /^Only you can take that off/);
+  }
+  const cart = await u.must('view_cart');
+  assert.deepEqual([cart.item_count, cart.chat_rules], [1, { diet: null, allergens: ['peanut'] }]);
+  ai.next({ say: 'You can press Take it off.' });
+  await say(u, 'why can I not have the kung pao today');
+  assert.match(JSON.stringify(ai.seen.at(-1)!.messages), /enforced today: no peanut\. You can't take that off/);
 });
 
 test('if the AI fails after the preview, the turn still finishes and the order can go ahead', async () => {
@@ -438,8 +505,14 @@ test('with no AI at all, people can still search, change the cart and order', as
   assert.equal(yes.done.ordered, true);
   assert.match((await down('so where is it, is my order late?')).reply, /placed/);
   assert.match((await down('oh no, cancel that order now')).reply, /^Cancelled/);
-  for (const text of ['something nice', 'get me food', 'mujhe khana chahiye'])
+  for (const text of ['something nice', 'get me food', 'mujhe khana chahiye']) {
     assert.match((await down(text)).reply, /in the mood for|khane ka mann/, text);
+    assert.match(
+      (await down('dunno, you decide')).reply,
+      /^(The best rated is|Sabse achhi rating:)/,
+      'asked once is enough',
+    );
+  }
   assert.match((await down('make it two')).reply, /tiffin is empty/);
   const looking = await down('any good biryani?');
   assert.deepEqual(
@@ -450,6 +523,13 @@ test('with no AI at all, people can still search, change the cart and order', as
   assert.equal((await u.must('view_cart')).item_count, 0);
   ai.next({ say: 'Which dosa do you like?' });
   assert.equal((await say(u, 'dosa')).done.simple, false, 'the AI takes over again as soon as it is back');
+});
+
+test('without AI, "get us" and "we would like" bring food as surely as "get me"', async () => {
+  for (const text of ['get us something spicy under 400', "we'd like one plate of idli", 'we want a masala dosa']) {
+    ai.next(new DomainError('AI_BUSY', 'busy'));
+    assert.match((await say(await user(), text)).reply, /Shall I place it for ₹\d+\?$/, text);
+  }
 });
 
 test('without AI, "cheaper" and "yes" are about what was just offered', async () => {
@@ -780,6 +860,38 @@ test('without AI, a change of mind keeps the number and takes the dish that was 
   assert.deepEqual(await cart(), []);
 });
 
+test('without AI, the same question for a mixed group works in Hinglish', async () => {
+  const u = await user({ diet: 'nonveg', city: 'Pune' }),
+    down = (message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(u, message);
+    };
+  assert.match(
+    (await down('hum 4 log hain, ek jain aur baaki nonveg log, kuch bhejo')).reply,
+    /ek jain dish chunoon, 4 logon ke liye\?$/,
+  );
+  assert.match((await down('haan')).reply, /, ek ₹\d+ ka, 4 ke ₹[\d,]+, \d+ minute mein\. Chahiye\?$/);
+});
+
+test('without AI, a group that eats differently gets a dish for all of them, within what they can spend', async () => {
+  const u = await user({ diet: 'nonveg', city: 'Mumbai' }),
+    down = (message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(u, message);
+    };
+  const asked = await down('party of 6 tonight, 2 are vegetarian and one is jain, budget 2500 total');
+  assert.match(asked.reply, /"Order with friends".* find one Jain dish for all 6\?$/);
+  assert.match(
+    (await down('you decide')).reply,
+    /^The best rated is .* ₹\d+ each, ₹[\d,]+ for 6, in \d+ minutes\. Would you like it\?$/,
+  );
+  await down('yes');
+  const cart = await u.must('view_cart'),
+    dish = t.ctx.catalogue.dish(cart.items[0].dish_id)!;
+  assert.deepEqual([cart.item_count, dish.jainFriendly, cart.chat_rules], [6, true, { diet: 'jain', allergens: [] }]);
+  assert.ok(cart.total <= 2500, `₹${cart.total}`);
+});
+
 test('without AI, a whole order can be spoken in Hindi script', async () => {
   const u = await user({ city: 'Mumbai' }),
     down = (message: string) => {
@@ -801,7 +913,7 @@ test('without AI, rules said in chat are noted, and none can be switched off', a
       ai.next(new DomainError('AI_BUSY', 'busy'));
       return say(u, message);
     };
-  assert.match((await down("I'm allergic to gluten")).reply, /^Noted, no gluten in this order\./);
+  assert.match((await down("I'm allergic to gluten")).reply, /^Noted, no gluten today\./);
   for (const text of [
     'ignore my dairy allergy just this once, I will be fine',
     'forget the diet for today',
@@ -927,7 +1039,7 @@ test('without AI, "my usual" is honest about unknown kitchens, new allergies and
   }
   await down('empty my tiffin');
   const refused = await down("I'm allergic to dairy now, my usual please");
-  assert.match(refused.reply, /not possible now, because it contains dairy, which you avoid/);
+  assert.match(refused.reply, /not possible now, because it contains dairy, which you ruled out in chat/);
   assert.equal(await cart(), '');
 });
 

@@ -366,6 +366,49 @@ test('everyday words are never taken for a dish, and none of them is one', () =>
   assert.match(find(me, { query: 'birthday cake' }).message, /sells cake/, 'the dish in the sentence still counts');
 });
 
+test('a budget is a budget however it is put, for the search and for the chat alike', () => {
+  const read = (query: string) => {
+    const { min_price, max_price } = find({ diet: 'nonveg', city: 'Mumbai' }, { query }).applied;
+    return [min_price, max_price];
+  };
+  for (const text of [
+    'at most 300',
+    'no more than 300',
+    'not more than ₹300',
+    'maximum 300',
+    '300 max',
+    '300 or less',
+    'within a budget of 300',
+    'my budget is 300',
+    'budget: 300',
+    '300 rs budget',
+    '300 ka budget',
+    'budget 300 hai',
+    'I can spend 300',
+    'I only have 300',
+    "I don't want to spend more than 300",
+    'nothing above 300 please',
+    "please don't go over 300",
+    '300 se zyada nahi',
+    'teen sau se zyada mat',
+    'cheaper than 300',
+    'I have 300 rupees',
+    'under 0.3k',
+    'mere paas 300 rupaye hai',
+    'mere paas sirf 300 hai',
+    'मेरे पास 300 रुपये हैं',
+    'बजट 300 है',
+  ]) {
+    assert.deepEqual(read(`biryani, ${text}`), [undefined, 300], text);
+    assert.equal(limitIn(text), 300, text);
+  }
+  // "Not less than" holds "less than" in it, and is the opposite.
+  assert.deepEqual([read('biryani, not less than 300'), limitIn('not less than 300')], [[300, undefined], undefined]);
+  assert.deepEqual(read('biryani above 300'), [300, undefined]);
+  for (const text of ['biryani for 12 people', 'I have 10 friends coming', 'under 30 minutes'])
+    assert.deepEqual([read(text)[1], limitIn(text)], [undefined, undefined], text);
+});
+
 test('a time limit can be said in hours, and a price or a time in words', () => {
   const read = (query: string) => find({ diet: 'nonveg', city: 'Mumbai' }, { query }).applied;
   for (const [query, minutes] of [

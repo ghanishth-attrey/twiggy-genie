@@ -1371,6 +1371,28 @@ kbd {
 .hello > .lent {
   margin-top: 20px;
 }
+/* A slip of the same paper as the name tag, with the same cut end: a rule that came from the chat. */
+.vow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 18px;
+  margin-bottom: 10px;
+  padding: 8px 16px 8px 28px;
+  background: var(--tag);
+  color: #2a0f1e;
+  font-size: 15px;
+  clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 50%);
+}
+.vow p {
+  flex: 1 1 260px;
+}
+.vow .link {
+  color: #8f063c;
+}
+.hello > .vow {
+  margin: 14px 0 0;
+}
 .lent b {
   color: var(--ink);
 }

@@ -181,6 +181,43 @@ test('friends add dishes through a link, and each dish respects the right rules'
   );
 });
 
+test('a friend can only touch their own dishes, only from this kitchen, and every touch cancels the preview', async () => {
+  const asha = await host({ diet: 'nonveg', city: 'Delhi' }),
+    { restaurants } = await asha.json('GET', '/restaurants?limit=20'),
+    [here, elsewhere] = restaurants.map((r: any) => r.dishes[0].dish_id);
+  await asha.json('POST', '/cart/items', { dish_id: here });
+  const { group } = await asha.json('POST', '/group', { host_rules: false }),
+    path = `/join/${group.code}`,
+    ravi = browser(),
+    meera = browser();
+  await ravi.json('POST', path, { name: 'Ravi' });
+  await meera.json('POST', path, { name: 'Meera' });
+  const chosen = async () =>
+    (await asha.json('GET', '/group')).group.people.map((p: any) => [p.name, p.items.map((i: any) => i.quantity)]);
+
+  await meera.json('PUT', `${path}/items`, { dish_id: here, quantity: 2 });
+  assert.deepEqual(await chosen(), [
+    ['Asha', [1]],
+    ['Ravi', []],
+    ['Meera', [2]],
+  ]);
+  await ravi.json('PUT', `${path}/items`, { dish_id: here, quantity: 0 });
+  assert.deepEqual((await chosen())[2], ['Meera', [2]], "Ravi can't take out what Meera chose");
+  assert.equal((await meera.json('GET', path)).group.people.find((p: any) => p.you).name, 'Meera');
+
+  const far = await ravi.json('PUT', `${path}/items`, { dish_id: elsewhere, quantity: 1 });
+  assert.deepEqual([far.status, far.error], [404, 'NOT_FOUND']);
+
+  const { confirmation_id } = await asha.json('POST', '/orders/preview', {});
+  await ravi.json('PUT', `${path}/items`, { dish_id: here, quantity: 1 });
+  await ravi.json('PUT', `${path}/items`, { dish_id: here, quantity: 0 });
+  assert.equal(
+    (await asha.json('POST', '/orders', { confirmation_id })).error,
+    'CART_CHANGED',
+    'even one that is undone',
+  );
+});
+
 test('separate plates: friends follow only their own rules, and hosts can take a dish out', async () => {
   const asha = await host({ diet: 'jain', city: 'Mumbai' }),
     mine = (await asha.json('GET', '/restaurants')).restaurants.flatMap((r: any) => r.dishes)[0];

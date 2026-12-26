@@ -11,6 +11,7 @@ import { createModel, type Model } from './agent/model.ts';
 import { config } from './config.ts';
 import type { Ctx } from './domain/context.ts';
 import { DomainError } from './domain/errors.ts';
+import { report } from './log.ts';
 import { createMcp } from './mcp/server.ts';
 import { createApi } from './routes/api.ts';
 import { createConnect } from './routes/connect.ts';
@@ -63,7 +64,7 @@ export function createApp(ctx: Ctx, model: Model = createModel(config.genie)) {
     if (error instanceof DomainError) return c.json(error.toJSON(), error.status as 400);
     if (error instanceof HTTPException)
       return c.json({ error: 'REFUSED', message: error.message || 'Request refused.' }, error.status);
-    console.error(`${c.req.method} ${c.req.path} failed:`, error);
+    report(`${c.req.method} ${c.req.path}`, error);
     return c.json({ error: 'INTERNAL', message: 'Something went wrong on our side.' }, 500);
   });
   return app;

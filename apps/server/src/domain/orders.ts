@@ -1,10 +1,11 @@
 import { createHash, randomInt } from 'node:crypto';
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { config } from '../config.ts';
 import * as s from '../db/schema.ts';
 import { type CartState, emptyCart, loadCart, toView, warnings } from './cart.ts';
 import type { Ctx } from './context.ts';
 import { DomainError } from './errors.ts';
+import { rightNow } from './menus.ts';
 import { inr } from './money.ts';
 import { assertOrderable, problems } from './safety.ts';
 
@@ -34,6 +35,7 @@ function assertCartOrderable(c: CartState) {
 }
 
 export async function previewOrder(ctx: Ctx, userId: string, input: { maxTotal?: number } = {}) {
+  await ctx.menus.check(true); // this is the price people say yes to
   return ctx.db.transaction(async tx => {
     const c = await loadCart(ctx, tx, userId, true);
     assertCartOrderable(c);
@@ -76,7 +78,23 @@ export async function previewOrder(ctx: Ctx, userId: string, input: { maxTotal?:
 }
 
 export async function placeOrder(ctx: Ctx, userId: string, input: { confirmationId: string; highValueToken?: string }) {
-  const outcome = await ctx.db.transaction(async tx => {
+  const outcome = await place(ctx, userId, input).catch(async error => {
+    if (error instanceof DomainError) await ctx.menus.check(true); // the next preview must show what stopped this one
+    throw error;
+  });
+  if (outcome.needsToken) {
+    throw new DomainError(
+      'HIGH_VALUE_CONFIRMATION_REQUIRED',
+      `Not ordered yet. This order is ${inr(outcome.total)}, above ${inr(config.highValueAbove)}. Ask the user to confirm a second time, naming the food and the amount: ${outcome.food}, ${inr(outcome.total)}. Stop and wait for their answer. Only if they say yes, call place_order again with the same confirmation_id and this high_value_token.`,
+      { high_value_token: outcome.needsToken, total: outcome.total },
+    );
+  }
+  ctx.live.changed(userId);
+  return getOrder(ctx, userId, outcome.orderId);
+}
+
+const place = (ctx: Ctx, userId: string, input: { confirmationId: string; highValueToken?: string }) =>
+  ctx.db.transaction(async tx => {
     // The cart row is the lock. Without it, two different previews of one cart, placed together, would both succeed.
     const c = await loadCart(ctx, tx, userId, true);
     const [conf] = await tx
@@ -114,12 +132,24 @@ export async function placeOrder(ctx: Ctx, userId: string, input: { confirmation
         'The cart or address changed after the preview. Call preview_order again and check with the user.',
       );
 
-    // The world may have moved since the preview: check every rule again, with the live open flag.
-    const [live] = await tx
-      .select({ isOpen: s.restaurants.isOpen })
-      .from(s.restaurants)
-      .where(eq(s.restaurants.id, c.restaurant!.id));
-    assertCartOrderable({ ...c, restaurant: { ...c.restaurant!, isOpen: live?.isOpen ?? false } });
+    // The world may have moved since the preview: check every rule again on what the database says this moment.
+    const live = await rightNow(
+      tx,
+      c.lines.map(l => l.dish.id),
+    );
+    for (const l of c.lines) {
+      const price = live.get(l.dish.id)?.dish.price;
+      if (price !== undefined && price !== l.dish.price)
+        throw new DomainError(
+          'CART_CHANGED',
+          `${l.dish.name} went from ${inr(l.dish.price)} to ${inr(price)} after the preview. Call preview_order again and check with the user.`,
+        );
+    }
+    assertCartOrderable({
+      ...c,
+      restaurant: { ...c.restaurant!, isOpen: [...live.values()].every(d => d.isOpen) },
+      lines: c.lines.map(l => ({ ...l, dish: live.get(l.dish.id)?.dish ?? l.dish })),
+    });
 
     if (
       c.total > config.highValueAbove &&
@@ -163,16 +193,6 @@ export async function placeOrder(ctx: Ctx, userId: string, input: { confirmation
     await emptyCart(tx, userId, c.version);
     return { orderId: id };
   });
-  if (outcome.needsToken) {
-    throw new DomainError(
-      'HIGH_VALUE_CONFIRMATION_REQUIRED',
-      `Not ordered yet. This order is ${inr(outcome.total)}, above ${inr(config.highValueAbove)}. Ask the user to confirm a second time, naming the food and the amount: ${outcome.food}, ${inr(outcome.total)}. Stop and wait for their answer. Only if they say yes, call place_order again with the same confirmation_id and this high_value_token.`,
-      { high_value_token: outcome.needsToken, total: outcome.total },
-    );
-  }
-  ctx.live.changed(userId);
-  return getOrder(ctx, userId, outcome.orderId);
-}
 
 /* ---------- lifecycle ---------- */
 export const STAGES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
@@ -280,12 +300,16 @@ export async function recentOrders(ctx: Ctx, userId: string): Promise<OrderView[
     .limit(5);
   return Promise.all(rows.map(o => describe(ctx, o)));
 }
-export const untilNextStage = (o: OrderView, now: Date) =>
-  nextChangeIn({ placedAt: new Date(o.placed_at), cancelledAt: o.status === 'CANCELLED' ? now : null }, now);
+/** How long this view of an order stays true. 0 when it moved on while we were looking, or "Delivered" would never be told. */
+export function untilNextStage(o: OrderView, now: Date): number | null {
+  const order = { placedAt: new Date(o.placed_at), cancelledAt: o.status === 'CANCELLED' ? now : null };
+  return statusAt(order, now) === o.status ? nextChangeIn(order, now) : 0;
+}
 
 export async function cancelOrder(ctx: Ctx, userId: string, orderId?: string): Promise<OrderView> {
   const order = await findOrder(ctx, userId, orderId),
-    status = statusAt(order, ctx.now());
+    now = ctx.now(), // one moment for the check and the cancelling, so it can't end up after the cooking began
+    status = statusAt(order, now);
   if (status === 'CANCELLED') return describe(ctx, order);
   const tooLate = () =>
     new DomainError(
@@ -298,12 +322,20 @@ export async function cancelOrder(ctx: Ctx, userId: string, orderId?: string): P
   if (status !== 'PLACED' && status !== 'ACCEPTED') throw tooLate();
   const [row] = await ctx.db
     .update(s.orders)
-    .set({ cancelledAt: ctx.now() })
+    .set({ cancelledAt: now })
     .where(and(eq(s.orders.id, order.id), isNull(s.orders.cancelledAt)))
     .returning();
   ctx.live.changed(userId);
   return describe(ctx, row ?? (await findOrder(ctx, userId, order.id)));
 }
+
+/** A preview nobody said yes to is of no use a day later. The ones that became orders are kept. */
+export const removeOldPreviews = (ctx: Ctx) =>
+  ctx.db
+    .delete(s.confirmations)
+    .where(
+      and(isNull(s.confirmations.usedAt), lt(s.confirmations.expiresAt, new Date(ctx.now().getTime() - 86_400_000))),
+    );
 
 /** How often this user ordered each dish. Used to offer "your usual" first. Between equals, more plates and then the latest come first. */
 export async function orderHistory(ctx: Ctx, userId: string): Promise<Map<string, number>> {

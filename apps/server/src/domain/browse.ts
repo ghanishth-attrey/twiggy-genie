@@ -3,22 +3,23 @@ import type { Ctx } from './context.ts';
 import { DomainError } from './errors.ts';
 import { distanceKm } from './eta.ts';
 import { orderHistory } from './orders.ts';
-import { problems } from './safety.ts';
+import { problems, type Spoken, tighten } from './safety.ts';
 import { card, finishWord, type SearchInput, search } from './search.ts';
 
 /** The one restaurant the next dish can come from, once something is packed or friends are adding from it. */
 const cartFrom = (ctx: Ctx, cart: CartState) =>
   cart.group ? ctx.catalogue.restaurant(cart.group.restaurantId) : cart.lines.length ? cart.restaurant : undefined;
 
-export async function findDishes(ctx: Ctx, userId: string, input: SearchInput) {
+/** `order` holds rules for this one order. What the person said about themselves is in the input. */
+export async function findDishes(ctx: Ctx, userId: string, input: SearchInput, order: Spoken = {}) {
   const [cart, history] = await Promise.all([loadCart(ctx, ctx.db, userId), orderHistory(ctx, userId)]);
   const {
     rules: _rules,
     spans: _spans,
     stated,
     ...result
-  } = search(ctx.catalogue, cart.profile, cart.extra, input, history, cartFrom(ctx, cart));
-  await rememberRules(ctx, userId, { diet: input.orderDiet, allergens: stated });
+  } = search(ctx.catalogue, cart.profile, tighten(cart.rules, order), input, history, cartFrom(ctx, cart));
+  await rememberRules(ctx, userId, { diet: input.saidDiet, allergens: stated }, order);
   return result;
 }
 

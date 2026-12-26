@@ -135,7 +135,9 @@ export function toast(text: string) {
 function setCart(cart: Cart) {
   // Genie's reply and the live feed both bring the tiffin, and the slower one can be out of date by the time it lands.
   if (cart.version < state.cart.version) return;
+  const newRules = JSON.stringify(cart.chat_rules) !== JSON.stringify(state.cart.chat_rules);
   set({ cart, ...(state.preview && state.preview.signature !== signature(cart) && { preview: null }) });
+  if (newRules) void refreshMoment(); // no peanut brittle among the ideas a moment after somebody said no peanuts
 }
 function setPreview(p: Preview) {
   set({ preview: { ...p, signature: signature(p) } });
@@ -354,6 +356,7 @@ function follow() {
       clink(state.sound);
     }
   });
+  on('profile', (profile: Profile) => set({ profile })); // saved in another tab
   on('group', ({ group }: { group: Group | null }) => set({ group }));
   on('order', ({ order, first }: { order: Order; first: boolean }) => {
     const shown = state.order,
@@ -626,6 +629,13 @@ export async function saveRules(rules: object) {
     );
   else toast('Saved. Genie uses this from now on.');
   void refreshMoment();
+}
+/** What was said in chat holds for a day. Here it is kept for good, or taken off because it was about somebody else. */
+export async function settleSaid(keep: boolean) {
+  const cart = await attempt(() => api<Cart>('/me/chat-rules', { method: keep ? 'POST' : 'DELETE' }));
+  if (!cart) return;
+  setCart(cart);
+  toast(keep ? 'Saved in your profile.' : 'Taken off. The rules in your profile stay as they are.');
 }
 export async function openMenu(restaurantId: string) {
   const menu = await attempt(() => api<Menu>(`/restaurants/${restaurantId}/menu`));

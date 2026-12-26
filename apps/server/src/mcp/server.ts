@@ -11,13 +11,14 @@ import { verifyToken } from '../domain/accounts.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
 import { parse } from '../domain/parse.ts';
+import { report } from '../log.ts';
 import { type Operation, operations } from '../operations.ts';
 import { limiter } from '../routes/limit.ts';
 import { publicOrigin } from '../routes/request.ts';
 import { inputSchema, outputSchema } from './schema.ts';
 
 const INSTRUCTIONS = `Twiggy orders food for the signed-in user. Their saved city, address, diet and allergies are enforced by the server, so never ask for them.
-The server can't hear this chat. If the user mentions an allergy here, telling them it is noted saves nothing: pass it as exclude_allergens in your next search_restaurants. From then on it is enforced for the whole order.
+The server can't hear this chat. If the user mentions an allergy here, telling them it is noted saves nothing: pass it as exclude_allergens in your next search_restaurants. From then on it is enforced, for later orders too.
 Usual path: search_restaurants, add_to_cart, preview_order, show the user the preview, wait for a clear yes, place_order.
 When the user wants to order, do the first three in one go. Previewing orders nothing, so never ask whether to preview.
 Ask one short question when a request could mean different things. Otherwise choose and say what you chose.
@@ -69,7 +70,7 @@ export function createMcp(ctx: Ctx) {
           return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
         } catch (error) {
           if (error instanceof DomainError) return refusal(error.code, error.message, error.details);
-          console.error(`${name} failed:`, error);
+          report(name, error);
           return refusal(
             'INTERNAL',
             'Something went wrong on our side. Nothing was ordered by this call. Check with view_cart or track_order before trying again.',
@@ -92,6 +93,7 @@ export function createMcp(ctx: Ctx) {
         { status: 429, headers: { 'Retry-After': '60' } },
       );
     }
+    await ctx.menus.check();
     const accept = request.headers.get('accept') ?? '';
     if (request.method !== 'POST' || (/application\/json/i.test(accept) && /text\/event-stream/i.test(accept)))
       return handler.fetch(request, { authInfo: auth });

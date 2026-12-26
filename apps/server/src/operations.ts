@@ -118,6 +118,12 @@ const cart = z.object({
   total: z.number(),
   eta_minutes: z.number().nullable(),
   warnings: z.array(z.string()).describe('Tell the user each of these.'),
+  chat_rules: z
+    .object({ diet: z.string().nullable(), allergens: z.array(z.string()) })
+    .optional()
+    .describe(
+      'What the user ruled out in chat, enforced on top of their saved rules. Only they can take it off, on the website.',
+    ),
   version: z.number().describe('Goes up with every change to the cart.'),
   next_step: z.string().optional().describe('For you, not for the user.'),
 });
@@ -223,7 +229,7 @@ export const operations = {
           .max(20)
           .optional()
           .describe(
-            'Allergies the user mentions that may not be in their profile. Kept as a rule for this whole order.',
+            'Allergies the user mentions that may not be in their profile. Kept as a rule for a day, through new orders.',
           ),
         whole_order_diet: z
           .string()
@@ -313,25 +319,29 @@ export const operations = {
       const { allergens, unverified } = normaliseAllergens([
         ...(i.exclude_allergens ?? []),
         ...toKeep,
-        ...(whole?.allergens ?? []),
         ...said.allergens,
         ...said.unknown,
       ]);
-      const result = await findDishes(ctx, userId, {
-        query: i.query,
-        cuisine: i.cuisine,
-        diet: narrow.diet,
-        vegan: narrow.vegan,
-        orderDiet: whole?.diet ?? said.diet,
-        maxPrice: i.max_price,
-        maxEtaMinutes: i.max_eta_minutes,
-        minRating: i.min_rating,
-        spice: i.spice,
-        quantity: i.quantity,
-        excludeAllergens: allergens,
-        sort: i.sort,
-        limit: i.limit,
-      });
+      const result = await findDishes(
+        ctx,
+        userId,
+        {
+          query: i.query,
+          cuisine: i.cuisine,
+          diet: narrow.diet,
+          vegan: narrow.vegan,
+          saidDiet: said.diet,
+          maxPrice: i.max_price,
+          maxEtaMinutes: i.max_eta_minutes,
+          minRating: i.min_rating,
+          spice: i.spice,
+          quantity: i.quantity,
+          excludeAllergens: allergens,
+          sort: i.sort,
+          limit: i.limit,
+        },
+        { diet: whole?.diet, allergens: whole?.allergens },
+      );
       if (unverified.length)
         result.message += ` Our menus do not list ${unverified.join(' or ')}, so we can't filter for it. Tell the user. We track ${ALLERGENS.join(', ').replaceAll('_', ' ')}.`;
       // An assistant that only says "noted" to an allergy leaves the server not knowing. This is where it finds out.

@@ -251,10 +251,12 @@ export async function exchange(ctx: Ctx, form: Record<string, unknown>): Promise
 /** For the assistant: it hands back either of its tokens and the whole connection ends. */
 export async function revoke(ctx: Ctx, token: string) {
   const [row] = await ctx.db
-    .select({ connectionId: s.tokens.connectionId })
+    .select({ connectionId: s.tokens.connectionId, userId: s.tokens.userId })
     .from(s.tokens)
     .where(eq(s.tokens.hash, hashToken(token)));
-  if (row?.connectionId) await ctx.db.delete(s.connections).where(eq(s.connections.id, row.connectionId));
+  if (!row?.connectionId) return;
+  await ctx.db.delete(s.connections).where(eq(s.connections.id, row.connectionId));
+  ctx.live.changed(row.userId);
 }
 /** For the person: every assistant that can order for them now. */
 export const listConnections = (ctx: Ctx, userId: string) =>
@@ -264,8 +266,10 @@ export const listConnections = (ctx: Ctx, userId: string) =>
     .innerJoin(s.clients, eq(s.clients.id, s.connections.clientId))
     .where(and(eq(s.connections.userId, userId), exists(liveTokens(ctx))))
     .orderBy(desc(s.connections.createdAt));
-export const deleteConnection = (ctx: Ctx, userId: string, id: string) =>
-  ctx.db.delete(s.connections).where(and(eq(s.connections.userId, userId), eq(s.connections.id, id)));
+export async function deleteConnection(ctx: Ctx, userId: string, id: string) {
+  await ctx.db.delete(s.connections).where(and(eq(s.connections.userId, userId), eq(s.connections.id, id)));
+  ctx.live.changed(userId);
+}
 
 const liveTokens = (ctx: Ctx) =>
   ctx.db

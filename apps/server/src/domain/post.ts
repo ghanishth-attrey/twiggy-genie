@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/index.ts';
+import { report } from '../log.ts';
 import { DomainError } from './errors.ts';
 
 /** Proves that an email address belongs to the person who typed it, by sending it a six-digit code. */
@@ -72,7 +73,7 @@ export async function neonPost(db: Db, url: string | undefined, request: typeof 
       await db.execute(sql`delete from neon_auth."user" where email = ${email}`);
       await db.execute(sql`delete from neon_auth.verification where identifier = ${`sign-in-otp-${email}`}`);
     } catch (error) {
-      console.warn('Codes: tidying up failed:', (error as Error).message);
+      report('Tidying up after a code', error);
     }
   };
   return {

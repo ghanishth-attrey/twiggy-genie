@@ -2,21 +2,33 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Completion, Hooks, Model, Request as ModelRequest } from '../src/agent/model.ts';
 import { createApp } from '../src/app.ts';
+import { config } from '../src/config.ts';
 import { openDb, seed } from '../src/db/index.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { Live } from '../src/domain/live.ts';
+import { openMenus } from '../src/domain/menus.ts';
 import type { Weather } from '../src/domain/moment.ts';
 import { noPost, type Post } from '../src/domain/post.ts';
+
+/** Everybody in a chat test is at home. From one address they would run into our own limit for one address. */
+const ADDRESS = 'x-test-address';
+(config as { clientIpHeader?: string }).clientIpHeader ??= ADDRESS;
 
 /** A whole app with its own database and a clock the test can move. */
 export async function start(model: Model = scripted().model, url = process.env.TEST_DATABASE_URL, post: Post = noPost) {
   const { db, close } = await openDb(url),
     clock = { ms: Date.now() },
     sky: { now: Weather | null } = { now: null };
+  await seed(db);
+  const now = () => new Date(clock.ms),
+    menus = await openMenus(db, now);
   const ctx = {
     db,
-    catalogue: await seed(db),
-    now: () => new Date(clock.ms),
+    menus,
+    get catalogue() {
+      return menus.current;
+    },
+    now,
     live: new Live(),
     weather: async () => sky.now,
     post,
@@ -123,7 +135,7 @@ export function scripted() {
 export async function chat(fetchImpl: typeof fetch, base: string, token: string, message: string, extra: object = {}) {
   const res = await fetchImpl(`${base}/api/chat`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, [ADDRESS]: token.slice(-20) },
     body: JSON.stringify({ message, ...extra }),
   });
   if (!res.ok)

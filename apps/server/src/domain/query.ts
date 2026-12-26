@@ -2,7 +2,7 @@ import type { Catalogue } from './catalogue.ts';
 import { EVERYDAY } from './everyday.ts';
 import { latin } from './hindi.ts';
 import { type Allergen, allergenFor, type Diet } from './profile.ts';
-import { allergensIn, STATED, WITHOUT } from './stated.ts';
+import { allergensIn, LIMIT, MINIMUM, STATED, WITHOUT } from './stated.ts';
 
 /** Agents send anything from "biriyani" to "spicy vegetarian under 300". Plain text matching finds
  *  nothing for most of that, so we pull out the filters and match what is left word by word. */
@@ -88,7 +88,9 @@ export const NOISE = new Set(
     // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
     'friend friends family party team group guest guests everyone together better whole carry hurry price ' +
     'prices tried dried chill button larger chart charts hum hume ise isko yeh ye sabse aaj abhi raat ' +
-    'nashta lo jagah hoon nahi mirchi tak kam andar'
+    'nashta lo jagah hoon nahi mirchi tak kam andar ' +
+    'sounds sound looks seems seem okk okkk tomorrow yesterday tired long haven eaten oily greasy since sick fell call pehla pehle mere hamare humare paas sirf dunno idk idea know mind pata malum ' +
+    'doosra dusra teesra jus nah btw coming alone'
   ).split(' '),
 );
 const ALIAS: Record<string, string> = {
@@ -329,17 +331,15 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     out.maxPrice = Number(m[2]);
     return undefined;
   });
-  take(/\b(?:above|over|more than|at least|minimum) (?:₹|rs\.? ?|inr ?)?(\d{2,5})\b/, 'price', m => {
+  const atLeast = (m: RegExpMatchArray) => {
     out.minPrice = Number(m[1]);
     return undefined;
-  });
+  };
+  take(MINIMUM, 'price', atLeast);
+  for (const re of LIMIT) take(re, 'price', m => (out.maxPrice ??= Number(m[1])));
+  take(/\b(?:above|over|more than|at least|minimum) (?:₹|rs\.? ?|inr ?)?(\d{2,5})\b/, 'price', atLeast);
   take(
-    /(?:\b(?:under|below|less than|within|max|upto|up to)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,5})\b/,
-    'price',
-    m => (out.maxPrice = Number(m[1])),
-  );
-  take(
-    /(?:₹|\brs\.? ?)?\b(\d{2,5}) ?(?:(?:rupees?|rupa[iy]\w*|rs|bucks) )?(?:se kam|ke andar|ke neeche|tak|max)\b/,
+    /\b(?:around|about|roughly|approx(?:imately)?|lagbhag|kareeb) (\d{3,5})\b/,
     'price',
     m => (out.maxPrice ??= Number(m[1])),
   );
@@ -356,11 +356,11 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     out.spice = 'mild';
   });
   take(
-    /\b(not (too |very |so )?(spicy|hot)|(?:not|nothing) (?:too |very |so )?heavy|(?:light|easy) on the (?:stomach|tummy)|easy to digest|lite|halk[aei]|less spicy|less hot|non[ -]?spicy|nothing (?:too |very |so )?(?:spicy|hot)|(?:no|without|bina) (?:spice|chill?i(?:es)?|mirchi?)(?! paneer)|too (?:spicy|hot)|mild|milder|light|lighter|bland|kam (teekha|tikha|mirchi))\b/,
+    /\b(not (too |very |so )?(spicy|hot)|(?:not|nothing) (?:too |very |so )?(?:heavy|oily|greasy)|(?:light|easy) on the (?:stomach|tummy)|easy to digest|lite|halk[aei]|less spicy|less hot|non[ -]?spicy|nothing (?:too |very |so )?(?:spicy|hot)|(?:no|without|bina) (?:spice|chill?i(?:es)?|mirchi?)(?! paneer)|too (?:spicy|hot)|mild|milder|light|lighter|bland|kam (teekha|tikha|mirchi))\b/,
     'spice',
     m => {
       out.spice = 'mild';
-      if (/light|lite|halk|heavy|easy/.test(m[0])) out.light = true;
+      if (/light|lite|halk|heavy|oily|greasy|easy/.test(m[0])) out.light = true;
     },
   );
   take(/\bmedium( spicy| hot| spice)?\b/, 'spice', () => {

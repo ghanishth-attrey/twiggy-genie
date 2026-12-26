@@ -43,6 +43,7 @@ function ProfileSheet() {
     user = useApp(s => s.user),
     codes = useApp(s => s.codes),
     [name, setName] = useState(user.name),
+    [opened] = useState(profile),
     [rules, setRules] = useState(() => rulesFrom(profile)),
     [saving, setSaving] = useState(false);
   return (
@@ -91,7 +92,12 @@ function ProfileSheet() {
         onSubmit={e => {
           e.preventDefault();
           setSaving(true);
-          void saveRules({ ...toProfile(rules), ...(user.email && { name }) }).finally(() => setSaving(false));
+          // Only what was changed here, so an old tab can't put back what another one took out.
+          const was: Record<string, unknown> = { ...toProfile(rulesFrom(opened)), name: user.name },
+            now = { ...toProfile(rules), ...(user.email && { name }) };
+          void saveRules(
+            Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k]))),
+          ).finally(() => setSaving(false));
         }}
       >
         <p>Genie never packs a dish that breaks these rules, whatever a restaurant or a message says.</p>

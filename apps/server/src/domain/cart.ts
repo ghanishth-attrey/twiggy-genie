@@ -9,7 +9,7 @@ import { DomainError } from './errors.ts';
 import { etaMinutes } from './eta.ts';
 import { inr } from './money.ts';
 import type { Allergen, Diet, Profile } from './profile.ts';
-import { assertOrderable, problems, type Rules, tighten, words } from './safety.ts';
+import { assertOrderable, problems, type Rules, type Spoken, tighten, words } from './safety.ts';
 
 export interface Guest {
   id: string;
@@ -34,7 +34,9 @@ export interface CartState {
   lines: CartLine[];
   total: number;
   etaMinutes: number | null;
+  /** What was said in chat and the profile does not cover. `order` ends with this order, `said` holds for a day. */
   extra: { diet: Diet | null; allergens: Allergen[] };
+  kept: { order: Spoken; said: Spoken };
   rules: Rules;
   profile: Profile;
   group?: OpenGroup;
@@ -57,6 +59,8 @@ export interface CartView {
   total: number;
   eta_minutes: number | null;
   warnings: string[];
+  /** Rules said in chat that hold on top of the saved ones. Left out when there are none. */
+  chat_rules?: { diet: string | null; allergens: string[] };
   /** Goes up with every change, so whoever hears about the cart from two sides knows which is newer. */
   version: number;
 }
@@ -88,8 +92,15 @@ export async function loadCart(ctx: Ctx, db: Pick<Tx, 'select'>, userId: string,
       : [],
   );
   const restaurant = cart.restaurantId ? ctx.catalogue.restaurant(cart.restaurantId) : undefined;
-  const extra = { diet: cart.extraDiet as Diet | null, allergens: cart.extraAllergens as Allergen[] },
-    rules = tighten(profile, extra);
+  const fresh = !!cart.saidAt && ctx.now().getTime() - cart.saidAt.getTime() < config.saidRulesHours * 3_600_000,
+    order = { diet: cart.extraDiet as Diet | null, allergens: cart.extraAllergens as Allergen[] },
+    said = fresh ? { diet: cart.saidDiet as Diet | null, allergens: cart.saidAllergens as Allergen[] } : {},
+    all = tighten(tighten(profile, order), said),
+    extra = {
+      diet: all.diet === profile.diet ? null : all.diet,
+      allergens: all.allergens.filter(a => !profile.allergens.includes(a)),
+    },
+    rules = { ...all, fromChat: extra };
   const lines: CartLine[] = rows.map(r => {
     const g = r.guestId ? guests.get(r.guestId) : undefined,
       line = { dish: ctx.catalogue.dish(r.dishId)!, quantity: r.quantity };
@@ -103,6 +114,7 @@ export async function loadCart(ctx: Ctx, db: Pick<Tx, 'select'>, userId: string,
     lines,
     profile,
     extra,
+    kept: { order, said },
     rules,
     group,
     total: lines.reduce((sum, l) => sum + l.dish.price * l.quantity, 0),
@@ -160,6 +172,7 @@ export function toView(c: CartState, message: string): CartView {
     total: c.total,
     eta_minutes: c.etaMinutes,
     warnings: warnings(c),
+    ...((c.extra.diet || c.extra.allergens.length > 0) && { chat_rules: c.extra }),
     version: c.version,
   };
 }
@@ -172,7 +185,7 @@ export async function viewCart(ctx: Ctx, userId: string): Promise<CartView> {
   );
 }
 
-/** Clears the cart and any rules stated for that order. */
+/** Clears the cart and the rules for that one order. An allergy the person mentioned is as true as before, so it stays. */
 export async function emptyCart(tx: Tx, userId: string, version: number) {
   await tx.delete(s.cartItems).where(eq(s.cartItems.userId, userId));
   await tx
@@ -186,23 +199,66 @@ export async function clearCart(ctx: Ctx, userId: string): Promise<CartView> {
   return viewCart(ctx, userId);
 }
 
-/** Remembers an allergy or diet said in chat, so later calls enforce it even if the agent forgets. */
-export async function rememberRules(ctx: Ctx, userId: string, extra: { diet?: Diet; allergens?: Allergen[] }) {
-  if (!extra.diet && !extra.allergens?.length) return;
+/**
+ * Remembers an allergy or diet from the chat, so later calls enforce it even if the agent forgets. `said` is about the
+ * person and holds for a day, through new orders. `order` is about this order only.
+ */
+export async function rememberRules(ctx: Ctx, userId: string, said: Spoken, order: Spoken = {}) {
+  const any = (r: Spoken) => !!r.diet || !!r.allergens?.length;
+  if (!any(said) && !any(order)) return;
+  const stricter = await ctx.db.transaction(async tx => {
+    const c = await loadCart(ctx, tx, userId, true);
+    /** Only what the profile does not cover: whoever takes an allergy off their profile means it. */
+    const add = (before: Spoken, more: Spoken) => {
+      const { diet, allergens } = tighten(tighten(c.profile, before), more);
+      return {
+        diet: diet === c.profile.diet ? null : diet,
+        allergens: allergens.filter(a => !c.profile.allergens.includes(a)),
+      };
+    };
+    const kept = { order: add(c.kept.order, order), said: add(c.kept.said, said) },
+      next = tighten(tighten(c.profile, kept.order), kept.said),
+      changed = next.diet !== c.rules.diet || next.allergens.length !== c.rules.allergens.length;
+    await tx
+      .update(s.carts)
+      .set({
+        extraDiet: kept.order.diet,
+        extraAllergens: kept.order.allergens,
+        saidDiet: kept.said.diet,
+        saidAllergens: kept.said.allergens,
+        ...(any(said) && { saidAt: ctx.now() }),
+        ...(changed && { version: c.version + 1 }),
+      })
+      .where(eq(s.carts.userId, userId));
+    return changed;
+  });
+  if (stricter) ctx.live.changed(userId);
+}
+/**
+ * Ends the rules said in chat, or writes them into the profile first with `keep`. Only the person can do this, on the
+ * website. No assistant can, whatever it was told.
+ */
+export async function settleRules(ctx: Ctx, userId: string, keep: boolean): Promise<CartView> {
   await ctx.db.transaction(async tx => {
-    const c = await loadCart(ctx, tx, userId, true),
-      next = tighten({ ...c.rules }, extra);
-    if (next.diet === c.rules.diet && next.allergens.length === c.rules.allergens.length) return;
+    const c = await loadCart(ctx, tx, userId, true);
+    if (keep) {
+      const { diet, allergens } = tighten(await getProfile({ db: tx }, userId, true), c.extra);
+      await tx.update(s.profiles).set({ diet, allergens }).where(eq(s.profiles.userId, userId));
+    }
     await tx
       .update(s.carts)
       .set({
         version: c.version + 1,
-        extraDiet: next.diet === c.profile.diet ? null : next.diet,
-        extraAllergens: next.allergens.filter(a => !c.profile.allergens.includes(a)),
+        extraDiet: null,
+        extraAllergens: [],
+        saidDiet: null,
+        saidAllergens: [],
+        saidAt: null,
       })
       .where(eq(s.carts.userId, userId));
   });
   ctx.live.changed(userId);
+  return viewCart(ctx, userId);
 }
 
 export interface AddInput {

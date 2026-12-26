@@ -6,16 +6,25 @@ import { openDb, seed } from './db/index.ts';
 import { removeOldAccounts } from './domain/accounts.ts';
 import { removeOldConnections } from './domain/connect.ts';
 import { Live } from './domain/live.ts';
+import { openMenus } from './domain/menus.ts';
 import { weatherFrom } from './domain/moment.ts';
+import { removeOldPreviews } from './domain/orders.ts';
 import { neonPost } from './domain/post.ts';
+import { report } from './log.ts';
 
 if (config.production && !config.databaseUrl)
   throw new Error('Set DATABASE_URL. Without it, accounts and orders would vanish on every deploy.');
 const { db, close } = await openDb(config.databaseUrl, fileURLToPath(new URL('../../../.data/pg', import.meta.url)));
+await seed(db);
+const now = () => new Date(),
+  menus = await openMenus(db, now);
 const ctx = {
   db,
-  catalogue: await seed(db),
-  now: () => new Date(),
+  menus,
+  get catalogue() {
+    return menus.current;
+  },
+  now,
   live: new Live(),
   weather: weatherFrom(),
   post: await neonPost(db, config.neonAuthUrl),
@@ -23,9 +32,10 @@ const ctx = {
 const tidy = async () => {
   await removeOldAccounts(ctx);
   await removeOldConnections(ctx);
+  await removeOldPreviews(ctx);
 };
 await tidy();
-setInterval(() => void tidy().catch(error => console.error('Tidying up failed:', error.message)), 86_400_000).unref();
+setInterval(() => void tidy().catch(error => report('Tidying up', error)), 86_400_000).unref();
 
 const server = serve({ fetch: createApp(ctx).fetch, port: config.port }, info =>
   console.log(
@@ -41,5 +51,10 @@ if (config.keepAwakeUrl)
       ),
     10 * 60_000,
   ).unref();
+/** Hosts give a server half a minute to stop. Open pages are let go and find the new one; answers being written are finished. */
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
-  process.once(signal, () => server.close(() => void close().then(() => process.exit(0))));
+  process.once(signal, () => {
+    server.close(() => void close().then(() => process.exit(0)));
+    ctx.live.close();
+    setTimeout(() => process.exit(0), 25_000).unref();
+  });

@@ -1,10 +1,30 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bar } from './Bar.tsx';
 import { ConfirmNote } from './Codes.tsx';
-import { count, day, firstName, HEAT, inr, leftOut, still, toYou } from './format.ts';
+import { count, day, firstName, HEAT, inr, leftOut, rulesIn, still, toYou } from './format.ts';
 import { Badge, Bowl, fly, Mark } from './parts.tsx';
-import { ask, cardsOf, openMenu, pack, place, set, setQuantity, tune, useApp } from './store.ts';
+import { ask, cardsOf, openMenu, pack, place, set, setQuantity, settleSaid, tune, useApp } from './store.ts';
 import type { Dish, Moment, Preview, Span, Step, Turn } from './types.ts';
+
+/** Genie acts on an allergy as soon as it hears one. This shows that it did, and lets the person decide what becomes of it. */
+function FromChat() {
+  const said = useApp(s => s.cart.chat_rules),
+    busy = useApp(s => s.busy);
+  if (!said) return null;
+  return (
+    <div className="vow">
+      <p>
+        You said it in chat: <b>{rulesIn(said)}</b>. Genie holds to that today.
+      </p>
+      <button className="link" disabled={busy} onClick={() => void settleSaid(true)}>
+        Keep for good
+      </button>
+      <button className="link" disabled={busy} onClick={() => void settleSaid(false)}>
+        Take it off
+      </button>
+    </div>
+  );
+}
 
 export function Talk() {
   const turns = useApp(s => s.turns),
@@ -65,6 +85,7 @@ export function Talk() {
         <div className="hello">
           <Greeting moment={moment} name={email ? firstName(name) : ''} />
           <Bar centre />
+          <FromChat />
           <Ideas moment={moment} />
           {!email && (
             <p className="lent">
@@ -90,6 +111,7 @@ export function Talk() {
             ))}
           </div>
           <div className="foot">
+            <FromChat />
             <Hints moment={moment} />
             <Bar centre={false} />
           </div>

@@ -22,8 +22,8 @@ export interface SearchInput {
   diet?: Diet;
   /** Narrows it further, to dishes without dairy. */
   vegan?: boolean;
-  /** A stricter diet the user stated for everyone eating this order. Becomes a rule. */
-  orderDiet?: Diet;
+  /** A stricter diet the user said they keep. Becomes a rule. */
+  saidDiet?: Diet;
   maxPrice?: number;
   maxEtaMinutes?: number;
   minRating?: number;
@@ -221,7 +221,7 @@ export function search(
   const u = understand(input.query ?? '', catalogue, vocabulary);
   const stated = [...new Set([...(input.excludeAllergens ?? []), ...u.allergens])];
   const rules = tighten(profile, {
-    diet: strictest(input.orderDiet, cartRules.diet),
+    diet: strictest(input.saidDiet, cartRules.diet),
     allergens: [...(cartRules.allergens ?? []), ...stated],
   });
 
@@ -554,7 +554,9 @@ export function search(
         scope && !city.some(r => scope.has(r.id))
           ? `That restaurant does not deliver in ${profile.city}.`
           : !sold.length
-            ? `No restaurant in ${profile.city} sells ${label}.`
+            ? u.unknown.length > 3 // somebody's day, not the name of a dish
+              ? `Nothing on the menus in ${profile.city} matches that.`
+              : `No restaurant in ${profile.city} sells ${label}.`
             : sold.every(r => u.without.some(group => has(r.dish, group)))
               ? `Every match for ${label} in ${profile.city} is one of the things to leave out.`
               : `No ${label} in ${profile.city} is ${way}.`;

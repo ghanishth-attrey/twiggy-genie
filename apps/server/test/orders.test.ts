@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { eq } from 'drizzle-orm';
 import { toYou } from '../src/agent/spoken.ts';
+import { config } from '../src/config.ts';
 import * as s from '../src/db/schema.ts';
 import { verifyToken } from '../src/domain/accounts.ts';
 import { placeOrder, previewOrder } from '../src/domain/orders.ts';
@@ -91,6 +92,7 @@ test('the rules are checked again at the moment of ordering', async () => {
     refused(await u.call('place_order', { confirmation_id: p.confirmation_id }), 'RESTAURANT_CLOSED');
   } finally {
     await t.ctx.db.update(s.restaurants).set({ isOpen: true }).where(eq(s.restaurants.id, 'R001'));
+    await t.ctx.menus.check(true);
   }
   await u.must('place_order', { confirmation_id: p.confirmation_id });
 });
@@ -326,16 +328,46 @@ test('a refused swap leaves the cart as it was', async () => {
   );
 });
 
-test('an allergy said in chat is remembered for the order, then forgotten', async () => {
+test('an allergy said in chat is still true after the order, and for a day', async () => {
   const u = await t.connect({ ...nonveg, city: 'Delhi' });
   const noodles = (await u.must('search_restaurants', { cuisine: 'Chinese' })).restaurants[0].dishes[0];
   assert.ok(noodles.allergens.includes('soy'));
   await u.must('search_restaurants', { query: 'dinner', exclude_allergens: ['soya'] });
-  refused(await u.call('add_to_cart', { dish_id: noodles.dish_id }), 'ALLERGEN_BLOCKED');
+  const no = refused(await u.call('add_to_cart', { dish_id: noodles.dish_id }), 'ALLERGEN_BLOCKED');
+  assert.match(no.text, /contains soy, which this user ruled out in chat\. If that was about somebody else/);
   const safe = (await u.must('search_restaurants', { query: 'north indian' })).restaurants[0].dishes[0];
   await u.must('add_to_cart', { dish_id: safe.dish_id });
   await u.must('place_order', { confirmation_id: (await u.must('preview_order')).confirmation_id });
+  // The next order is where this used to go wrong: the allergy went with the tiffin.
+  refused(await u.call('add_to_cart', { dish_id: noodles.dish_id }), 'ALLERGEN_BLOCKED');
+  assert.deepEqual((await u.must('view_cart')).chat_rules, { diet: null, allergens: ['soy'] });
+  const night = t.clock.ms;
+  t.clock.ms = night + 23 * 3_600_000;
+  refused(await u.call('add_to_cart', { dish_id: noodles.dish_id }), 'ALLERGEN_BLOCKED');
+  t.clock.ms = night + 25 * 3_600_000;
   await u.must('add_to_cart', { dish_id: noodles.dish_id });
+  assert.equal((await u.must('view_cart')).chat_rules, undefined);
+  t.clock.ms = night;
+});
+
+test('a rule for one order ends with that order, a rule about the person does not', async () => {
+  const u = await t.connect({ ...nonveg, city: 'Hyderabad' }),
+    dish = async (query: string) =>
+      (await u.must('search_restaurants', { query, max_price: 5000 })).restaurants[0].dishes[0].dish_id;
+  const chicken = await dish('chicken biryani');
+  await u.must('search_restaurants', { query: 'biryani', whole_order_diet: 'vegan' });
+  refused(await u.call('add_to_cart', { dish_id: chicken }), 'DIET_BLOCKED');
+  assert.deepEqual((await u.must('view_cart')).chat_rules, { diet: 'veg', allergens: ['dairy'] });
+  await u.must('add_to_cart', { dish_id: await dish('veg biryani') });
+  await u.must('place_order', { confirmation_id: (await u.must('preview_order')).confirmation_id });
+  assert.equal((await u.must('view_cart')).chat_rules, undefined);
+  await u.must('add_to_cart', { dish_id: chicken });
+
+  await u.must('search_restaurants', { query: "I'm vegetarian, what is good here" });
+  assert.match(
+    (await u.must('view_cart')).warnings[0],
+    /does not fit a vegetarian diet, which this user asked for in chat/,
+  );
 });
 
 test('narrowing one search does not change what the order allows', async () => {
@@ -394,6 +426,20 @@ test('track and cancel', async () => {
   );
   refused(await u.call('track_order', { order_id: second.order_id }), 'NOT_FOUND');
   refused(await u.call('cancel_order', { order_id: second.order_id }), 'NOT_FOUND');
+});
+
+test('an order can be cancelled until the second the cooking starts, and not after', async () => {
+  const { PREPARING, OUT_FOR_DELIVERY } = config.stages;
+  const cancelAfter = async (ms: number) => {
+    const { u, p } = await previewed();
+    const { timeline } = await u.must('place_order', { confirmation_id: p.confirmation_id });
+    t.clock.ms = Date.parse(timeline[0].at) + ms - 1; // the request itself takes a millisecond
+    const reply = await u.call('cancel_order');
+    return [reply.ok ? reply.data.status : reply.code, (await u.must('track_order')).status];
+  };
+  assert.deepEqual(await cancelAfter(PREPARING * 1000 - 1), ['CANCELLED', 'CANCELLED']);
+  assert.deepEqual(await cancelAfter(PREPARING * 1000), ['TOO_LATE_TO_CANCEL', 'PREPARING']);
+  assert.deepEqual(await cancelAfter(OUT_FOR_DELIVERY * 1000), ['TOO_LATE_TO_CANCEL', 'OUT_FOR_DELIVERY']);
 });
 
 test('past orders come first next time, but cancelled ones do not count', async () => {

@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { topColour } from './bowls.ts';
-import { allergen, count, DIETS, day, firstName, inr, list, STAGES, toYou } from './format.ts';
+import { allergen, count, DIETS, day, firstName, inr, list, rulesIn, STAGES, toYou } from './format.ts';
 import {
   ask,
   cancel,
@@ -195,13 +195,14 @@ export function Tiffin() {
 
 function Tag() {
   const p = useApp(s => s.profile),
+    said = useApp(s => s.cart.chat_rules),
     { name, email, guest_until } = useApp(s => s.user),
     avoid = [...p.allergens.map(allergen), ...p.unverifiedAllergens];
   return (
     <button
       className={email ? 'tag' : 'tag loose'}
       aria-haspopup="dialog"
-      aria-label={`${email ? 'Your' : 'Guest'} profile: ${DIETS[p.diet]}${avoid.length ? `, no ${list(avoid, 'or')}` : ''}, ${p.city}. Edit`}
+      aria-label={`${email ? 'Your' : 'Guest'} profile: ${DIETS[p.diet]}${avoid.length ? `, no ${list(avoid, 'or')}` : ''}${said ? `, today also ${rulesIn(said)}` : ''}, ${p.city}. Edit`}
       onClick={() => set({ dialog: 'profile' })}
     >
       <b>{firstName(name)}</b>
@@ -210,6 +211,12 @@ function Tag() {
         <>
           <br />
           No {list(avoid, 'or')}
+        </>
+      )}
+      {said && (
+        <>
+          <br />
+          Today also {rulesIn(said)}
         </>
       )}
       <br />

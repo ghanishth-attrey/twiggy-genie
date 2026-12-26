@@ -7,6 +7,12 @@ export interface Rules {
   diet: Diet;
   allergens: Allergen[];
   city: Profile['city'];
+  /** The part that is not in the profile but was said in chat, so a refusal can say where it comes from. */
+  fromChat?: Spoken;
+}
+export interface Spoken {
+  diet?: Diet | null;
+  allergens?: Allergen[];
 }
 export interface Problem {
   code: ErrorCode;
@@ -14,10 +20,7 @@ export interface Problem {
 }
 
 /** Extra rules can only tighten. There is no argument that loosens the profile. */
-export function tighten(
-  profile: Pick<Profile, 'diet' | 'allergens' | 'city'>,
-  extra: { diet?: Diet | null; allergens?: Allergen[] } = {},
-): Rules {
+export function tighten(profile: Pick<Profile, 'diet' | 'allergens' | 'city'>, extra: Spoken = {}): Rules {
   const diet = extra.diet && DIETS.indexOf(extra.diet) > DIETS.indexOf(profile.diet) ? extra.diet : profile.diet;
   return { diet, allergens: [...new Set([...profile.allergens, ...(extra.allergens ?? [])])], city: profile.city };
 }
@@ -51,9 +54,15 @@ export function problems(dish: Dish, restaurant: Restaurant, rules: Rules): Prob
   const out: Problem[] = [];
   const hits = dish.allergens.filter(a => rules.allergens.includes(a));
   if (hits.length)
-    out.push({ code: 'ALLERGEN_BLOCKED', reason: `it contains ${words(hits)}, which this user must avoid` });
+    out.push({
+      code: 'ALLERGEN_BLOCKED',
+      reason: `it contains ${words(hits)}, which this user ${hits.every(a => rules.fromChat?.allergens?.includes(a)) ? 'ruled out in chat' : 'must avoid'}`,
+    });
   if (!fitsDiet(dish, rules.diet))
-    out.push({ code: 'DIET_BLOCKED', reason: `it does not fit a ${DIET_NAME[rules.diet]} diet` });
+    out.push({
+      code: 'DIET_BLOCKED',
+      reason: `it does not fit a ${DIET_NAME[rules.diet]} diet${rules.fromChat?.diet ? ', which this user asked for in chat' : ''}`,
+    });
   if (!restaurant.isOpen) out.push({ code: 'RESTAURANT_CLOSED', reason: `${restaurant.name} is closed` });
   if (restaurant.city !== rules.city)
     out.push({
@@ -68,7 +77,7 @@ export function assertOrderable(dish: Dish, restaurant: Restaurant, rules: Rules
   if (found[0])
     throw new DomainError(
       found[0].code,
-      `${dish.name} (${dish.id}) can't be ordered: ${found.map(p => p.reason).join('; ')}.`,
+      `${dish.name} (${dish.id}) can't be ordered: ${found.map(p => p.reason).join('; ')}.${found[0].reason.includes('in chat') ? ' If that was about somebody else, the user can take it off on the Twiggy website.' : ''}`,
       { dish_id: dish.id },
     );
 }

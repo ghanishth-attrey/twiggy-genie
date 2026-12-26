@@ -15,6 +15,7 @@ import { list, words } from '../domain/safety.ts';
 import { vocabularyOf } from '../domain/search.ts';
 import { LAST_ORDER, limitIn, rulesIn, USUAL } from '../domain/stated.ts';
 import type { OperationName } from '../operations.ts';
+import { limiter } from '../routes/limit.ts';
 import { aloud } from './aloud.ts';
 import { brief, finished, starting, type ToolName } from './brief.ts';
 import { consent, soundsHinglish, speaksHinglish } from './consent.ts';
@@ -105,6 +106,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
     return turn && turn.until > Date.now() ? turn.message : null;
   };
   let toolList: Promise<ToolDefinition[]> | undefined;
+  /** The saved messages are counted too, so a restart doesn't start the day again. But those go when a chat is cleared. */
+  const today = limiter(config.genie.messagesPerDay, 86_400_000);
 
   async function connect(token: string) {
     const client = new Client({ name: 'genie', version: '1.0.0' });
@@ -189,13 +192,13 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
     const said = rulesIn(message);
     await rememberRules(ctx, userId, said);
     if (said.allergens.length)
-      notes.push(`Avoiding ${words(said.allergens)} for this whole order, as the user just said.`);
+      notes.push(`Avoiding ${words(said.allergens)} for the rest of today, as the user just said.`);
     if (said.unknown.length)
       notes.push(
         `The user avoids ${words(said.unknown)}. No Twiggy menu lists that, so nothing can be checked for it. Say so.`,
       );
     if (hinglish) notes.push('The user speaks Hinglish, so answer in Hindi written in English letters.');
-    if (said.diet) notes.push(`This whole order is ${said.diet}, as the user just said.`);
+    if (said.diet) notes.push(`Everything is ${said.diet} for the rest of today, as the user just said.`);
 
     const link = await connect(token);
     try {
@@ -275,10 +278,30 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               : `This one is ${amount}, and above ${line} I always check twice. Shall I place it?`,
           );
         } else {
+          // The world moved between the question and the yes: ten minutes went by, a price rose, the kitchen closed. Nothing
+          // was ordered. Look again and say what is different. That needs no AI, and may not wait for one.
           pending = null;
-          notes.push(
-            `The user said yes, but the preview no longer holds (${result.text.split('\n')[0]}). Nothing was ordered. If the cart has food, preview it again.`,
-          );
+          const { items } = await viewCart(ctx, userId),
+            again = items.length ? await use('preview_order', {}) : undefined;
+          if (!again) speak(refusal(result));
+          else if (again.ok) {
+            const { total, confirmation_id: next } = again.data;
+            pending = { confirmationId: next, total, armed: true };
+            speak(`${whatMoved(result, items, hinglish)} ${askToPlace(total, limit, hinglish)}`);
+          } else {
+            const found = await use('search_restaurants', { query: items[0]!.name.replace(/ \(.*/, '') }),
+              other = again.code === 'RESTAURANT_CLOSED' && found.ok && found.data.picks[0];
+            speak(`${refusal(again)} ${hinglish ? 'Kuch order nahi hua.' : 'Nothing was ordered.'}`);
+            speak(
+              other
+                ? hinglish
+                  ? `${other.restaurant_name} se ${other.name} ${inr(other.price)} mein, ${other.eta_minutes} minute. Chahiye?`
+                  : `${other.restaurant_name} has ${other.name} for ${inr(other.price)}, in ${other.eta_minutes} minutes. Would you like it?`
+                : hinglish
+                  ? 'Iski jagah kya chahiye?'
+                  : 'What would you like instead?',
+            );
+          }
         }
         if (reply) messages.push({ role: 'user', content: message }, { role: 'assistant', content: reply });
       }
@@ -291,6 +314,10 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           new Promise<null>(resolve => setTimeout(resolve, 300, null)),
         ]); // nice to have, never worth waiting for
         if (pending) notes.push(`A preview for ${inr(pending.total)} is on screen, waiting for the user's yes.`);
+        if (cart.chat_rules)
+          notes.push(
+            `Said in chat and enforced today: ${rulesInWords(cart.chat_rules)}. You can't take that off. If the user wants it gone, tell them to press "Take it off" above the message box.`,
+          );
         if (limit != null) notes.push(`The user's limit for this order is ${inr(limit)}.`);
         // Without this the model offers to look up the menu of a place that isn't here.
         const { unknownPlace, missingRestaurant } = understand(message, ctx.catalogue, vocabularyOf(ctx.catalogue)),
@@ -333,6 +360,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               previewed: !!pending,
               before,
               last: onTheTable(past),
+              limit,
+              asked: past.at(-1)?.reply,
             });
         /** Every price the model has read, and every number the person has said. */
         const amountsSoFar = () =>
@@ -534,12 +563,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
                   ? `Tiffin mein abhi ${counted(cart.items, true)} hai.`
                   : `Your tiffin still has ${counted(cart.items, false)}.`,
               );
-            const over = limit != null && pending.total > limit ? pending.total - limit : 0;
-            speak(
-              hinglish
-                ? `${over ? `Ye aapke ${inr(limit!)} se ${inr(over)} zyada hai. ` : ''}${inr(pending.total)} ka order kar doon?`
-                : `${over ? `That is ${inr(over)} over the ${inr(limit!)} you mentioned. ` : ''}Shall I place it for ${inr(pending.total)}?`,
-            );
+            speak(askToPlace(pending.total, limit, hinglish));
           }
         }
         messages.push({ role: 'assistant', content: reply });
@@ -584,14 +608,13 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           .from(s.turns)
           .innerJoin(s.conversations, eq(s.conversations.id, s.turns.conversationId))
           .where(and(eq(s.conversations.userId, userId), gt(s.turns.createdAt, since)));
-        if (row!.count >= config.genie.messagesPerDay)
-          throw new DomainError(
-            'RATE_LIMITED',
-            'That is all the messages for today. You can still browse and order yourself.',
-          );
+        if (row!.count >= config.genie.messagesPerDay) throw new DomainError('RATE_LIMITED', '');
+        today(userId, ctx.now().getTime());
       } catch (error) {
         busy.delete(userId);
-        throw error;
+        throw error instanceof DomainError
+          ? new DomainError(error.code, 'That is all the messages for today. You can still browse and order yourself.')
+          : error;
       }
       return (emit: Emit) => run(input, emit).finally(() => busy.delete(userId));
     },
@@ -632,15 +655,16 @@ export type Genie = ReturnType<typeof createGenie>;
 
 /** The dishes shown last, unless one was packed. Turns that only talked leave them there. */
 function onTheTable(past: { text: string; reply: string; steps: unknown }[]) {
-  const turn = past.findLast(t => (t.steps as Step[]).length > 0),
+  const turn = past.findLast(t => (t.steps as Step[]).some(s => s.tool !== 'track_order' && s.tool !== 'view_cart')),
     steps = (turn?.steps ?? []) as Step[],
     found = steps.findLast(step => step.tool === 'search_restaurants' && step.ok)?.data as
-      | Record<'picks' | 'alternatives', Offered[]>
+      | (Record<'picks' | 'alternatives', Offered[]> & { applied?: { quantity?: number } })
       | undefined;
   if (!turn || !found || steps.some(step => step.tool === 'add_to_cart' && step.ok)) return undefined;
   return {
     said: turn.text,
     offered: found.picks.length ? found.picks : found.alternatives,
+    quantity: found.applied?.quantity,
     fresh: turn === past.at(-1),
     proposed: PROPOSES.test(turn.reply),
   };
@@ -657,6 +681,35 @@ const names = (reply: string, items: { name: string }[]) =>
       .some(word => word.length > 3 && reply.toLowerCase().includes(word)),
   );
 
+const rulesInWords = ({ diet, allergens }: { diet: string | null; allergens: string[] }) =>
+  [...(diet ? [`${diet} only`] : []), ...allergens.map(a => `no ${a.replace('_', ' ')}`)].join(', ');
+const askToPlace = (total: number, limit: number | null | undefined, hinglish: boolean) => {
+  const over = limit != null && total > limit ? total - limit : 0;
+  return hinglish
+    ? `${over ? `Ye aapke ${inr(limit!)} se ${inr(over)} zyada hai. ` : ''}${inr(total)} ka order kar doon?`
+    : `${over ? `That is ${inr(over)} over the ${inr(limit!)} you mentioned. ` : ''}Shall I place it for ${inr(total)}?`;
+};
+/** Why a yes came too late, in the words of someone who just checked again. */
+function whatMoved(
+  { code, text }: { code: string; text: string },
+  items: { name: string; quantity: number }[],
+  hinglish: boolean,
+) {
+  const [, dish, was, now] = /: (.+) went from (₹[\d,]+) to (₹[\d,]+)/.exec(text) ?? [];
+  if (dish)
+    return hinglish
+      ? `Abhi daam badla hai: ${dish} ${was} se ${now} ho gaya.`
+      : `The price just changed: ${dish} went from ${was} to ${now}.`;
+  if (code !== 'CART_CHANGED') {
+    const old = code === 'CONFIRMATION_EXPIRED';
+    return hinglish
+      ? `${old ? 'Thoda time ho gaya tha, isliye maine' : 'Maine'} phir se check kiya: ${counted(items, true)}.`
+      : `${old ? 'That was a while ago, so I' : 'I'} checked again: ${counted(items, false)}.`;
+  }
+  return hinglish
+    ? `Beech mein aapka order badal gaya. Ab hai: ${counted(items, true)}.`
+    : `Your order changed after I asked. It is now ${counted(items, false)}.`;
+}
 const counted = (items: { name: string; quantity: number }[], hinglish: boolean) =>
   items.length > 3
     ? `${items.length} dishes`

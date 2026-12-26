@@ -36,6 +36,13 @@
       "when": 1798296942246,
       "tag": "0004_email_confirmed",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798298875716,
+      "tag": "0005_said_rules",
+      "breakpoints": true
     }
   ]
 }

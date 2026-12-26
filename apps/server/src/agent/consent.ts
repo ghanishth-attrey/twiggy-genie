@@ -9,9 +9,9 @@
 const PLACE = /\b((place|confirm) (the |my |this |that )?order|order (place|confirm) (kar ?(do|de|dijiye|lo)|karo))\b/g;
 /** Only counts as an answer to "Shall I place it?" */
 const YES =
-  /\b(place (it|this|that)|(confirm|book|order) (it|this|that)|confirm(ed)?|(order|book) (kar ?(do|de|dijiye|lo)|karo)|mang(wa|a) ?(do|lo|de)|mangao|bhej ?(do|de|dijiye)|yes+|yeah|yea|yep|yup|ya+|yess+|sure|ok|okay|okey|okie|k|alright|absolutely|definitely|of course|go ahead|go for it|do it|proceed|sounds (good|great|perfect)|looks (good|great|perfect)|that works|works for me|done|correct|haa+n?|han|hnji|haanji|ji|theek|thik|sahi|pakka|bilkul|chalega|kar ?(do|de|dijiye)|karo)\b|👍|✅|🙏|👌|हाँ|हां|जी|ठीक|बिल्कुल|ऑर्डर (कर ?(दो|दीजिए)|करो)|मंगा दो|भेज दो|कर दो/gu;
+  /\b(place (it|this|that)|(confirm|book|order) (it|this|that)|confirm(ed)?|(order|book) (kar ?(do|de|dijiye|lo)|karo)|mang(wa|a) ?(do|lo|de)|mangao|bhej ?(do|de|dijiye)|yes+|yeah|yea|yep|yup|ya+|yess+|sure|ok+|okay|okey|okie|k|alright|absolutely|definitely|of course|go( ahead| for it)?|do it|proceed|sounds (good|great|perfect)|looks (good|great|perfect)|that works|works for me|done|correct|haa+n?|han|hnji|haanji|ji|theek|thik|sahi|pakka|bilkul|chalega|kar ?(do|de|dijiye)|karo)\b|👍|✅|🙏|👌|हाँ|हां|जी|ठीक|बिल्कुल|ऑर्डर (कर ?(दो|दीजिए)|करो)|मंगा दो|भेज दो|कर दो/gu;
 const HARMLESS =
-  /\b(please|pls|plz|it|the|that|this|now|and|then|with|for|me|us|my|all|good|great|perfect|nice|cool|lovely|awesome|thanks|thank you|thank u|thx|a|right|away|i|am|i'm|we|just|bhai|yaar|bhaiya|na|hai|he|ho|is|genie|sir|boss|to|order|everything|abhi|jaldi|se|phir|toh|to)\b|है|प्लीज़|प्लीज|धन्यवाद/g;
+  /\b(please|pls|plz|it|the|that|this|now|and|then|with|for|me|us|my|all|good|fine|great|perfect|nice|cool|lovely|awesome|thanks|thank you|thank u|thx|a|right|away|i|am|i'm|we|just|bhai|yaar|bhaiya|na|hai|he|ho|is|genie|sir|boss|to|order|everything|abhi|jaldi|se|phir|toh|to)\b|है|प्लीज़|प्लीज|धन्यवाद/g;
 
 export type Consent = 'place' | 'yes' | undefined;
 export function consent(message: string): Consent {

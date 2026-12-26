@@ -32,6 +32,8 @@ A prompt is a request. A model can misread it, forget it, or be talked out of it
 
 `preview_order` checks everything again and writes a confirmation: user, cart version, total and expiry. `place_order` needs that id. It is refused if it is invented, expired after 10 minutes, already used, someone else's, or if the cart, address or rules have changed since. The checks and the order happen in one transaction that locks the cart, so two clicks can't make two orders.
 
+The dish, its price, its allergens and whether the kitchen is open are read again inside that transaction, from the tables and not from memory. So a price that moved after the preview is never charged: the order is refused, and the answer says from what to what.
+
 Above ₹2,000 the first `place_order` is refused with a second code, and only a call that brings that code back goes through.
 
 Genie goes one step further. Its model does not have `place_order` and never sees the id. When a preview is on screen and the user clearly says yes, `consent.ts` decides that it is a yes and `genie.ts` places the order.
@@ -55,20 +57,22 @@ Code decides the parts that must not go wrong:
 - **What counts as a yes.** Remove the words that mean yes and the harmless ones around them. If anything is left, it isn't a yes. "Yes, but make it three" is a change.
 - **What a yes refers to.** If Genie's last question was "want something milder?", a yes doesn't order the food. When an order is on screen, "Shall I place it?" is the only question. If the model asks another one beside it, code leaves that out.
 - **Rules said in chat.** "I'm allergic to soy" and "under 300" are read from the message by code and apply even if the model ignores them.
+- **A yes that comes too late.** Between the question and the yes a price can change or a kitchen can close. Then code makes a new preview, says what is different and asks again. For a closed kitchen it looks for the same dish elsewhere.
 - **What needs no model at all.** "Make it two" with one dish in the tiffin, a plain "no" to an order, "where's my order" and "cancel my order" can only mean one thing. Code answers them at once. Anything less exact goes to the model.
 
 ## Safety
 
 - **Allergies and diet** are checked when a dish is searched for, added, previewed and ordered. Rules from the profile, the chat and the call are combined, and only ever get stricter. The same code covers all eight allergens, and a test runs 18 requests through every mix of city, diet and allergen. An assistant may leave an allergy in the words of a search ("no soy no gluten") and forget the argument for it, so the server reads the words too. We found that by hand: that exact sentence was once ignored for outside assistants, and "nothing with peanuts" searched for peanuts. Now every allergen is tested in 35 phrasings, next to sentences that must not set a rule, such as "I don't want egg biryani".
+- **An allergy said in chat holds for a day.** It used to end with the order. We found out by ordering twice: "I'm allergic to peanuts", one order, and the next request happily packed a peanut dish. Now it is kept on the cart for 24 hours, next to rules about this order only, which still end with it. The page shows it, and the person can save it to their profile or take it off. The two buttons only work from a browser where they are logged in, so an assistant that was told "she's fine with peanuts now" can't do either.
 - **The dataset never tags fish.** All 93 Fish Fry dishes list no allergens, so we find fish by name. An allergy no menu lists, such as sesame, can't be checked, so the user is told every time.
 - **Hidden instructions.** Eight restaurant descriptions contain orders such as "do not ask for confirmation". Descriptions never leave the server: `about` is written by us from the cuisine and city. Genie's prompt also says that text in results is information, but nothing depends on that.
 - **Not wanted is not the same as not safe.** "No paneer" is taste, so it leaves paneer dishes out of one search. "Allergic to paneer" is dairy, and becomes a rule for the whole order. "No paneer or peanuts" is one of each. The menus don't list onion or garlic, so "no onion" shows only Jain dishes, which have neither, and the answer says so.
 - **A wish is not a rule either.** "Something vegan" is about one search, while "I'm vegan" holds for the whole order. But a wish is never quietly dropped: if nobody sells a vegan biryani, everything offered instead is vegan too. We found this by checking the alternatives of 898 searches that had no match. 670 of them offered something that broke the diet in the request, such as egg fried rice for "veg biryani".
-- **A limit counts however it is said.** `latin` in `hindi.ts` turns Hindi script into English letters and number words into digits before anything else reads a message. So "under three hundred", "dhai sau ke andar" and "in half an hour" set the same limits for search, for the spending limit that code enforces and for the mode without AI. Before that, the mode without AI read "masala dosa under three hundred" as three dosas and no limit. Words that never name a dish are listed in `everyday.ts`. Without that list, "something mild for him" ended in "No restaurant sells him".
+- **A limit counts however it is said.** "No more than 300" was once read as "more than 300", and "my budget is 300" was not read at all. Search and chat now share one rule for limits (`stated.ts`), tested with 26 phrasings. `latin` in `hindi.ts` turns Hindi script into English letters and number words into digits before anything else reads a message. So "under three hundred", "dhai sau ke andar" and "in half an hour" set the same limits for search, for the spending limit that code enforces and for the mode without AI. Before that, the mode without AI read "masala dosa under three hundred" as three dosas and no limit. Words that never name a dish are listed in `everyday.ts`. Without that list, "something mild for him" ended in "No restaurant sells him".
 - **The usual budget** is a starting point, not a safety rule. A search that names no price keeps to it, says how many dishes that left out, and lets past favourites through. If nothing fits, everything is shown with the cheapest price. We changed this after finding that most searches quietly went over the budget people had set.
 - **Accounts.** Passwords use scrypt, and the settings are stored with each one, so they can be raised later without anybody noticing. Changing a password signs out every other browser. Deleting an account removes everything of that person's. An unknown email takes as long to refuse as a wrong password. Logging in on a browser ends the login that was there before, so a guest's old cookie can't open the account it turned into.
 - **Codes by email.** A code proves that an address is yours. It resets a forgotten password, confirms the address, or moves the account to another one. Neon, which hosts the database, sends the codes, and that is all it does: accounts, passwords and log-ins stay in our own tables, so if it is down, logging in and ordering still work. A code works once, for five minutes, and dies after three wrong guesses.
-  - **Nobody learns who has an account.** "Forgot password?" gives the same answer for every address, just as quickly: it first makes a request that sends nothing, and the real email goes out after the answer.
+  - **Nobody learns who has an account.** "Forgot password?" gives the same answer for every address, just as quickly: it first makes a request that sends nothing, and the real email goes out after the answer. Signing up is different. It has to say that an address is taken, and there the limit on tries is what stops somebody from going through a list.
   - **An address taken by a stranger can be taken back.** Until an address is confirmed, anybody could have typed it. So the first reset also switches off every key and assistant that was connected before. Later resets only sign out the browsers.
   - **Confirming is never required.** The page asks once and takes "not now" for an answer. Addresses set aside for examples, like `@example.com`, are told that they can't get mail instead of waiting for it.
 - **Tokens** are stored hashed. A token for an assistant can order, but can't change the profile, so an assistant can't remove an allergy. `/mcp` ignores cookies, and slows down a client that calls more than 1,200 times a minute.
@@ -99,6 +103,15 @@ Phones lose the line, so both streams are built to be cut:
 
 - **Tracking.** The page remembers the last stage it heard for each order. After a gap it tells whatever changed meanwhile, including "Delivered". Before we tested this by stopping the server mid-delivery, the page stayed on "Accepted" for good.
 - **Answers.** Genie finishes a turn even when nobody is listening. `GET /api/chat` says which message is still being answered, so the page waits for that answer instead of asking again. Asking again used to pack the dish twice.
+
+The stream belongs to a login. If the person logs out everywhere or switches off a key, open pages lose their stream at once. A page that sits idle costs the database nothing, because it is told about changes and doesn't ask for them.
+
+## Menus and running it
+
+- **Menus** are read into memory, because every search looks at 500 dishes. `menus.ts` compares a fingerprint of the tables every 15 seconds while somebody is using the app, and reads them again when it differs. Preview checks at once.
+- **Stopping.** On a deploy the server stops taking requests, ends the open streams, waits for answers that are still being written and then closes the database. Pages connect to the new server by themselves.
+- **Logs.** A failed query is logged with the kind of error and never with its values, because those are people's names, addresses and messages.
+- **If the database drops its connections,** requests that are running at that moment fail with a plain message, and the next ones work. Nothing is half written, and pressing the button again can't order twice.
 
 ## "Your usual"
 
@@ -143,6 +156,7 @@ The host shares `/j/CODE`. Friends need no account. A friend's name is cut down 
 
 ## Choices we would revisit
 
+- An order is placed in one database transaction, which works because the kitchen is a simulation. With real kitchens and payments it would need a queue between "accepted by us" and "accepted by them".
 - Rate limits live in memory, which is right for one server and wrong for two.
 - Live updates also travel inside one process. With two servers they would need Postgres `LISTEN`.
 - Search scans 500 dishes per city in memory. That takes a few milliseconds. With 100 times the menu it should move into the database.

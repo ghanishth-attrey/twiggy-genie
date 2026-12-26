@@ -1,7 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
-import { Catalogue, type RawDish, type RawRestaurant } from '../domain/catalogue.ts';
+import type { RawDish, RawRestaurant } from '../domain/catalogue.ts';
 import * as schema from './schema.ts';
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -39,13 +39,13 @@ export async function openDb(url?: string, localDir?: string): Promise<{ db: Db;
 
 const readData = async <T>(file: string) => JSON.parse(await readFile(path(`../../../../data/${file}`), 'utf8')) as T;
 
-/** Copies the provided files into the database once, keeping every id. Safe to run on each start. */
-export async function seed(db: Db): Promise<Catalogue> {
-  const [restaurants, dishes] = await Promise.all([
-    readData<RawRestaurant[]>('restaurants.json'),
-    readData<RawDish[]>('dishes.json'),
-  ]);
+/** Copies the provided files into an empty database, keeping every id. From then on the database is what counts. */
+export async function seed(db: Db): Promise<void> {
   if ((await db.select({ id: schema.dishes.id }).from(schema.dishes).limit(1)).length === 0) {
+    const [restaurants, dishes] = await Promise.all([
+      readData<RawRestaurant[]>('restaurants.json'),
+      readData<RawDish[]>('dishes.json'),
+    ]);
     await db.transaction(async tx => {
       await tx
         .insert(schema.restaurants)
@@ -85,5 +85,4 @@ export async function seed(db: Db): Promise<Catalogue> {
           .onConflictDoNothing();
     });
   }
-  return new Catalogue(restaurants, dishes);
 }

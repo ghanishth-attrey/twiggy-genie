@@ -103,20 +103,34 @@ export const USUAL =
 export const LAST_ORDER =
   /\b(same as (?:last|before)|(?:same|like|as|what|whatever|one)\b.* last time|last time wala|last order|previous order|order (?:it |that |the same )?again|same again|re-?order|repeat (?:it|my order|the order|that order)|pic+h+a?l[aie] (?:baar|bar|time|order)|(?:phir se|dobara) (?:wahi|vahi|same))\b/;
 
+const RUPEES = '(?: ?(?:rupees?|rupa[iy]\\w*|rs|bucks))?',
+  SUM = `\\s*(?:₹ ?|rs\\.? ?|inr ?)?(\\d{2,6})\\b(?!\\.\\d|\\s*(?:min|h(?:ou)?rs?\\b|ghant|km|cal|%|people|persons?|guests?|friends?|plates?|of us))`,
+  NOT = "(?:\\b(?:no|not|never|nothing|without)|n'?t)\\b(?: [a-z']+){0,5}?";
+/** "Not less than 300", which holds "less than 300" in it and means the opposite. Read it before `LIMIT`. */
+export const MINIMUM = new RegExp(`${NOT} (?:less than|under|below|cheaper than)${SUM}`);
+/**
+ * The most somebody wants to pay, in the ways people put it. The chat and the search share these, because a limit that only
+ * one of them hears is no limit. The refusals come first: "no more than 300" holds "more than 300" in it.
+ */
+export const LIMIT = [
+  `${NOT} (?:more than|over|above|beyond|exceed(?:ing)?|cross(?:ing)?)${SUM}`,
+  `\\b(?:under|below|less than|cheaper than|within|at (?:the )?most|max(?:imum)?(?: of)?|up ?to|budget(?:\\s*:| is| of| hai| ka| only| just| around| about| max| under)*|spend(?: only| just| around| about| max)*|(?:only|just) (?:have|got)|(?:have|got) (?:only|just)|(?:mere|hamare|humare) paas(?: bas| sirf| only)*|sirf)${SUM}`,
+  `\\b(?:have|got|with)\\s*(?:₹ ?|rs\\.? ?)?(\\d{2,6}) ?(?:rupees?|rupa[iy]\\w*|rs|bucks)\\b`,
+  `(?:₹|\\brs\\.? ?)?\\b(\\d{2,6})${RUPEES}(?: total)? ?(?:se kam|ke andar|ke neeche|tak|max(?:imum)?|tops|or (?:less|under|below|lower)|(?:ka |is (?:my |the )?)?(?:budget|limit)|se (?:zyada|jyada|upar) (?:nahi|nahin|na|mat))\\b`,
+].map(re => new RegExp(re));
+
 /** A spending limit the person named for the whole order. "Each" and "per person" are not one. */
 export function limitIn(text: string): number | undefined {
   const t = latin(text)
     .text.toLowerCase()
-    .replace(/(\d),(\d)/g, '$1$2');
+    .replace(/[’‘]/g, "'")
+    .replace(/(\d),(\d)/g, '$1$2')
+    .replace(MINIMUM, ' ');
   if (/\b(each|per (person|head|plate|dish|item)|apiece|a piece|every)\b/.test(t)) return undefined;
   const between = /\bbetween (?:₹|rs\.? ?)?\d{2,6} (?:and|to) (?:₹|rs\.? ?)?(\d{2,6})\b(?!\s*(?:min|km|cal))/.exec(t);
   if (between) return Number(between[1]);
-  const m =
-    /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|not more than|no more than|budget(?: is| of)?)\s*)(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|h(?:ou)?rs?\b|ghant|km|cal))/.exec(
-      t,
-    ) ??
-    /(?:₹|\brs\.?\s?)?(\d{2,6})\s*(?:(?:rupees?|rupa[iy]\w*|rs|bucks) )?(?:se kam|ke andar|ke neeche|tak|max)\b/.exec(
-      t,
-    );
-  return m ? Number(m[1]) : undefined;
+  for (const re of LIMIT) {
+    const m = re.exec(t);
+    if (m) return Number(m[1]);
+  }
 }

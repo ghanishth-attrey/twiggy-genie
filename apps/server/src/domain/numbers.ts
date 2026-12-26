@@ -61,7 +61,7 @@ const PARTS: Record<string, number> = { dedh: 1.5, dhai: 2.5, dhaai: 2.5 };
 
 /** "Two fifty" is 250 and a bare "hundred" is 100 only where a price is being named. */
 const BEFORE_PRICE =
-  /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|above|over|more than|at least|budget(?: is| of)?|rs\.?|between(?: [a-z0-9 ]+? (?:and|to))?)|₹)\s*$/;
+  /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|above|over|more than|at least|at most|spend|budget(?: is| of|:)?|rs\.?|between(?: [a-z0-9 ]+? (?:and|to))?)|₹)\s*$/;
 const AFTER_PRICE = /^\s*(?:rupees?|rupay[ae]?|rs|bucks|se kam|ke andar|tak|max)\b/;
 /** "Bhej do sau ke andar" is "send it, within 100". */
 const DO_IS_SEND = /\b(?:kar|bhej|mangwa|manga|de|dila|laga|bana|la|rakh) ?$/;
@@ -121,6 +121,11 @@ export function numberWords(said: string): Change[] {
     const { start } = words[i]!,
       before = text.slice(Math.max(0, start - 80), start);
     if (word(i) === 'do' && DO_IS_SEND.test(before)) continue;
+    // "Under 1.5k"
+    if (/^\d/.test(word(i)) && word(i + 1) === 'k' && words[i + 1]!.start === words[i]!.end) {
+      changes.push({ start, end: words[++i]!.end, to: String(Number(word(i - 1)) * 1000) });
+      continue;
+    }
     const named = BEFORE_PRICE.test(before),
       asPrice = read(i, true),
       found = asPrice && (named || AFTER_PRICE.test(text.slice(words[asPrice.last]!.end))) ? asPrice : read(i, false);

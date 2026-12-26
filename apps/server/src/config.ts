@@ -28,6 +28,12 @@ export const config = {
   maxQuantity: 50,
   maxCartLines: 20,
   confirmationMinutes: 10,
+  /** How long an allergy or diet said in chat holds. Saving it to the profile keeps it for good. */
+  saidRulesHours: 24,
+  /** How often an open page hears that we are still here, so nothing on the way cuts the line. */
+  beatMs: 15_000,
+  /** How old our copy of the menus may be while somebody is using it. */
+  menuCheckSeconds: 15,
   tokenDays: 90,
   /** An assistant that signed in by itself renews its token this often, without the person noticing. */
   accessTokenHours: 24,

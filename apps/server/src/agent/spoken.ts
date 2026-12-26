@@ -11,6 +11,11 @@ export const toYou = (text: string) =>
     .replace(/ Ask the user, then call again with replace_cart: true to start over with .*$/, '')
     .replace(/, so the user must confirm a second time/, ', so I will ask you twice')
     .replace(/ Call preview_order[^.]*\./g, ' Check the order again.')
+    .replace(
+      /^That confirmation id already placed order.*$/,
+      'That one is ordered already, so nothing was ordered twice.',
+    )
+    .replace(/ If that was about somebody else, the user can take it off.*$/, '')
     .replace(/which (?:the|this) user must avoid/g, 'which you avoid')
     .replace(/(?:the|this) user is in/g, 'you are in')
     .replace(/This user has/g, 'You have')

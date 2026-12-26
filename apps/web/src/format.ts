@@ -20,6 +20,14 @@ export const day = (date: string) => new Date(date).toLocaleDateString('en-IN', 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
 export const HEAT = ['No heat', 'Mild', 'Gentle heat', 'Medium hot', 'Hot', 'Very hot'];
 export const allergen = (key: string) => (ALLERGENS[key as keyof typeof ALLERGENS] ?? key).toLowerCase();
+/** "vegetarian food only and no peanuts" */
+export const rulesIn = ({ diet, allergens }: { diet: string | null; allergens: string[] }) =>
+  list([
+    ...(diet
+      ? [`${{ jain: 'Jain', veg: 'vegetarian', eggetarian: 'vegetarian and egg' }[diet] ?? diet} food only`]
+      : []),
+    ...(allergens.length ? [`no ${list(allergens.map(allergen), 'or')}`] : []),
+  ]);
 export const STAGES = {
   PLACED: 'Placed',
   ACCEPTED: 'Accepted',

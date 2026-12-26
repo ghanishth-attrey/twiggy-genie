@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { verifyToken } from '../src/domain/accounts.ts';
 import { start } from './helper.ts';
 
 let t: Awaited<ReturnType<typeof start>>;
@@ -360,7 +361,13 @@ test('REST follows the same confirmation rule, and pushes live status', async ()
   assert.match(events.headers.get('content-type')!, /text\/event-stream/);
   assert.match((await reader.read()).value!, /PLACED/);
   t.clock.ms += 400_000;
-  assert.match((await reader.read()).value!, /DELIVERED/);
+  t.ctx.live.changed((await verifyToken(t.ctx, m.cookie.split('=')[1]!))!.userId); // or it would sleep until the next stage is due
+  let heard = '';
+  while (!heard.includes('DELIVERED')) {
+    const part = await reader.read();
+    assert.ok(!part.done, 'the stream must not end before the food is there');
+    heard += part.value;
+  }
   assert.equal((await reader.read()).done, true);
   const { orders } = (await (await api('/orders', { headers: owner })).json()) as { orders: any[] };
   assert.deepEqual(

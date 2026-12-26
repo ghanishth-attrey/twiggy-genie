@@ -181,11 +181,20 @@ export const carts = pgTable(
     restaurantId: text('restaurant_id').references(() => restaurants.id),
     /** Goes up on every change, so a preview matches one exact state and never a later lookalike. */
     version: integer('version').notNull().default(0),
-    /** Rules stated in conversation for this order. They can only add to the profile. */
+    /** Rules for this one order, such as "make it all Jain". They can only add to the profile, and end with the order. */
     extraDiet: text('extra_diet'),
     extraAllergens: text('extra_allergens').array().notNull().default([]),
+    /** What the person said about themselves in chat, such as an allergy. It is still true for the next order. */
+    saidDiet: text('said_diet'),
+    saidAllergens: text('said_allergens').array().notNull().default([]),
+    saidAt: at('said_at'),
   },
-  t => [check('carts_diet', oneOf(t.extraDiet, DIETS)), check('carts_allergens', onlyAllergens(t.extraAllergens))],
+  t => [
+    check('carts_diet', oneOf(t.extraDiet, DIETS)),
+    check('carts_allergens', onlyAllergens(t.extraAllergens)),
+    check('carts_said_diet', oneOf(t.saidDiet, DIETS)),
+    check('carts_said_allergens', onlyAllergens(t.saidAllergens)),
+  ],
 );
 
 export const cartItems = pgTable(

@@ -47,11 +47,19 @@ export async function verifyToken(ctx: Ctx, token: string): Promise<Caller | und
     .where(and(eq(s.tokens.hash, hashToken(token)), gt(s.tokens.expiresAt, ctx.now()), ne(s.tokens.kind, 'refresh')));
   return row && { userId: row.userId, kind: row.kind, expiresAt: row.expiresAt };
 }
-export const revokeToken = (ctx: Ctx, token: string) =>
-  ctx.db.delete(s.tokens).where(eq(s.tokens.hash, hashToken(token)));
+/** Pages that are open right now must hear about it too: a lost phone may not go on showing the address and the orders. */
+export async function revokeToken(ctx: Ctx, token: string) {
+  const gone = await ctx.db
+    .delete(s.tokens)
+    .where(eq(s.tokens.hash, hashToken(token)))
+    .returning({ userId: s.tokens.userId });
+  for (const { userId } of gone) ctx.live.changed(userId);
+}
 /** Every browser, this one too. Keys and connected assistants stay: those are switched off one by one. */
-export const revokeSessions = (ctx: Ctx, userId: string) =>
-  ctx.db.delete(s.tokens).where(and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'session')));
+export async function revokeSessions(ctx: Ctx, userId: string) {
+  await ctx.db.delete(s.tokens).where(and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'session')));
+  ctx.live.changed(userId);
+}
 /** Keys made by hand. Assistants that signed in by themselves are listed as connections. */
 const keysOf = (userId: string) =>
   and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'mcp'), isNull(s.tokens.connectionId));
@@ -60,8 +68,16 @@ export const listTokens = (ctx: Ctx, userId: string) =>
     .select({ id: s.tokens.id, label: s.tokens.label, created_at: s.tokens.createdAt, expires_at: s.tokens.expiresAt })
     .from(s.tokens)
     .where(and(keysOf(userId), gt(s.tokens.expiresAt, ctx.now())));
-export const deleteToken = (ctx: Ctx, userId: string, id: string) =>
-  ctx.db.delete(s.tokens).where(and(keysOf(userId), eq(s.tokens.id, id)));
+export async function deleteToken(ctx: Ctx, userId: string, id: string) {
+  await ctx.db.delete(s.tokens).where(and(keysOf(userId), eq(s.tokens.id, id)));
+  ctx.live.changed(userId);
+}
+
+const TAKEN = () => new DomainError('CONFLICT', 'An account with this email already exists.');
+/** Looking first and writing after leaves a gap in which somebody else can take the address. The database has the last word. */
+const orTaken = (error: { cause?: { code?: string } }): never => {
+  throw error.cause?.code === '23505' ? TAKEN() : error;
+};
 
 async function createUser(
   ctx: Ctx,
@@ -70,7 +86,7 @@ async function createUser(
 ): Promise<string> {
   return ctx.db.transaction(async tx => {
     const [row] = await tx.insert(s.users).values(user).onConflictDoNothing().returning({ id: s.users.id });
-    if (!row) throw new DomainError('CONFLICT', 'An account with this email already exists.');
+    if (!row) throw TAKEN();
     await tx.insert(s.profiles).values({ userId: row.id, ...profile });
     await tx.insert(s.carts).values({ userId: row.id });
     return row.id;
@@ -98,12 +114,13 @@ export async function keepTrial(ctx: Ctx, userId: string, input: { name?: string
   const { email, name } = checked(input),
     passwordHash = await hashPassword(input.password);
   const [taken] = await ctx.db.select({ id: s.users.id }).from(s.users).where(eq(s.users.email, email));
-  if (taken) throw new DomainError('CONFLICT', 'An account with this email already exists.');
+  if (taken) throw TAKEN();
   const [row] = await ctx.db
     .update(s.users)
     .set({ email, name, passwordHash, isEval: false })
     .where(and(eq(s.users.id, userId), isNull(s.users.email)))
-    .returning({ id: s.users.id });
+    .returning({ id: s.users.id })
+    .catch(orTaken);
   if (!row) throw new DomainError('CONFLICT', 'This account is already saved.');
   return { userId, ...(await issueToken(ctx, userId, 'session')) };
 }
@@ -161,6 +178,7 @@ export async function changePassword(
       .delete(s.tokens)
       .where(and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'session'), ne(s.tokens.hash, hashToken(keep))));
   });
+  ctx.live.changed(userId);
 }
 /* ---------- codes sent by email ---------- */
 const byEmail = async (ctx: Ctx, email: string) =>
@@ -193,6 +211,7 @@ export async function resetPassword(ctx: Ctx, input: { email: string; code: stri
     await tx.delete(s.tokens).where(user.emailConfirmedAt ? and(all, eq(s.tokens.kind, 'session')) : all);
     if (!user.emailConfirmedAt) await tx.delete(s.connections).where(eq(s.connections.userId, user.id));
   });
+  ctx.live.changed(user.id);
   return { userId: user.id, ...(await issueToken(ctx, user.id, 'session')) };
 }
 
@@ -221,13 +240,14 @@ export async function confirmEmail(
   const { email, done } = await addressOf(ctx, userId, change);
   if (done) return;
   if (!(await ctx.post.proves(email, code))) throw WRONG_CODE();
-  await ctx.db.update(s.users).set({ email, emailConfirmedAt: ctx.now() }).where(eq(s.users.id, userId));
+  await ctx.db.update(s.users).set({ email, emailConfirmedAt: ctx.now() }).where(eq(s.users.id, userId)).catch(orTaken);
 }
 
 /** Removes the person and everything of theirs: rules, tiffin, orders, chats and keys. */
 export async function deleteAccount(ctx: Ctx, userId: string, password: string) {
   await checkOwner(ctx, userId, password);
   const [gone] = await ctx.db.delete(s.users).where(eq(s.users.id, userId)).returning({ email: s.users.email });
+  ctx.live.changed(userId);
   if (gone?.email) await ctx.post.forget(gone.email);
 }
 /** An open browser is not proof enough for these. A trial account has no password to ask for. */
@@ -255,8 +275,13 @@ export async function removeOldAccounts(ctx: Ctx) {
     );
 }
 
-export async function getProfile(ctx: { db: Pick<Ctx['db'], 'select'> }, userId: string): Promise<Profile> {
-  const [p] = await ctx.db.select().from(s.profiles).where(eq(s.profiles.userId, userId));
+export async function getProfile(
+  ctx: { db: Pick<Ctx['db'], 'select'> },
+  userId: string,
+  lock = false,
+): Promise<Profile> {
+  const found = ctx.db.select().from(s.profiles).where(eq(s.profiles.userId, userId)),
+    [p] = await (lock ? found.for('update') : found);
   if (!p) throw new DomainError('UNAUTHORIZED', 'This account no longer exists.');
   return {
     diet: p.diet as Diet,
@@ -271,8 +296,12 @@ export async function getProfile(ctx: { db: Pick<Ctx['db'], 'select'> }, userId:
 }
 
 export async function updateProfile(ctx: Ctx, userId: string, raw: Record<string, unknown>): Promise<Profile> {
-  const next = parseProfile(raw, await getProfile(ctx, userId));
-  await ctx.db.update(s.profiles).set(next).where(eq(s.profiles.userId, userId));
+  // Locked while it is read and written. Two tabs saving at once used to undo each other, and one of them held an allergy.
+  const next = await ctx.db.transaction(async tx => {
+    const profile = parseProfile(raw, await getProfile({ db: tx }, userId, true));
+    await tx.update(s.profiles).set(profile).where(eq(s.profiles.userId, userId));
+    return profile;
+  });
   ctx.live.changed(userId);
   return next;
 }
