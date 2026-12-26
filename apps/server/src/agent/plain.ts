@@ -30,13 +30,24 @@ interface Tools {
   previewed: boolean;
   before?: PastFood;
   /** What they asked for last time, and the dishes that were put in front of them and not yet packed. */
-  last?: { said: string; offered: Offered[] /** In the very last answer, so "yes" can mean them. */; fresh: boolean };
+  last?: {
+    said: string;
+    offered: Offered[];
+    /** In the very last answer, so "yes" can mean them. */
+    fresh: boolean;
+    /** That answer ended in "Would you like it?", so "yes" does mean them, whatever is in the tiffin. */
+    proposed: boolean;
+  };
 }
 
+/** How an answer from this file ends when it proposes a dish. */
+export const PROPOSES = /(?:Would you like it|Want one of those|Chahiye|Chalega)\?$/;
 const WANTS =
-  /\b(order|get me|bring|send|i want|i'll have|give me|add|buy|chahiye|chaiye|bhej|bhejo|mangwa|manga|mangao|khana hai)\b/;
-/** With food in the tiffin, "and an idli" asks for one as clearly as "add an idli". */
-const ALSO = /^ (?:and|also|plus|aur) |\b(?:too|also|as well|bhi)\b/;
+  /\b(order|get me|bring|send|i want|i'll have|give me|can (?:i|we) (?:also |please )?(?:get|have)|add|buy|chahiye|chaiye|bhej|bhejo|mangwa|manga|mangao|khana hai)\b/;
+/** With food in the tiffin, "and an idli" asks for one as clearly as "add an idli". "Do you also have idli?" doesn't. */
+const ALSO = /^ (?:and|also|plus|aur),? |\b(?:too|also|as well|bhi)\b/,
+  A_QUESTION =
+    /\?|^ (?:(?:and|also|plus|aur|ok|so),? )*(?:is|are|does|has|have you|do (?:you|they)|what|which|how|any|tell|kya)\b|\b(?:see|show|look)\b|\b(?:kya|milta|milti|milega|available) $/;
 const REMOVE = /\b(remove|take out|drop|delete|hata|hatao)\b/i;
 const SWAP =
   /\b(swap|replace|change|instead|less spicy|milder|spicier|cheaper|aur sasta|(?<!not )too (?:spicy|hot|expensive|costly)|badal|badlo)\b/;
@@ -167,11 +178,17 @@ const HEAT = ['not spicy', 'mild', 'gently spicy', 'medium hot', 'hot', 'very ho
 const describe = (d: Dish) =>
   `${d.name.replace(/ \(.*/, '')} is ${d.vegType === 'veg' ? 'vegetarian' : d.vegType === 'egg' ? 'made with egg' : 'not vegetarian'}, ${HEAT[d.spiceLevel]}, and ${d.allergens.length ? `contains ${allergenWords(d.allergens)}` : 'lists no allergens'}.`;
 
-/** "Is it spicy?", "does it have dairy?": read from the menu, for the dishes they can see. */
-function facts({ text, u, mine, last, catalogue }: Talk): Answer {
+/** "Is it spicy?", "does the idli have dairy?": read from the menu, for the dishes they can see or the one they name. */
+async function facts({ text, u, mine, last, catalogue, use, say, hinglish }: Talk): Promise<Answer> {
   if (!ABOUT_IT.test(text) || !A_FACT.test(text)) return;
   const seen = (mine.length ? mine : (last?.offered ?? [])).filter(d => u.words.every(w => tokens(d.name).includes(w)));
   if (seen.length) return [...new Set(seen.map(d => describe(catalogue.dish(d.dish_id)!)))].slice(0, 3).join(' ');
+  if (!u.words.length) return;
+  const found = await use('search_restaurants', { query: u.words.join(' ') });
+  if (!found.ok) return refusal(found);
+  const [best] = found.data.picks as Offered[];
+  if (!best) return notHere(found.data, hinglish);
+  return `${describe(catalogue.dish(best.dish_id)!)} ${say(`That is the one from ${best.restaurant_name}. Would you like it?`, `Ye ${best.restaurant_name} se hai. Chahiye?`)}`;
 }
 
 const POLITE =
@@ -199,16 +216,16 @@ async function chosen(t: Talk): Promise<Answer> {
   const { offered } = last,
     word = CHOICE.exec(text.replace(/[.,!?]/g, ''))?.[1],
     named = (u.words.length > 0 || u.restaurantIds) && !u.unknown.length && !said.includes('?');
-  // With food in the tiffin already, only "the second one" is clear enough.
+  // With food in the tiffin already, only "the second one" is clear enough, or a yes to "Would you like it?".
   const dish = word
     ? // "Get me that" points at the last answer, and at nothing before it.
       last.fresh || !/that|this|it/.test(word)
       ? pick(word, offered)
       : undefined
-    : cart.items.length
-      ? undefined
-      : last.fresh && consent(said) === 'yes'
-        ? offered[0]
+    : last.fresh && (last.proposed || !cart.items.length) && consent(said) === 'yes'
+      ? offered[0]
+      : cart.items.length
+        ? undefined
         : named && u.spans.every(s => s.kind === 'dish' || s.kind === 'restaurant')
           ? offered.find(
               d =>
@@ -520,7 +537,7 @@ async function search(t: Talk): Promise<string> {
   const parts = found.data.applied.dishes ? partsOf(message, catalogue) : [],
     packed = cart.items.length > 0,
     anotherKitchen = packed && cart.restaurant_id !== best.restaurant_id,
-    wants = WANTS.test(text) || (packed && ALSO.test(text)),
+    wants = WANTS.test(text) || (packed && ALSO.test(text) && !A_QUESTION.test(text)),
     together = picks.length > 1 && parts.length === picks.length && (!quantity || parts.every(p => p.text));
   if (together && !anotherKitchen && (wants || quantity)) {
     const counts = parts.map(p => howMany(p.text) ?? 1);

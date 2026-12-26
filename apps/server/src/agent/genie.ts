@@ -19,7 +19,7 @@ import { aloud } from './aloud.ts';
 import { brief, finished, starting, type ToolName } from './brief.ts';
 import { consent, speaksHinglish } from './consent.ts';
 import type { Message, Model, ToolDefinition } from './model.ts';
-import { isCommand, notHere, type Offered, ordersByName, plain, refusal } from './plain.ts';
+import { isCommand, notHere, type Offered, ordersByName, PROPOSES, plain, refusal } from './plain.ts';
 import { PROMPT, situation } from './prompt.ts';
 
 /**
@@ -599,7 +599,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
 export type Genie = ReturnType<typeof createGenie>;
 
 /** The dishes shown last, unless one was packed. Turns that only talked leave them there. */
-function onTheTable(past: { text: string; steps: unknown }[]) {
+function onTheTable(past: { text: string; reply: string; steps: unknown }[]) {
   const turn = past.findLast(t => (t.steps as Step[]).length > 0),
     steps = (turn?.steps ?? []) as Step[],
     found = steps.findLast(step => step.tool === 'search_restaurants' && step.ok)?.data as
@@ -610,6 +610,7 @@ function onTheTable(past: { text: string; steps: unknown }[]) {
     said: turn.text,
     offered: found.picks.length ? found.picks : found.alternatives,
     fresh: turn === past.at(-1),
+    proposed: PROPOSES.test(turn.reply),
   };
 }
 

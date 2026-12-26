@@ -454,6 +454,41 @@ test('without AI, "one more", "and an idli" and "which is the cheapest" do what 
   assert.equal((await other.must('view_cart')).items[0].dish_id, picks[0].dish_id);
 });
 
+test('without AI, "an idli too" adds one, and a question about idli adds nothing', async () => {
+  const u = await user({ diet: 'veg', city: 'Chennai' }),
+    plainly = (message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(u, message);
+    },
+    cart = async () => (await u.must('view_cart')).items as { dish_id: string; name: string }[];
+  await plainly('get me a masala dosa');
+  for (const question of [
+    'do you also have idli?',
+    'and is the idli good?',
+    'is idli gluten free too',
+    'does the idli have dairy as well?',
+    'is the idli too spicy?',
+    'also is there any upma',
+    'and the idli?',
+    'can i also see idli',
+    'kya idli bhi hai',
+    'idli bhi milta hai kya',
+  ]) {
+    await plainly(question);
+    assert.equal((await cart()).length, 1, question);
+  }
+  for (const request of ['idli too please', 'and an idli', 'can i also get an idli?', 'ek idli bhi', 'aur ek idli']) {
+    await plainly(request);
+    const [, idli] = await cart();
+    assert.match(idli?.name ?? '', /^Idli/, request);
+    await u.must('add_to_cart', { dish_id: idli!.dish_id, mode: 'set', quantity: 0 });
+  }
+  assert.match((await plainly('is the idli spicy?')).reply, /^Idli Sambar is vegetarian, .*Would you like it\?$/);
+  await plainly('yes');
+  assert.equal((await cart()).length, 2, 'a yes to "would you like it?" packs it');
+  assert.equal((await orders(u)).length, 0, 'and orders nothing');
+});
+
 test('without AI, "bhej do" and "do you have" are not an order for two', async () => {
   for (const [said, expected] of [
     ['masala dosa bhej do jaldi', 1],
