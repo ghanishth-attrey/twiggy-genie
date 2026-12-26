@@ -292,6 +292,43 @@ test('when every model is down, the caller is told quickly instead of being kept
   assert.deepEqual([down.sent.length, down.slept.length], [3, 0]);
 });
 
+test('a model that keeps failing is left alone longer each time, and trusted again after one answer', async () => {
+  const models = ['gemini:gemini-3.5-flash-lite'],
+    /** After how many seconds the next person may try again. Until then nobody waits for this model. */
+    fails = async ({ model }: ReturnType<typeof setup>) => {
+      const error = await model.complete(ask).then(
+        () => assert.fail('it answered'),
+        e => e,
+      );
+      return error.details.retry_after_seconds as number;
+    };
+  const down = setup(
+      Array.from({ length: 5 }, () => refuse(503)),
+      { models },
+    ),
+    rests: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    rests.push(await fails(down));
+    down.pass(rests.at(-1)! * 1000);
+  }
+  assert.deepEqual(rests, [20, 60, 180, 300, 300]);
+
+  const back = setup([refuse(503), hello, refuse(503)], { models });
+  back.pass((await fails(back)) * 1000);
+  assert.equal((await back.model.complete(ask)).text, 'Hello ₹5');
+  assert.equal(await fails(back), 20, 'one good answer, and the count starts over');
+
+  const crowd = setup(
+    Array.from({ length: 5 }, () => refuse(503)),
+    { models },
+  );
+  assert.deepEqual(
+    await Promise.all(Array.from({ length: 5 }, () => fails(crowd))),
+    [20, 20, 20, 20, 20],
+    'five people who run into one silence are one failure',
+  );
+});
+
 test('only providers with a key are used, and none means a clear message', async () => {
   const groqOnly = setup([hello], { keys: { groq: 'q' } });
   assert.equal((await groqOnly.model.complete(ask)).model, 'openai/gpt-oss-120b');

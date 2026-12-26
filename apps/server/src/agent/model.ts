@@ -89,6 +89,9 @@ const GONE_MS = 15_000;
 /** How long one answer may be held up by models that are busy or down. After that the caller carries on without them. */
 const LONGEST_WAIT_MS = 15_000,
   MINUTE = 60_000;
+/** The rest after going silent or breaking down. Three times as long each time in a row, or everybody who comes by would wait for it again. */
+const TROUBLE_MS = 20_000,
+  LONGEST_TROUBLE_MS = 5 * MINUTE;
 class Unavailable extends Error {
   readonly restMs: number;
   constructor(message: string, restMs: number) {
@@ -104,7 +107,7 @@ function restAfter(status: number, retryAfter: string | null, body: string): num
     const seconds = Number(retryAfter) || Number(/"retryDelay":\s*"([\d.]+)s"/.exec(body)?.[1]) || 30;
     return Math.min(seconds * 1000 + 500, 60 * MINUTE);
   }
-  return status >= 500 || status === 408 ? 20_000 : 10 * MINUTE; // a bad key or model name will not fix itself
+  return status >= 500 || status === 408 ? TROUBLE_MS : 10 * MINUTE; // a bad key or model name will not fix itself
 }
 
 async function* events(body: ReadableStream<Uint8Array>, heard: () => void): AsyncGenerator<Json> {
@@ -154,7 +157,7 @@ export function createModel({
             .map(p => `${p}:`)
             .join(' or ')}`,
         );
-      return { model: entry.slice(cut + 1), provider, key, restUntil: 0 };
+      return { model: entry.slice(cut + 1), provider, key, restUntil: 0, troubles: 0 };
     })
     .filter(m => m.key);
 
@@ -168,7 +171,7 @@ export function createModel({
     onText: (text: string) => void,
   ): Promise<Completion> {
     const silence = new AbortController(),
-      giveUp = () => silence.abort(new Unavailable(`${entry.model} said nothing for ${goneMs / 1000} s`, 20_000));
+      giveUp = () => silence.abort(new Unavailable(`${entry.model} said nothing for ${goneMs / 1000} s`, TROUBLE_MS));
     let timer = setTimeout(giveUp, goneMs);
     const heard = () => {
       clearTimeout(timer);
@@ -213,7 +216,7 @@ export function createModel({
               slower = false;
               continue;
             }
-            if (slower) other.restUntil = now() + 20_000;
+            if (slower) other.restUntil = now() + TROUBLE_MS;
             running.delete(other);
             lost.abort(new Error('Another model answered first'));
           }
@@ -221,28 +224,39 @@ export function createModel({
         ask(entry, input, lost.signal, speak, text => {
           onScreen = true;
           onText?.(text);
-        }).then(resolve, error => {
-          if (lost.signal.aborted) return;
-          clearTimeout(running.get(entry)!.next);
-          running.delete(entry);
-          const restMs = error instanceof Unavailable ? error.restMs : 2000,
-            { message, cause } = error as Error & { cause?: { code?: string } }; // a dropped connection is often fine on the next try
-          entry.restUntil = now() + restMs;
-          if (!(error instanceof Unavailable)) unreachable.add(entry.provider); // its other models live at the same address
-          console.warn(
-            `Genie: ${message}${cause?.code ? ` (${cause.code})` : ''}, resting ${entry.model} for ${Math.round(restMs / 1000)} s`,
-          );
-          // Half an answer is already on screen, so another model can't start over.
-          if (onScreen)
-            return reject(
-              new DomainError(
-                'AI_BUSY',
-                'The connection to the AI dropped halfway. Nothing was ordered. Please try again.',
-              ),
+        }).then(
+          said => {
+            entry.troubles = 0;
+            resolve(said);
+          },
+          error => {
+            if (lost.signal.aborted) return;
+            clearTimeout(running.get(entry)!.next);
+            running.delete(entry);
+            let restMs = error instanceof Unavailable ? error.restMs : 2000;
+            if (restMs === TROUBLE_MS) {
+              // Several people can be waiting for one and the same silence. It counts once.
+              if (entry.restUntil <= now() || !entry.troubles) entry.troubles++;
+              restMs = Math.min(TROUBLE_MS * 3 ** (entry.troubles - 1), LONGEST_TROUBLE_MS);
+            }
+            const { message, cause } = error as Error & { cause?: { code?: string } }; // a dropped connection is often fine on the next try
+            entry.restUntil = now() + restMs;
+            if (!(error instanceof Unavailable)) unreachable.add(entry.provider); // its other models live at the same address
+            console.warn(
+              `Genie: ${message}${cause?.code ? ` (${cause.code})` : ''}, resting ${entry.model} for ${Math.round(restMs / 1000)} s`,
             );
-          speaker = undefined;
-          askNext();
-        });
+            // Half an answer is already on screen, so another model can't start over.
+            if (onScreen)
+              return reject(
+                new DomainError(
+                  'AI_BUSY',
+                  'The connection to the AI dropped halfway. Nothing was ordered. Please try again.',
+                ),
+              );
+            speaker = undefined;
+            askNext();
+          },
+        );
       };
       askNext();
     });
@@ -280,7 +294,8 @@ export function createModel({
     let text = '',
       tokens = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
     for await (const event of events(res.body, heard)) {
-      if (event.error) throw new Unavailable(`${model} stopped: ${JSON.stringify(event.error).slice(0, 300)}`, 20_000);
+      if (event.error)
+        throw new Unavailable(`${model} stopped: ${JSON.stringify(event.error).slice(0, 300)}`, TROUBLE_MS);
       if (event.usage) tokens = event.usage;
       const delta = event.choices?.[0]?.delta;
       if (delta?.content || delta?.tool_calls?.length) speak();
