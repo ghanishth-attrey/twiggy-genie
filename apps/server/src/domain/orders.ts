@@ -305,14 +305,15 @@ export async function cancelOrder(ctx: Ctx, userId: string, orderId?: string): P
   return describe(ctx, row ?? (await findOrder(ctx, userId, order.id)));
 }
 
-/** How often this user ordered each dish. Used to offer "your usual" first. */
+/** How often this user ordered each dish. Used to offer "your usual" first. Between equals, more plates and then the latest come first. */
 export async function orderHistory(ctx: Ctx, userId: string): Promise<Map<string, number>> {
   const rows = await ctx.db
     .select({ dishId: s.orderItems.dishId, times: sql<number>`count(*)::int` })
     .from(s.orderItems)
     .innerJoin(s.orders, eq(s.orders.id, s.orderItems.orderId))
     .where(and(eq(s.orders.userId, userId), eq(s.orderItems.guestId, ''), isNull(s.orders.cancelledAt)))
-    .groupBy(s.orderItems.dishId);
+    .groupBy(s.orderItems.dishId)
+    .orderBy(desc(sql`count(*)`), desc(sql`sum(${s.orderItems.quantity})`), desc(sql`max(${s.orders.placedAt})`));
   return new Map(rows.map(r => [r.dishId, r.times]));
 }
 /** The three dishes this user orders most and the latest order they kept. `why` says what stands in the way today: a new allergy, a closed kitchen, another city. */
@@ -334,10 +335,7 @@ export async function pastFood(ctx: Ctx, userId: string) {
     return dish && restaurant ? [{ dish, restaurant, why: problems(dish, restaurant, rules)[0]?.reason }] : [];
   };
   return {
-    favourites: [...history]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .flatMap(([id, times]) => about(id).map(d => ({ ...d, times }))),
+    favourites: [...history].slice(0, 3).flatMap(([id, times]) => about(id).map(d => ({ ...d, times }))),
     last:
       latest?.items.filter(i => !i.for).flatMap(i => about(i.dish_id).map(d => ({ ...d, quantity: i.quantity }))) ?? [],
     lastTotal: latest?.total ?? 0,

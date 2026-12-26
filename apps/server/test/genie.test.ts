@@ -661,6 +661,38 @@ test('without AI, "my usual" comes from past orders, from a named kitchen too', 
   }
 });
 
+test('between dishes ordered equally often, the usual is what they order more of, then what came last', async () => {
+  const u = await user({ diet: 'veg', city: 'Chennai' }),
+    { restaurants } = await u.must('search_restaurants', { query: 'idli sambar' }),
+    menu = (await u.must('get_menu', { restaurant_id: restaurants[0].restaurant_id })).dishes as any[],
+    [one, two, three] = menu.map(d => d.dish_id),
+    order = async (...items: [string, number][]) => {
+      for (const [dish_id, quantity] of items) await u.must('add_to_cart', { dish_id, quantity, budget: 100_000 });
+      const { confirmation_id } = await u.must('preview_order');
+      const placed = await u.call('place_order', { confirmation_id });
+      if (!placed.ok)
+        await u.must('place_order', {
+          confirmation_id,
+          high_value_confirmation: /HV-[A-Z0-9-]+/.exec(placed.text)![0],
+        });
+      t.clock.ms += 1000;
+    },
+    usual = async () => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      const { reply } = await say(u, 'my usual');
+      const { items } = await u.must('view_cart');
+      await u.must('add_to_cart', { dish_id: items[0].dish_id, mode: 'set', quantity: 0 });
+      assert.ok(reply.startsWith('Your usual: '), reply);
+      return items[0].dish_id;
+    };
+  await order([one, 1], [two, 2]);
+  assert.equal(await usual(), two);
+  await order([three, 2]);
+  assert.equal(await usual(), three, 'as many plates, and more recent');
+  await order([one, 1]);
+  assert.equal(await usual(), one, 'twice beats once');
+});
+
 test('without AI, "my usual" is honest about unknown kitchens, new allergies and what is only mentioned', async () => {
   const u = await user(),
     down = (message: string) => {

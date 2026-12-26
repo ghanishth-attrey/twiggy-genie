@@ -7,6 +7,7 @@ import { type Allergen, DIETS, type Diet, type Profile } from './profile.ts';
 import { NOISE, type Sort, type Span, type Spice, tokens, understand } from './query.ts';
 import { relatedTo } from './related.ts';
 import { fitsDiet, list, problems, type Rules, tighten, words } from './safety.ts';
+import { USUAL } from './stated.ts';
 
 export interface SearchInput {
   query?: string;
@@ -188,8 +189,9 @@ function pickThree(
   const win = (by: keyof typeof WINNER) => add([...matches].sort(order[by])[0], WINNER[by]);
   if (joins?.leads) add(joins.row, SAME_PLACE);
   if (asked !== 'best') win(asked);
+  const often = [...history.keys()]; // the most ordered comes first
   add(
-    matches.filter(r => history.has(r.dish.id)).sort((a, b) => history.get(b.dish.id)! - history.get(a.dish.id)!)[0],
+    matches.filter(r => history.has(r.dish.id)).sort((a, b) => often.indexOf(a.dish.id) - often.indexOf(b.dish.id))[0],
     'Your usual',
   );
   if (asked !== 'rating') win('rating');
@@ -367,7 +369,8 @@ export function search(
   const joins = (r: Row) => r.restaurant === cartFrom,
     exact = matches.some(byName),
     // "Add a pani puri too": the one that can join the cart, unless it only half matches or they asked for the cheapest of all.
-    leads = (r: Row) => f.sort === 'best' && joins(r) && (byName(r) || !exact);
+    theirUsual = USUAL.test(` ${input.query ?? ''} `.toLowerCase()),
+    leads = (r: Row) => f.sort === 'best' && !theirUsual && joins(r) && (byName(r) || !exact);
   matches.sort(first(leads, first(byName, order[f.sort])));
   const aboutCart = (found: Row[]) =>
     !cartFrom || found.every(joins)

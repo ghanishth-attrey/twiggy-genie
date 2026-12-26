@@ -337,16 +337,18 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
   voice.quiet(); // a tapped button answers for you, so the microphone closes
   const turn = newTurn(message, { working: true }),
     first = !state.turns.length;
+  set({ busy: true }); // at once, or a second Enter would send the first message twice
   const begin = () =>
     set({
       turns: [...state.turns, turn],
-      busy: true,
       aloud: !!options.aloud,
       draft: '',
       tiffinUp: false,
       dialog: null,
     });
-  if (first && document.startViewTransition && !still()) document.startViewTransition(() => flushSync(begin));
+  // The bar's move to the foot of the page begins a frame later, and an answer can be quicker than that.
+  if (first && document.startViewTransition && !still())
+    await document.startViewTransition(() => flushSync(begin)).updateCallbackDone;
   else begin();
   void api<Look>(`/look?q=${encodeURIComponent(message)}`)
     .then(({ spans }) => patchTurn(turn.id, () => ({ spans })))

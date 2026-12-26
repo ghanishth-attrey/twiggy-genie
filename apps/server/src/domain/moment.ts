@@ -178,7 +178,7 @@ export async function moment(ctx: Ctx, userId: string) {
   const { budget } = cart.profile,
     fits = (dish: DishCard) => budget === null || dish.price <= budget;
 
-  const [favourite] = [...history].sort((a, b) => b[1] - a[1]),
+  const [favourite] = [...history],
     usual = favourite && ctx.catalogue.dish(favourite[0]);
   if (usual)
     offer(
