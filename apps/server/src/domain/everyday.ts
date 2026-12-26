@@ -53,6 +53,8 @@ export const EVERYDAY = new Set(
     'lagta sakta sakte sakti jaaye jaye jana gaya milega milegi milta mil dekho dekh suno ' +
     'didi bhaiya bhaiyya bhau beta bete beti bachcha bachche bachchon bacche baccho biwi pati patni maa papa mummy ' +
     'pitaji mataji dada dadi nana nani chacha chachi dost doston dosto log logon logo mehman mehmaan ghar gharwale ' +
+    'chalega chalegi chalenge zara pet bhar bhara hua hui hue dusra doosra dusri doosri lagega lagegi lagenge isme ismein ' +
+    'usme usmein tifin samay waqt dhanyavad dhanyavaad dhanyawad badalna badalni ruko ruk pata total bill ' +
     'daftar subah shaam sham dopahar kal parso abhie turant fatafat jhatpat jaldise ghanta ghante ghanton ' +
     'paisa paise rupaye rupaya rupay rupaiye rupee bucks neeche upar'
   ).split(' '),

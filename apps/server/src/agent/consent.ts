@@ -25,7 +25,7 @@ export function consent(message: string): Consent {
 
 /** Words no English sentence has, so one is enough. */
 const ONLY_HINDI =
-  /\b(mujhe|muje|chahiye|chaiye|kuch|kuchh|nahi|nahin|bhejo|mangwa|mangwao|mangao|karo|dijiye|haan|thoda|zyada|jaldi|theek|rehne|raha|rahi|hoon|kitna|kitne|kaunsa|kahan|sabse|(kar|de|bhej|laga|hata) ?do)\b/;
+  /\b(mujhe|muje|chahiye|chaiye|kuch|kuchh|nahi|nahin|bhejo|mangwa|mangwao|mangao|karo|dijiye|haan|thoda|zyada|jaldi|theek|rehne|raha|rahi|hoon|kitna|kitne|kaunsa|kahan|sabse|shukriya|dhanyav\w+|dikhao|batao|ruko|chalega|badalna|bhookh|kaise|paise|mera|meri|itna|itni|sasta|sasti|pet bhar|lagega|milega|isme|ismein|(kar|de|bhej|laga|hata) ?do)\b/;
 /** Hindi written in English letters. Used so the sentences written in code match the language of the chat. */
 export const isHinglish = (text: string) =>
   /[\u0900-\u097f]/.test(text) ||

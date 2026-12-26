@@ -35,7 +35,7 @@ export function fitsDiet(dish: Pick<Dish, 'vegType' | 'jainFriendly'>, diet: Die
   }
 }
 
-export const words = (list: readonly string[]) => list.map(w => w.replace('_', ' ')).join(' and ');
+export const words = (list: readonly string[], and = 'and') => list.map(w => w.replace('_', ' ')).join(` ${and} `);
 /** "sesame, mustard or kiwi" */
 export const list = (items: readonly string[], last: string) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${last} ${items.at(-1)}`;

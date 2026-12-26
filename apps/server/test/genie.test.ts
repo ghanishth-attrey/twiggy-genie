@@ -481,6 +481,18 @@ test('without AI, questions that are not about a dish get an answer, and change 
       ['does it contain nuts?', /^Which dish do you mean/, /^Masala Dosa is vegetarian/],
       ['tell me about the masala dosa', /^Masala Dosa .*costs ₹\d+ and is rated/],
       ['swap it for sushi', /sells sushi/, /has no sushi, so I left it as it was/],
+      ['mera cart dikhao', /^Aapka tiffin khaali hai/, /^Ye raha aapka order/],
+      ['cash chalega?', /^Ye demo hai/],
+      ['delivery kahan kahan hai', /Chennai aur Pune mein deliver karta hoon/],
+      ['ruko zara', /^Koi baat nahi/],
+      ['shukriya bhai', /^Koi baat nahi/],
+      [
+        'isme moongfali hai kya',
+        /isme gluten aur soy hain/,
+        /^Masala Dosa vegetarian hai, halka, aur koi allergen nahi/,
+      ],
+      ['धन्यवाद', /^Koi baat nahi/],
+      ['कितना समय लगेगा', /^Abhi tak koi order nahi/, /^Order ke baad lagbhag \d+ minute/],
     ];
   for (const [said, reply] of lines) {
     assert.match((await plainly(said)).reply, reply, said);
@@ -489,10 +501,14 @@ test('without AI, questions that are not about a dish get an answer, and change 
   u = await user({ diet: 'veg', city: 'Chennai' }); // one person may send 30 messages a minute
   await plainly('get me a masala dosa');
   for (const [said, empty, packed] of [...lines, ['remove my address', /changed nothing/] as [string, RegExp]]) {
+    if (said === 'ruko zara') continue; // "wait" is there already, and 30 a minute is the limit
     assert.match((await plainly(said)).reply, packed ?? empty, said);
     assert.deepEqual(await cart(), [['Masala Dosa', 1]], said);
   }
   assert.equal((await orders(u)).length, 0);
+  await say(u, 'make it three'); // needs no AI in the first place
+  await plainly('ek kam kar do');
+  assert.deepEqual(await cart(), [['Masala Dosa', 2]]);
 
   // No request for food may land there.
   const intents = JSON.parse(await readFile(new URL('../../../data/intents.json', import.meta.url), 'utf8')) as {
