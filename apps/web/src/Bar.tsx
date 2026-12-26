@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { count, inr, leftOut, phone, toYou } from './format.ts';
-import { Bowl, fly, Mark, Mic, Send, Stop } from './parts.tsx';
+import { Bowl, fly, Mark, Mic, Send, Stop, VoiceProblem } from './parts.tsx';
 import { ask, check, empty, forget, get, openMenu, pack, set, signOut, toggleSound, useApp } from './store.ts';
 import type { Look, Span } from './types.ts';
 import { canListen, useVoice, voice } from './voice.ts';
@@ -298,9 +298,11 @@ export function Bar({ centre }: { centre: boolean }) {
   };
   const say =
     v.phase === 'opening'
-      ? 'Opening the microphone'
+      ? 'Opening the microphone. Press Allow if your browser asks.'
       : v.phase === 'listening'
-        ? 'Listening'
+        ? v.hearing
+          ? 'I can hear you'
+          : 'Listening'
         : v.phase === 'heard'
           ? 'Sending. Tap the words to change them.'
           : v.phase === 'speaking'
@@ -403,18 +405,17 @@ export function Bar({ centre }: { centre: boolean }) {
           </button>
         ) : (
           <>
-            {canListen() && (
-              <button
-                type="button"
-                className={trimmed ? 'round' : 'round main'}
-                aria-label="Speak"
-                title="Speak"
-                onClick={talk}
-                disabled={busy}
-              >
-                <Mic />
-              </button>
-            )}
+            {/* Also in a browser that can't listen. Pressing it says so, and which ones can. */}
+            <button
+              type="button"
+              className={trimmed || !canListen() ? 'round' : 'round main'}
+              aria-label="Speak"
+              title="Speak"
+              onClick={talk}
+              disabled={busy}
+            >
+              <Mic />
+            </button>
             {(trimmed || !canListen()) && (
               <button type="submit" className="round main" aria-label="Ask Genie" disabled={busy || !trimmed}>
                 <Send />
@@ -440,7 +441,7 @@ export function Bar({ centre }: { centre: boolean }) {
             </button>
           </span>
         )}
-        {v.problem && <span className="problem">{v.problem}</span>}
+        <VoiceProblem {...v} />
       </div>
     </form>
   );

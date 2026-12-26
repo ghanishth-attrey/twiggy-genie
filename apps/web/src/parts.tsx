@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { bowlMarkup } from './bowls.ts';
 import { ALLERGENS, CITIES, DIETS, inr, phone, still } from './format.ts';
-import { set } from './store.ts';
+import { copy, set } from './store.ts';
 import type { Profile } from './types.ts';
 
 /** Every dish is drawn, looking straight down into a steel katori. */
@@ -313,6 +313,21 @@ const Icon = ({ d }: { d: string }) => (
     <path d={d} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
+/** What stopped the microphone, and the address to take along if another browser is the way out. */
+export const VoiceProblem = ({ problem, elsewhere }: { problem: string; elsewhere: boolean }) =>
+  problem && (
+    <span className="problem">
+      {problem}
+      {elsewhere && (
+        <>
+          {' '}
+          <button type="button" className="link" onClick={() => void copy(location.href, 'The address')}>
+            Copy the address
+          </button>
+        </>
+      )}
+    </span>
+  );
 export const Send = () => <Icon d="M4 12h15M13 5.5 19.5 12 13 18.500" />;
 export const Mic = () => (
   <Icon d="M12 3.200a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3ZM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21" />

@@ -212,7 +212,7 @@ npm run lint
 
 `traps` is our copy of the hidden tests: 15 ordering traps against the MCP server, with no AI involved. To run the tests on a real Postgres, set `TEST_DATABASE_URL` to an empty database and use `npm run test:postgres`. That is the only way to really exercise the double-order protection, because the built-in database runs one transaction at a time. `npm run format` tidies the code.
 
-Do the tests notice when something breaks? We broke 127 rules in the code one at a time, such as "closed kitchens take orders" or "the grader lets an order without a yes pass", and ran the tests each time. They noticed 119, two of those only on a real Postgres. Nothing noticed the other eight: delivering from another city, cancelling food that is already being cooked, three rules about what friends may do in a group order, and three about how an assistant hears of two orders with the same dish. The code was right in all eight, and each has a test now.
+Do the tests notice when something breaks? We broke 141 rules in the code one at a time, such as "closed kitchens take orders" or "the grader lets an order without a yes pass", and ran the tests each time. They noticed 133, two of those only on a real Postgres. Nothing noticed the other eight: delivering from another city, cancelling food that is already being cooked, three rules about what friends may do in a group order, and three about how an assistant hears of two orders with the same dish. The code was right in all eight, and each has a test now.
 GitHub runs all of this on every push, and only what passes goes live.
 
 ## Deploy it
@@ -231,7 +231,7 @@ docker build -t twiggy-genie .
 docker run -p 8787:8787 -e DATABASE_URL=postgres://... -e TWIGGY_GEMINI_KEY=... twiggy-genie
 ```
 
-Tables and menus are created on the first start. After that the database is the truth, so `update restaurants set is_open = false where id = 'R001'` closes a kitchen within 15 seconds, without a restart. Set `PUBLIC_URL` to the address people use, so assistants are sent to the right place to sign in (Render needs no such setting). Behind a proxy, also set `TRUST_PROXY=1`, or `CLIENT_IP_HEADER` if the proxy sends the visitor's address in a header of its own. Browsers allow the microphone only over https.
+Tables and menus are created on the first start. After that the database is the truth, so `update restaurants set is_open = false where id = 'R001'` closes a kitchen within 15 seconds, without a restart. Set `PUBLIC_URL` to the address people use, so assistants are sent to the right place to sign in (Render needs no such setting). Behind a proxy, also set `TRUST_PROXY=1`, or `CLIENT_IP_HEADER` if the proxy sends the visitor's address in a header of its own. Browsers allow the microphone only over https. Voice needs Chrome, Edge or Safari, because the browser itself turns speech into text. Some browsers, such as Firefox, and the windows inside chat apps can't, and the page says so.
 
 ## Settings
 

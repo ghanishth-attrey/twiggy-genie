@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AccountForm } from './Account.tsx';
 import { ResetForm } from './Codes.tsx';
 import { allergen, DIETS, firstName, inr, list } from './format.ts';
-import { Bowl, Mic, type Rules, RulesFields, Send, Stop, toProfile } from './parts.tsx';
+import { Bowl, Mic, type Rules, RulesFields, Send, Stop, toProfile, VoiceProblem } from './parts.tsx';
 import { ask, get, set, signIn, toast } from './store.ts';
 import { canListen, useVoice, voice } from './voice.ts';
 
@@ -122,17 +122,15 @@ function WishBar({ onWish }: { onWish: (wish: Wish) => void }) {
           </button>
         ) : (
           <>
-            {canListen() && (
-              <button
-                type="button"
-                className={text.trim() ? 'round' : 'round main'}
-                aria-label="Speak"
-                title="Speak"
-                onClick={() => voice.listen(heard => onWish({ text: heard, aloud: true }))}
-              >
-                <Mic />
-              </button>
-            )}
+            <button
+              type="button"
+              className={text.trim() || !canListen() ? 'round' : 'round main'}
+              aria-label="Speak"
+              title="Speak"
+              onClick={() => voice.listen(heard => onWish({ text: heard, aloud: true }))}
+            >
+              <Mic />
+            </button>
             {(text.trim() || !canListen()) && (
               <button className="round main" aria-label="Ask Genie" disabled={!text.trim()}>
                 <Send />
@@ -142,8 +140,18 @@ function WishBar({ onWish }: { onWish: (wish: Wish) => void }) {
         )}
       </div>
       <div className="state" role="status">
-        {spoken && <span>{v.phase === 'heard' ? 'Got it' : 'Listening'}</span>}
-        {v.problem && <span className="problem">{v.problem}</span>}
+        {spoken && (
+          <span>
+            {v.phase === 'heard'
+              ? 'Got it'
+              : v.phase === 'opening'
+                ? 'Opening the microphone. Press Allow if your browser asks.'
+                : v.hearing
+                  ? 'I can hear you'
+                  : 'Listening'}
+          </span>
+        )}
+        <VoiceProblem {...v} />
       </div>
     </form>
   );
