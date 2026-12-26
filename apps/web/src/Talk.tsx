@@ -20,7 +20,7 @@ export function Talk() {
     if (l && t) l.scrollTo({ top: t.offsetTop - l.offsetTop - 4 });
   }, [latest?.id]);
   // If the answer outgrows the screen, what needs an answer (the order, a question) is brought into view.
-  const size = `${latest?.steps.length} ${latest?.working} ${latest?.news.length} ${!!latest?.asks}`;
+  const size = `${latest?.steps.length} ${latest?.wantsYes} ${latest?.working} ${latest?.news.length} ${!!latest?.asks}`;
   useEffect(() => {
     log.current
       ?.querySelector('.turn:last-child :is(.slip:not(.old), .asks, .news:last-child)')
@@ -184,7 +184,11 @@ function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: b
     [others, setOthers] = useState(false),
     [all, setAll] = useState(false);
   const mine = packed.filter(i => !i.for),
-    preview = turn.steps.findLast(s => s.tool === 'preview_order' && s.ok)?.data as Preview | undefined,
+    live = useApp(s => s.preview),
+    // Asked again, as above ₹2,000 or after other talk: the bill and its button belong with that question too.
+    preview =
+      (turn.steps.findLast(s => s.tool === 'preview_order' && s.ok)?.data as Preview | undefined) ??
+      (turn.wantsYes && live ? live : undefined),
     ordered = turn.steps.some(s => s.tool === 'place_order' && s.ok);
   const left = leftOut(excluded),
     cards = dishes.length > 0 && (!mine.length || others);

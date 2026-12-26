@@ -394,7 +394,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
           case 'done':
             newest = data.turn_id;
             expects = data.awaiting_yes || /\?\s*$/.test(data.reply);
-            change(() => ({ reply: data.reply, simple: data.simple, stats: data.stats }));
+            change(() => ({ reply: data.reply, simple: data.simple, stats: data.stats, wantsYes: data.awaiting_yes }));
             break;
           case 'error':
             reply = data.message;

@@ -48,6 +48,8 @@ export interface Turn {
   simple?: boolean;
   stats?: { ms: number; model: string | null; tool_calls: number };
   problem?: string;
+  /** Genie asked to place the order, and a yes would do it. */
+  wantsYes?: boolean;
   asks?: Ask;
 }
 /** A question the page itself asks, with buttons. */
