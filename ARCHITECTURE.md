@@ -58,7 +58,7 @@ Code decides the parts that must not go wrong:
 - **What a yes refers to.** If Genie's last question was "want something milder?", a yes doesn't order the food. When an order is on screen, "Shall I place it?" is the only question. If the model asks another one beside it, code leaves that out.
 - **Rules said in chat.** "I'm allergic to soy" and "under 300" are read from the message by code and apply even if the model ignores them.
 - **A yes that comes too late.** Between the question and the yes a price can change or a kitchen can close. Then code makes a new preview, says what is different and asks again. For a closed kitchen it looks for the same dish elsewhere.
-- **What needs no model at all.** "Make it two" with one dish in the tiffin, a plain "no" to an order, "where's my order" and "cancel my order" can only mean one thing. Code answers them at once. Anything less exact goes to the model.
+- **What needs no model at all.** "Make it two" with one dish in the tiffin, a plain "no" to an order, "where's my order", "cancel my order" and "my usual" can only mean one thing. Code answers them at once. Anything less exact goes to the model.
 
 ## Safety
 
@@ -127,6 +127,8 @@ Hearing the word isn't enough. "Not my usual" and "I'm tired of my usual" offer 
 ## Two orders at once
 
 Somebody who orders twice has to hear about both. Tracking tells each of them. "Cancel my order" asks which one while two can still be cancelled, because guessing would throw away somebody's dinner. The question names them by dish and kitchen, and by the time as well if those are the same: "the first one", "the masala dosa" and "the 12:46 one" all work. Before, it silently cancelled the latest.
+
+"Cancel my order" can also mean the tiffin that is about to be ordered. If the last thing Genie asked was "Shall I place it?", it does, and Genie then asks about the order that is already on its way. Otherwise it means the placed order, and what is being packed stays.
 
 ## Group orders
 

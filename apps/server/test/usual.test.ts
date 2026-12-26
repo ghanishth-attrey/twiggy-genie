@@ -22,7 +22,7 @@ const say = async (u: User, message: string) => {
   t.clock.ms += 1000;
   ai.next(new DomainError('AI_BUSY', 'busy'));
   const answer = await chat(t.fetch as typeof fetch, 'http://twiggy.test', u.token, message);
-  if (ai.left()) await ai.model.complete({} as never).catch(() => {}); // code answered without asking the AI
+  ai.drop(); // some things the code answers without asking
   return answer;
 };
 const order = async (u: User, ...food: [string, number][]) => {
@@ -206,6 +206,21 @@ test('a usual that is only partly possible today says what is missing, and why',
   const [idea] = await ideas(u);
   assert.equal(idea.dish.dish_id, main.dish_id);
   assert.ok(!idea.meal.some((m: any) => m.dish_id === side.dish_id));
+});
+
+test('the usual needs no AI: nobody waits for one when the code knows the answer', async () => {
+  const u = await user(),
+    [{ id }] = await kitchens(u);
+  await order(u, [id, 2]);
+  const asked = ai.seen.length,
+    ask = (text: string) => chat(t.fetch as typeof fetch, 'http://twiggy.test', u.token, text);
+  assert.match((await ask("What's my usual?")).reply, /^Your usual is 2 /);
+  assert.deepEqual(await cart(u), []);
+  for (const text of ['my usual', 'order my usual please', 'mera usual chahiye']) {
+    await ask(text);
+    assert.deepEqual(await cart(u), [`2 ${id}`], text);
+  }
+  assert.equal(ai.seen.length, asked);
 });
 
 test('the AI is told the whole meal, and when it is not wanted', async () => {

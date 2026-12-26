@@ -124,6 +124,10 @@ export function scripted() {
   return {
     model,
     seen,
+    /** For what code may answer without asking the AI. */
+    drop: () => {
+      queue.length = 0;
+    },
     next: (...reactions: typeof queue) => {
       queue.push(...reactions);
     },

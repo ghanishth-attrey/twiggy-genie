@@ -959,12 +959,15 @@ test('without AI, rules said in chat are noted, and none can be switched off', a
   }
 });
 
+const withoutAi = async (u: User, message: string) => {
+  ai.next(new DomainError('AI_BUSY', 'busy'));
+  const answer = await say(u, message);
+  ai.drop(); // some things the code answers without asking
+  return answer;
+};
 test('without AI, "my usual" comes from past orders, from a named kitchen too', async () => {
   const u = await user(),
-    down = (message: string) => {
-      ai.next(new DomainError('AI_BUSY', 'busy'));
-      return say(u, message);
-    };
+    down = (message: string) => withoutAi(u, message);
   assert.match((await down('order my usual')).reply, /don't know your usual yet/);
   assert.equal((await u.must('view_cart')).item_count, 0);
   const { dish } = await previewed(u);
@@ -1003,11 +1006,9 @@ test('between dishes ordered equally often, the usual is what they order more of
       t.clock.ms += 1000;
     },
     usual = async () => {
-      ai.next(new DomainError('AI_BUSY', 'busy'));
-      const { reply } = await say(u, 'my usual');
+      const { reply } = await withoutAi(u, 'my usual');
       const { items } = await u.must('view_cart');
-      ai.next(new DomainError('AI_BUSY', 'busy'));
-      await say(u, 'empty my tiffin');
+      await withoutAi(u, 'empty my tiffin');
       assert.ok(reply.startsWith('Your usual: '), reply);
       return items.map((i: any) => `${i.quantity} ${i.dish_id}`);
     };
@@ -1021,10 +1022,7 @@ test('between dishes ordered equally often, the usual is what they order more of
 
 test('without AI, "my usual" is honest about unknown kitchens, new allergies and what is only mentioned', async () => {
   const u = await user(),
-    down = (message: string) => {
-      ai.next(new DomainError('AI_BUSY', 'busy'));
-      return say(u, message);
-    },
+    down = (message: string) => withoutAi(u, message),
     cart = async () => (await u.must('view_cart')).items.map((i: any) => `${i.quantity} ${i.dish_id}`).join();
   assert.match((await down("your usual from Meghana's?")).reply, /don't know your usual yet/);
   assert.match((await down('repeat my last order')).reply, /haven't ordered anything yet/);
@@ -1141,7 +1139,7 @@ test('a sentence that can only mean one thing needs no AI, and one word more goe
   for (const text of [
     'make it two and add a coke',
     'make it less spicy',
-    'cancel my order',
+    'cancel my order and get me a coke',
     'where is my order from?',
   ]) {
     ai.next({ say: 'Let me see.' });
@@ -1287,8 +1285,7 @@ test('past orders are offered as the usual', async () => {
     (await u.must('search_restaurants', { query: 'biryani' })).picks[0].label.startsWith('Your usual'),
     true,
   );
-  ai.next({ say: 'The biryani again?' });
-  await say(u, 'my usual');
+  assert.match((await say(u, 'my usual')).reply, /^Your usual: 2 .*Biryani/);
   ai.next({ say: "There is no Meghana's here." });
   await say(u, "your usual from Meghana's?");
   assert.match(

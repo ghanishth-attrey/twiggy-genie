@@ -178,6 +178,44 @@ test('two of the same dish from the same kitchen are told apart by the time they
   }
 });
 
+test('"cancel my order" with food in the tiffin and an order on its way does not mix up the two', async () => {
+  const packed = async (u: User) => (await u.must('view_cart')).items.length;
+  // Asked about the tiffin, so that is what it means. The other order is not forgotten.
+  for (const [answer, status] of [
+    ['yes', 'CANCELLED'],
+    ['no, leave it', 'PLACED'],
+  ] as const) {
+    const u = await user(),
+      { order_id } = await order(u, 'masala dosa');
+    assert.match((await say(u, 'order a pav bhaji')).reply, /Shall I place it/);
+    const { reply } = await say(u, 'cancel my order');
+    assert.match(reply, /^Your tiffin is empty again\. .*Masala Dosa.* Should I cancel that too\?$/);
+    assert.equal(await packed(u), 0);
+    assert.equal((await states(u))[order_id], 'PLACED', 'not before they said so');
+    await say(u, answer);
+    assert.equal((await states(u))[order_id], status, answer);
+  }
+  const v = await user(),
+    [first] = await two(v);
+  await say(v, 'order a pav bhaji');
+  assert.match((await say(v, 'cancel my order')).reply, /^Your tiffin is empty again\. 2 orders .*Which one/);
+  await say(v, 'the first one');
+  assert.equal((await states(v))[first.order_id], 'CANCELLED');
+
+  // Nothing was asked, so an order is one that was placed, and what they are packing stays.
+  const w = await user(),
+    { order_id, items } = await order(w, 'masala dosa'),
+    { dish_id } = items[0];
+  await w.must('add_to_cart', { dish_id });
+  assert.match((await say(w, 'cancel my order')).reply, /^Cancelled/);
+  assert.deepEqual([(await states(w))[order_id], await packed(w)], ['CANCELLED', 1]);
+  await order(w, 'masala dosa');
+  await w.must('add_to_cart', { dish_id });
+  t.clock.ms += (config.stages.PREPARING + 1) * 1000;
+  assert.match((await say(w, 'cancel my order')).reply, /started cooking/);
+  assert.equal(await packed(w), 1);
+});
+
 test('an assistant hears the time as well when two orders have the same name, and the first one first', async () => {
   const u = await user(),
     a = await order(u, 'masala dosa');

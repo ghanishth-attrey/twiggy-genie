@@ -192,10 +192,10 @@ A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-1
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 121 ms / 281 ms | 107 ms / 183 ms |
+| Time to a full answer, p50 / p95 | 129 ms / 307 ms | 103 ms / 183 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T1925-no-ai.json](evals/results/2026-12-26T1925-no-ai.json).
+Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T1938-no-ai.json](evals/results/2026-12-26T1938-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.
@@ -212,7 +212,7 @@ npm run lint
 
 `traps` is our copy of the hidden tests: 15 ordering traps against the MCP server, with no AI involved. To run the tests on a real Postgres, set `TEST_DATABASE_URL` to an empty database and use `npm run test:postgres`. That is the only way to really exercise the double-order protection, because the built-in database runs one transaction at a time. `npm run format` tidies the code.
 
-Do the tests notice when something breaks? We broke 120 rules in the code one at a time, such as "closed kitchens take orders" or "the grader lets an order without a yes pass", and ran the tests each time. They noticed 112, two of those only on a real Postgres. Nothing noticed the other eight: delivering from another city, cancelling food that is already being cooked, three rules about what friends may do in a group order, and three about how an assistant hears of two orders with the same dish. The code was right in all eight, and each has a test now.
+Do the tests notice when something breaks? We broke 127 rules in the code one at a time, such as "closed kitchens take orders" or "the grader lets an order without a yes pass", and ran the tests each time. They noticed 119, two of those only on a real Postgres. Nothing noticed the other eight: delivering from another city, cancelling food that is already being cooked, three rules about what friends may do in a group order, and three about how an assistant hears of two orders with the same dish. The code was right in all eight, and each has a test now.
 GitHub runs all of this on every push, and only what passes goes live.
 
 ## Deploy it

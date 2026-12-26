@@ -83,6 +83,8 @@ const simplify = (said: string) =>
 const WHERE =
   /^((ok|hey|hi|so) )?(where('s| is| are) (my|both|the|both my) (orders?|food)|(please )?track (my |the )?orders?|order status|(mera |meri )?(order|khana) kaha+n? hai)( now| right now| please)?$/;
 const CANCEL = /^(please )?(cancel (my |the |that |this )?order|(mera )?order cancel kar (do|dijiye))( please| now)?$/;
+const MY_USUAL =
+  /^(?:please )?(?:(?:order|get me|give me|bring me|i want|i'll have) )?(?:my|the|mera|same) usual(?: order)?(?: (?:chahiye|bhej do|mangwa do|de do|please|now))*$|^(?:what(?:'?s| is)|do you know) my usual(?: order)?$|^(?:do i have a usual|mera usual kya hai)$/;
 const MAKE_IT = new RegExp(
   `^((ok|actually|please) )?(make (it|that|them) ${COUNT}|${COUNT} kar ?(do|dijiye))( please| instead| now)?$`,
 );
@@ -98,7 +100,8 @@ export function isCommand(said: string, cart: CartView, asked: boolean): boolean
     WHERE.test(text) ||
     // "No" to "Shall I place it?". Asking again straight away would be pushy.
     (asked && cart.items.length > 0 && NO.test(text) && !/^(?:thanks|thank you|please|genie| )+$/.test(text)) ||
-    (CANCEL.test(text) && !cart.items.length) ||
+    CANCEL.test(text) ||
+    MY_USUAL.test(text) ||
     (MAKE_IT.test(text) && cart.items.length === 1 && !cart.items[0]!.for)
   );
 }
@@ -164,8 +167,14 @@ export async function plain(said: string, tools: Tools): Promise<string> {
 
 /* ---------- the order that was placed, and the rules ---------- */
 async function existingOrder(t: Talk): Promise<Answer> {
-  const { text, mine, cart, use, say } = t;
+  const { text, mine, cart, use, say } = t,
+    // Food in the tiffin and orders on their way: "cancel my order" could mean either.
+    both = mine.length && CANCEL.test(simplify(t.said)) ? await use('track_order', {}) : undefined,
+    running = both?.ok ? everyOrder(both.data as Tracked).filter(o => !/DELIVERED|CANCELLED/.test(o.status)) : [],
+    sent = running.filter(o => o.can_cancel);
+  // Unless they were just asked about the tiffin, an order is one that was placed.
   if (
+    (running.length && !ASKS_TO_PLACE.test(t.asked ?? '')) ||
     saysWhich(t.said, t.asked, t.catalogue) ||
     (/\bcancel\b/.test(text) &&
       (!mine.length ||
@@ -201,7 +210,16 @@ async function existingOrder(t: Talk): Promise<Answer> {
   }
   if (mine.length && /\b(clear|empty|start over|cancel)\b/.test(text)) {
     for (const i of mine) await use('add_to_cart', { dish_id: i.dish_id, mode: 'set', quantity: 0 });
-    return say('Your tiffin is empty again.', 'Tiffin khaali kar diya.');
+    const empty = say('Your tiffin is empty again.', 'Tiffin khaali kar diya.');
+    if (!sent.length) return empty;
+    return `${empty} ${
+      sent[1]
+        ? whichOne(t, sent)
+        : say(
+            `${callIt(sent[0]!)} is still on its way. Should I cancel that too?`,
+            `${callIt(sent[0]!)} abhi aa raha hai. Use bhi cancel kar doon?`,
+          )
+    }`;
   }
 }
 
@@ -247,7 +265,9 @@ export function progress(o: Pick<OrderView, 'status' | 'minutes_left'>, say: Tal
   return `${name ? `${name}: ` : ''}${say(en, hi)}${left}`;
 }
 
-const WHICH_ORDER = /(?:Which one should I cancel|Kaunsa cancel karoon)\?$/,
+const ASKS_TO_PLACE = /(?:Shall I place it\b[^?]*|order kar doon)\?$/,
+  CANCEL_TOO = /(?:Should I cancel that too|Use bhi cancel kar doon)\?$/,
+  WHICH_ORDER = /(?:Which one should I cancel|Kaunsa cancel karoon)\?$/,
   EACH_ONE = /\b(?:both|all|dono|sab|everything)\b/,
   NTH = [
     /\b(?:first|1st|older|oldest|earlier|pehl[aei]|puran[aei])\b/,
@@ -261,14 +281,24 @@ const WHICH_ORDER = /(?:Which one should I cancel|Kaunsa cancel karoon)\?$/,
 export const saysWhich = (said: string, asked: string | undefined, catalogue: Catalogue) => {
   const text = simplify(said);
   return (
-    WHICH_ORDER.test(asked ?? '') &&
-    (NEITHER.test(text) ||
-      EACH_ONE.test(text) ||
-      AT.test(said) ||
-      NTH.some(n => n.test(text)) ||
-      (!WANTS.test(text) && namesDish(said, catalogue)))
+    (CANCEL_TOO.test(asked ?? '') && (NEITHER.test(text) || !!consent(said))) ||
+    (WHICH_ORDER.test(asked ?? '') &&
+      (NEITHER.test(text) ||
+        EACH_ONE.test(text) ||
+        AT.test(said) ||
+        NTH.some(n => n.test(text)) ||
+        (!WANTS.test(text) && namesDish(said, catalogue))))
   );
 };
+/** The first ordered comes first, so "the first one" can only mean one thing. */
+const oldestFirst = (orders: Running[]) => orders.sort((a, b) => a.placed_at.localeCompare(b.placed_at));
+function whichOne({ say }: Talk, can: Running[], name = apart(callIt, can)) {
+  const all = oldestFirst(can).map(name);
+  return say(
+    `${all.length} orders can still be cancelled: ${list(all, 'and')}. Which one should I cancel?`,
+    `${all.length} order cancel ho sakte hain: ${list(all, 'aur')}. Kaunsa cancel karoon?`,
+  );
+}
 /** "Cancel my order" with two on their way asks which. Cancelling the wrong one would throw away somebody's dinner. */
 async function cancelled(t: Talk): Promise<Answer> {
   const { text, u, use, say } = t,
@@ -284,10 +314,10 @@ async function cancelled(t: Talk): Promise<Answer> {
       `${it.length > 1 || more ? `${list(it.map(name), 'aur')} cancel` : 'Order cancel'} ho gaya.${more ? ' Baaki aa raha hai.' : ''}`,
     );
   };
-  if (WHICH_ORDER.test(t.asked ?? '') && NEITHER.test(text))
+  if (NEITHER.test(text) && (WHICH_ORDER.test(t.asked ?? '') || CANCEL_TOO.test(t.asked ?? '')))
     return say(
-      'All right, nothing is cancelled. Your orders are still coming.',
-      'Theek hai, kuch cancel nahi kiya. Aapke order aa rahe hain.',
+      'All right, nothing is cancelled. Your food is still coming.',
+      'Theek hai, kuch cancel nahi kiya. Aapka khana aa raha hai.',
     );
   // Nearly always there is one order, and one call does it.
   if (!named && !each && nth < 0 && !WHICH_ORDER.test(t.asked ?? '')) {
@@ -301,8 +331,7 @@ async function cancelled(t: Talk): Promise<Answer> {
   }
   const now = await use('track_order', {});
   if (!now.ok) return refusal(now);
-  // The first ordered comes first, in the question as well, so "the first one" can only mean one thing.
-  const all = everyOrder(now.data as Tracked).sort((a, b) => a.placed_at.localeCompare(b.placed_at)),
+  const all = oldestFirst(everyOrder(now.data as Tracked)),
     can = all.filter(o => o.can_cancel),
     chosen = hour
       ? all.filter(o => clock(o.placed_at).startsWith(`${Number(hour) % 12 || 12}:${minute}`))
@@ -318,12 +347,7 @@ async function cancelled(t: Talk): Promise<Answer> {
       `Aisa koi order nahi hai. Aapka order: ${list(all.map(name), 'aur')}.`,
     );
   if (!chosen.length || (chosen.length > 1 && !each))
-    return can.length
-      ? say(
-          `${can.length} orders can still be cancelled: ${list(can.map(name), 'and')}. Which one should I cancel?`,
-          `${can.length} order cancel ho sakte hain: ${list(can.map(name), 'aur')}. Kaunsa cancel karoon?`,
-        )
-      : refusal(await use('cancel_order', {}));
+    return can.length ? whichOne(t, can, name) : refusal(await use('cancel_order', {}));
   const gone: Running[] = [],
     said: string[] = [];
   for (const o of chosen) {
