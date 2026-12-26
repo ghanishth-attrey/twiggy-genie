@@ -348,8 +348,9 @@ const lost = ({ say }: Talk) =>
   );
 async function takeOut(t: Talk): Promise<Answer> {
   const { text, message, mine, target, cart, catalogue, u, use, say, checked } = t;
-  // "One less" of a single idli leaves none.
-  const none = target && (toNumber(FEWER.exec(text)?.[1]) ?? 0) >= target.quantity;
+  // "One less" of a single idli leaves none. With two dishes packed, it needs a name.
+  const fewer = toNumber(FEWER.exec(text)?.[1]),
+    none = fewer && (!target || fewer >= target.quantity);
   if (!mine.length || !(none || REMOVE.test(text))) return;
   if (!target) return which(t, 'Which one should I take out', 'Kaunsa hataoon');
   // "Delete my account" is not about the only dish in the tiffin.
