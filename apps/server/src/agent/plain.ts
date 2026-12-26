@@ -206,7 +206,7 @@ const MOOD: [en: string, hi: string] = [
 
 /* ---------- what is on the table: the tiffin, or the dishes that were just offered ---------- */
 const ABOUT_IT =
-    /^ (?:and |so |but |ok )?(?:is|are|does|do|has|have|kya) (?:it|they|this|that|these|those|the|ye|yeh|isme|ismein|any of (?:them|these|those))\b|^ (?:(?:kya|aur|par) )*(?:isme|ismein|is mein|usme|usmein|ye|yeh|wo|woh)\b.* (?:hai|hain|he)\b/,
+    /^ (?:(?:and|so|but|ok|wait|one more thing|by the way|quick question),? )?(?:is|are|does|do|has|have|kya) (?:it|they|this|that|these|those|the|ye|yeh|isme|ismein|any of (?:them|these|those))\b|^ (?:(?:kya|aur|par) )*(?:isme|ismein|is mein|usme|usmein|ye|yeh|wo|woh)\b.* (?:hai|hain|he)\b/,
   TELL_ME =
     /^ (?:and |so |but |ok )?(?:how (?:spicy|hot|mild) |what(?:'s|s| is) the rating of |tell me (?:more )?about )/;
 const A_FACT =

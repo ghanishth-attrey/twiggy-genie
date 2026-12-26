@@ -49,6 +49,7 @@ export interface CartView {
     quantity: number;
     unit_price: number;
     line_total: number;
+    spice_level?: number;
     allergens?: string[];
     for?: string;
   }[];
@@ -151,6 +152,7 @@ export function toView(c: CartState, message: string): CartView {
       quantity: l.quantity,
       unit_price: l.dish.price,
       line_total: l.dish.price * l.quantity,
+      spice_level: l.dish.spiceLevel,
       allergens: l.dish.allergens,
       ...(l.guest && { for: l.guest.name, guest_id: l.guest.id }),
     })),

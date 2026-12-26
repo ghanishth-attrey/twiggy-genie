@@ -16,9 +16,13 @@ const VEG: Record<string, string> = { veg: 'veg', egg: 'has egg', nonveg: 'non-v
 const dish = (d: Omit<Dish, 'label'>, quantity = 1) =>
   `${d.dish_id} ${d.name} | ${d.restaurant_name} (${d.restaurant_id}) | ${inr(d.price)} each${quantity > 1 ? `, ${inr(d.price * quantity)} for ${quantity}` : ''} | ${d.eta_minutes} min | spice ${d.spice_level}/5 | rated ${d.rating} | ${VEG[d.veg_type]}${d.jain_friendly ? ', Jain' : ''}` +
   `${d.allergens.length ? ` | contains ${d.allergens.join(', ').replaceAll('_', ' ')}` : ''}${d.ordered_before ? ` | ordered ${d.ordered_before}× before` : ''}`;
-const items = (list: { dish_id: string; name: string; quantity: number; line_total: number; for?: string }[]) =>
+type Item = Output<'view_cart'>['items'][number];
+const items = (list: Item[]) =>
   list
-    .map(i => `${i.quantity} × ${i.name} (${i.dish_id})${i.for ? ` for ${i.for}` : ''} ${inr(i.line_total)}`)
+    .map(
+      i =>
+        `${i.quantity} × ${i.name} (${i.dish_id})${i.for ? ` for ${i.for}` : ''} ${inr(i.line_total)}${i.spice_level === undefined ? '' : `, spice ${i.spice_level}/5`}`,
+    )
     .join('; ');
 const cart = (c: Output<'view_cart'>) => [
   c.items.length

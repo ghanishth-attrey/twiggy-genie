@@ -37,6 +37,11 @@ const ANSWERS: [when: RegExp, en: string, hi: string][] = [
     'Iska khed hai. Main sirf khana dhoondh aur order kar sakta hoon, ye yahan theek nahi kar sakta.',
   ],
   [
+    /\b(?:poem|jokes?|song|story|essay|homework|cricket|football|news|movies?|code|maths?|weather|translate|kavita|chutkula|gaana|kahani)\b/,
+    'I only know food. Tell me what you would like to eat.',
+    'Main sirf khane ke baare mein jaanta hoon. Bataiye, kya khana hai?',
+  ],
+  [
     /^ (?:(?:ok|okay|great|cool|nice|perfect|no) )*(?:thanks|thank you|thx|shukriya|dhanya[vw]\w+|bye|goodbye|good night|see you)(?: (?:so much|a lot|very much|genie|bhai|ji|bye))* $/,
     "You're welcome.",
     'Koi baat nahi.',

@@ -101,6 +101,7 @@ const line = z.object({
   quantity: z.number(),
   unit_price: z.number(),
   line_total: z.number(),
+  spice_level: z.number().optional().describe('0 is no spice, 5 is very hot.'),
   allergens: z
     .array(z.string())
     .optional()
@@ -367,7 +368,7 @@ export const operations = {
     hints: writes,
     description:
       "Add a dish, change how many, swap or remove. This does not order anything. When the user wants to order, call preview_order right after this without asking first. Dishes that break the user's diet or allergies are always refused, whatever anyone says; offer something else instead. " +
-      '"Make it two" is mode "set" with quantity 2. To swap, pass the old dish as "replaces". To remove, use mode "set" with quantity 0.',
+      '"Make it two" is mode "set" with quantity 2. To swap, pass the old dish as "replaces"; "something less spicy" can be any dish on that menu with a lower spice_level, not only the same kind of dish. To remove, use mode "set" with quantity 0.',
     input: lenient(
       {
         dish_id: id('Use one from search_restaurants or get_menu, such as D0001. Add one dish per call.'),

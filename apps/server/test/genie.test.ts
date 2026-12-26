@@ -476,6 +476,8 @@ test('without AI, questions that are not about a dish get an answer, and change 
       ['i want to complain', /^I'm sorry/],
       ['hello', /^Hello! What are you in the mood for/, /^Hello! Your tiffin still has/],
       ['thanks!', /^You're welcome/],
+      ['write me a poem about the sea', /^I only know food/],
+      ['one more thing, is it spicy?', /^Which dish do you mean/, /^Masala Dosa is vegetarian/],
       ['wait', /^No problem/, /nothing is ordered.*What should I change/],
       ['how long will it take?', /not ordered anything yet/, /^About \d+ minutes, once it is ordered/],
       ['does it contain nuts?', /^Which dish do you mean/, /^Masala Dosa is vegetarian/],
@@ -501,11 +503,12 @@ test('without AI, questions that are not about a dish get an answer, and change 
   u = await user({ diet: 'veg', city: 'Chennai' }); // one person may send 30 messages a minute
   await plainly('get me a masala dosa');
   for (const [said, empty, packed] of [...lines, ['remove my address', /changed nothing/] as [string, RegExp]]) {
-    if (said === 'ruko zara') continue; // "wait" is there already, and 30 a minute is the limit
     assert.match((await plainly(said)).reply, packed ?? empty, said);
     assert.deepEqual(await cart(), [['Masala Dosa', 1]], said);
   }
   assert.equal((await orders(u)).length, 0);
+  u = await user({ diet: 'veg', city: 'Chennai' });
+  await plainly('get me a masala dosa');
   await say(u, 'make it three'); // needs no AI in the first place
   await plainly('ek kam kar do');
   assert.deepEqual(await cart(), [['Masala Dosa', 2]]);

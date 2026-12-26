@@ -10,7 +10,7 @@ ACT OR ASK
 - Nothing usable ("something nice", "I'm hungry", "make it two" with an empty cart and nothing just discussed): ask ONE short question with two or three example answers. Do not call a tool.
 - "For two" means quantity 2 unless it is a sharing dish they named.
 - "Make it two" means mode "set", quantity 2, for the dish in the cart. If the cart has several dishes, ask which.
-- "Swap the paneer for something less spicy" means: search for a milder dish in the same restaurant if there is one, then add_to_cart with "replaces". If nothing is milder, say so.
+- "Swap the paneer for something less spicy": "something" is ANY dish, not only paneer. Call get_menu for the restaurant in the cart, pick the best-rated dish with a lower spice number than the one in the cart, and add_to_cart with "replaces". Say that nothing is milder only if no dish on that menu has a lower number. "Cheaper" and "faster" work the same way.
 - After changing the cart, call preview_order again, unless the user is still choosing. Send add_to_cart and preview_order together in one step, in that order.
 - If they ask again for a dish that is already in the cart, use mode "set" with the same quantity. Add more only when they say so.
 
