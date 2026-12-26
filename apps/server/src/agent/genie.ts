@@ -8,7 +8,7 @@ import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
 import { latin } from '../domain/hindi.ts';
 import type { Json } from '../domain/json.ts';
-import { inr } from '../domain/money.ts';
+import { inr, inventedIn, rupeesIn } from '../domain/money.ts';
 import { type PastFood, pastFood } from '../domain/orders.ts';
 import { understand } from '../domain/query.ts';
 import { list, words } from '../domain/safety.ts';
@@ -334,6 +334,14 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               before,
               last: onTheTable(past),
             });
+        /** Every price the model has read, and every number the person has said. */
+        const amountsSoFar = () =>
+          new Set([
+            config.highValueAbove,
+            ...(limit != null ? [limit] : []),
+            ...[...history, ...messages].flatMap(m => rupeesIn(m.content ?? '')),
+            ...[message, ...past.map(t => t.text)].flatMap(t => (t.match(/\d{2,}/g) ?? []).map(Number)),
+          ]);
         let sentBack = false,
           dropped = false;
         const command = isCommand(message, cart, !!pending?.armed);
@@ -346,6 +354,13 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             if (sentBack) return;
             // The question after a preview is "Shall I place it?". A second one beside it would leave a yes with two meanings.
             if (freshPreview && /\?\s*$/.test(text) && !ASKS_TO_PLACE.test(text)) return;
+            const invented = text.includes('₹') ? inventedIn(text, amountsSoFar()) : [];
+            if (invented.length) {
+              console.warn(
+                `Genie: left out a sentence with ${invented.map(inr).join(' and ')}, which no tool had said`,
+              );
+              return;
+            }
             const add = spoken ? text : `${reply && !/\s$/.test(reply) ? ' ' : ''}${text.trimStart()}`;
             spoken += text;
             reply += add;
@@ -478,6 +493,19 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               : `Our menus don't list ${list(missing, 'or')}, so I can't check for it. Please ask the restaurant.`,
           );
         if (!reply && !pending) speak(fallback(steps, looked, hinglish));
+        // "That is over your limit" leaves people with nothing to answer.
+        if (!pending && limit != null && !/\?\s*$/.test(reply)) {
+          const { total } = changed() ? await viewCart(ctx, userId) : cart;
+          if (total > limit) {
+            if (!reply.includes(inr(total)))
+              speak(
+                hinglish
+                  ? `Tiffin ${inr(total)} ka hai, aapke ${inr(limit)} se ${inr(total - limit)} zyada.`
+                  : `Your tiffin comes to ${inr(total)}, which is ${inr(total - limit)} over your ${inr(limit)}.`,
+              );
+            speak(hinglish ? 'Phir bhi chahiye?' : 'Would you like it anyway?');
+          }
+        }
         // Nobody should have to say yes to something they were not told, least of all someone who is only listening.
         const preview =
           pending &&

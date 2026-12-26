@@ -43,7 +43,9 @@ export function aloud(say: (text: string) => void) {
     },
     /** The answer is complete, so the last sentence can go too. Returns what was really said. */
     finish() {
-      release(heard.length);
+      // Sometimes a small model stops after a word: "Every". That says nothing, so code answers instead.
+      const rest = heard.slice(said);
+      if (/[.?!।…]\s*$/.test(rest) || wordsOf(rest).length > 2) release(heard.length);
       return heard.slice(0, said);
     },
   };

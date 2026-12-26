@@ -6,7 +6,7 @@ Order food by talking to it, from our own app or from any assistant that speaks 
 
 **Status:** everything in the brief is built, including the bonuses.
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id and four eval failures
+- [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id and five eval failures
 - [PLAN.md](PLAN.md): the plan we worked from
 
 ## Run it
@@ -104,11 +104,11 @@ Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token
 
 - **The model can't order.** It gets seven of the eight tools. `place_order` is missing, and it never sees a confirmation id. When a preview is on screen and the user clearly says yes, code places the order.
 - **A yes is decided by code.** Take away the words that mean yes and the harmless words around them. If anything is left, it isn't a yes. "Yes, but make it two" is a change.
-- **"Yes" only answers the last question.** If Genie last asked "want something milder?", a yes doesn't order the food.
+- **"Yes" only answers the last question.** If Genie last asked "want something milder?", a yes doesn't order the food. When an order is on screen, code makes sure that "Shall I place it?" is the only question.
 - **Rules said in chat are caught by code too.** "I'm allergic to soy" is saved before the model sees the message. "Under 300" is applied to the preview even if the model forgets.
 - **You always hear what you are agreeing to.** If the model asks for a yes without naming the food, code adds it.
 - **Its notes stay private.** Small models sometimes recite their instructions. Text is released one sentence at a time, and code drops anything that reads like a note.
-- **Some things need no AI.** A yes to a preview, "make it two", "where's my order" and "cancel my order" can only mean one thing, so code answers them at once.
+- **Some things need no AI.** A yes or a plain no to a preview, "make it two", "where's my order" and "cancel my order" can only mean one thing, so code answers them at once.
 - **If the AI fails or goes silent halfway,** code finishes the turn from what is already done, so an order never stops between the tiffin and the question.
 
 **Models.** Gemini 3.5 Flash-Lite first, then Gemini 3.1 Flash-Lite, then Groq's gpt-oss-120b. When one runs out of free use, the next takes over in the same conversation. We chose Flash-Lite because the larger free Gemini models allow only about 20 requests a day, which is about three conversations.
@@ -131,15 +131,15 @@ The table is that same full run, from before the fixes and graded before prices 
 <!-- evals:genie -->
 | | 40 sample intents | Our own conversations |
 |---|---|---|
-| Task success | **40 of 40** (100%) | **34 of 34** (100%) |
+| Task success | **39 of 40** (98%) | **33 of 34** (97%) |
 | Constraint violations | 0 | 0 |
-| Tool calls per conversation | 4.2 | 4.6 |
+| Tool calls per conversation | 4.2 | 4.5 |
 | Tool calls per message | 1.5 | 1.7 |
-| AI calls per message | 1.4 | 1.5 |
-| Time to a full answer, p50 / p95 | 3.2 s / 8.7 s | 2.7 s / 9.6 s |
-| Cost | ₹0 on the free plan ($0.181 at paid prices) | ₹0 on the free plan ($0.155 at paid prices) |
+| AI calls per message | 1.4 | 1.4 |
+| Time to a full answer, p50 / p95 | 2.7 s / 7.1 s | 2.1 s / 5.4 s |
+| Cost | ₹0 on the free plan ($0.178 at paid prices) | ₹0 on the free plan ($0.154 at paid prices) |
 
-Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-26. Every message is in [evals/results/2026-12-26T0829-genie.json](evals/results/2026-12-26T0829-genie.json).
+Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-26. Every message is in [evals/results/2026-12-26T0852-genie.json](evals/results/2026-12-26T0852-genie.json). Not passed: 24 (did not say why it could not), C27 (named ₹282, which is no price here).
 <!-- /evals -->
 
 **A plain assistant on our MCP server, with none of Genie's instructions** (`npm run evals -- --outside`)

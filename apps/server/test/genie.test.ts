@@ -92,6 +92,45 @@ test('an answer arrives sentence by sentence, whole and in order', () => {
     assert.equal(isNote(fine), false, fine);
 });
 
+test('an answer that stops after a word is not an answer', async () => {
+  const out: string[] = [],
+    voice = aloud(text => out.push(text));
+  voice.hear('I packed a dosa. Every');
+  assert.equal(voice.finish(), 'I packed a dosa.');
+  assert.deepEqual(out, ['I packed a dosa.']);
+
+  const u = await user({ allergens: ['soy'], city: 'Bengaluru' });
+  ai.next({ use: [['search_restaurants', { cuisine: 'Chinese' }]] }, { say: 'Every' });
+  assert.match((await say(u, 'chinese food')).reply, /soy.*\?$/, 'code says why there is none, and offers something');
+});
+
+test('a price that no tool gave never reaches the user', async () => {
+  const u = await user(),
+    dish = await find(u, { query: 'chicken biryani' });
+  ai.next(
+    { use: [['add_to_cart', { dish_id: dish.dish_id, quantity: 2 }], ['preview_order']] },
+    { say: `I packed it for ₹${dish.price + 7}. It is ${inr(dish.price * 2)} for two. It is mild.` },
+  );
+  const { reply } = await say(u, 'two chicken biryani under 2500');
+  assert.ok(!reply.includes(inr(dish.price + 7)), reply);
+  assert.match(reply, new RegExp(`It is ${inr(dish.price * 2)} for two\\. It is mild\\..*Shall I place it for`));
+});
+
+test('over the limit, there is always something to say yes or no to', async () => {
+  const u = await user(),
+    dish = await find(u, { query: 'chicken biryani' });
+  ai.next(
+    { use: [['add_to_cart', { dish_id: dish.dish_id }], ['preview_order']] },
+    { say: `That comes to ${inr(dish.price)}, which is over your ₹150 limit.` },
+  );
+  const told = await say(u, 'chicken biryani under 150');
+  assert.match(told.reply, /over your ₹150 limit\. Would you like it anyway\?$/);
+  assert.equal(told.done.awaiting_yes, false);
+  ai.next({ use: [['preview_order', { max_total: dish.price }]] }, { say: 'Here is the biryani.' });
+  assert.match((await say(u, 'yes')).reply, /over the ₹150 you mentioned\. Shall I place it for ₹\d+\?$/);
+  assert.equal((await orders(u)).length, 0);
+});
+
 test('what the model thinks out loud never reaches the user', async () => {
   const u = await user();
   // Word for word what Gemini 3.5 Flash-Lite sent in our first real run.

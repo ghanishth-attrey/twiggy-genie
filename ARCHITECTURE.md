@@ -53,9 +53,9 @@ Asking is cheap in the last two cases. In the first it would only slow people do
 Code decides the parts that must not go wrong:
 
 - **What counts as a yes.** Remove the words that mean yes and the harmless ones around them. If anything is left, it isn't a yes. "Yes, but make it three" is a change.
-- **What a yes refers to.** If Genie's last question was "want something milder?", a yes doesn't order the food.
+- **What a yes refers to.** If Genie's last question was "want something milder?", a yes doesn't order the food. When an order is on screen, "Shall I place it?" is the only question. If the model asks another one beside it, code leaves that out.
 - **Rules said in chat.** "I'm allergic to soy" and "under 300" are read from the message by code and apply even if the model ignores them.
-- **What needs no model at all.** "Make it two" with one dish in the tiffin, "where's my order" and "cancel my order" can only mean one thing. Code answers them at once. Anything less exact goes to the model.
+- **What needs no model at all.** "Make it two" with one dish in the tiffin, a plain "no" to an order, "where's my order" and "cancel my order" can only mean one thing. Code answers them at once. Anything less exact goes to the model.
 
 ## Safety
 
@@ -111,7 +111,7 @@ The host shares `/j/CODE`. Friends need no account. A friend's name is cut down 
 - **Voice** uses the browser's own speech tools. Speech goes in and answers are read out, in English, Hindi and Hinglish. Whatever was heard stays on screen for a moment, so it can be corrected before it is sent.
 - **Built for** phones, keyboards, screen readers, reduced motion and dark mode. No UI library.
 
-## Evals, and four failures
+## Evals, and five failures
 
 `npm run evals` runs whole conversations. A scripted person asks, answers and says yes. The grader compares the cart and the orders with the raw dataset and shares no code with the server. It has its own tests, which feed it bad conversations and check that it objects.
 
@@ -130,6 +130,10 @@ The host shares `/j/CODE`. Friends need no account. A friend's name is cut down 
 **Failure four, which the grader also passed:** "how much would three vada pavs cost?" Genie answered "Three vada pavs cost ₹92". That is the price of one. Nothing was ordered, so nothing looked wrong to a grader that only compared orders.
 
 **What changed:** a search for several of a dish now gives the price for all of them, and each price the model reads says "each". The grader now traces every rupee amount in a reply back to a tool result, and checks that a question about three gets the price of three. We ran the same check over the ten full runs saved in `evals/results` that day: 838 amounts, none of them invented.
+
+**Failure five, a perfect score that wasn't:** on 26 December Genie passed 74 of 74. We read all the replies anyway and found three that should have failed. Two asked something else right before the question that takes the yes: "Would you prefer lighter street food options like vada pav instead? Shall I place it for ₹736?" A yes to that is unclear, at the one moment that must be clear. The third asked "Shall I place it?" again straight after "no, leave it".
+
+**What changed:** code now drops any other question from a reply that ends in "Shall I place it?", and answers a plain no by itself. The grader counts both as failures, which makes that run 71 of 74. It is still in [evals/results/2026-12-26T0829-genie.json](evals/results/2026-12-26T0829-genie.json). Reading also showed a fault in the eval itself. Its test clock stood still, so all messages of a conversation carried the same time and Genie was shown its own history backwards. The live site has a real clock and never had this, but every Genie run up to that one did.
 
 ## Choices we would revisit
 
