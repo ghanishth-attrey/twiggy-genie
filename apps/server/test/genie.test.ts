@@ -166,6 +166,17 @@ test('if a dish can not be added, the old cart is not checked as if it had chang
   assert.ok(dish);
 });
 
+test('"something less spicy": everyone who has to pick a milder dish can see how spicy the one in the cart is', async () => {
+  const u = await user(),
+    { dish } = await previewed(u, 1),
+    { spiceLevel } = t.ctx.catalogue.dish(dish.dish_id)!;
+  assert.equal((await u.must('view_cart')).items[0].spice_level, spiceLevel);
+  ai.next({ say: 'How mild should it be?' });
+  await say(u, 'could it be a bit gentler on the tongue');
+  const [note] = JSON.stringify(ai.seen.at(-1)!.messages.at(-1)).split('could it be');
+  assert.ok(note!.includes(`(${dish.dish_id})`) && note!.includes(`spice ${spiceLevel}/5`), note);
+});
+
 test('a yes with anything attached is a change, not an order', async () => {
   const u = await user(),
     { dish } = await previewed(u, 1);
