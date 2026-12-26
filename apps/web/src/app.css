@@ -515,6 +515,14 @@ h1 b {
   border-radius: 50%;
   background: var(--wall);
 }
+/* A tag nobody has written a name on: you can see the wall through it. */
+.tag.loose {
+  background: color-mix(in srgb, var(--tag) 26%, transparent);
+  color: var(--onwall);
+}
+.tag.loose u {
+  color: inherit;
+}
 .tag b {
   display: block;
   font-size: 18px;
@@ -742,6 +750,35 @@ h1 b {
   border-radius: 3px 3px 9px 9px;
   background: var(--steel);
   box-shadow: inset 0 -4px 0 #7f8692;
+}
+/* The owner's name, punched into the steel a letter at a time as they type it. */
+.base.named {
+  height: 38px;
+  display: grid;
+  place-items: center;
+  padding: 0 20px 4px;
+}
+.base span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: 700;
+  font-stretch: 112%;
+  letter-spacing: 0.08em;
+  color: #59606c;
+  text-shadow:
+    0 1px 0 #fff,
+    0 -1px 0 #3d434d;
+  animation: punch 0.18s var(--out);
+}
+@keyframes punch {
+  from {
+    transform: translateY(-2px) scale(1.06);
+    color: #20242b;
+  }
 }
 .clasp {
   position: absolute;
@@ -1262,11 +1299,146 @@ kbd {
   text-decoration-color: var(--say);
 }
 
-/* the start */
+/* whose page this is */
 .top nav {
   display: flex;
+  align-items: center;
   gap: 4px 18px;
 }
+.solid {
+  flex: none;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 11px;
+  background: var(--act);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+}
+.solid:hover {
+  background: var(--acthi);
+}
+.who {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  font-weight: 650;
+}
+.who:hover span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.who > span:last-child:not(.badge) {
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.badge {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  line-height: 1;
+  font-weight: 800;
+  color: #fff;
+  background: var(--act);
+  border: 4px solid #c3c8d0;
+  box-shadow:
+    inset 0 0 0 1px #0003,
+    0 0 0 1px #7f8692;
+}
+.badge.loose {
+  color: var(--soft);
+  background: none;
+  border: 2px dashed var(--soft);
+  box-shadow: none;
+}
+.badge svg {
+  width: 20px;
+  height: 20px;
+}
+.lent {
+  color: var(--soft);
+  font-size: 16px;
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+.hello > .lent {
+  margin-top: 20px;
+}
+.lent b {
+  color: var(--ink);
+}
+.lent > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  margin-top: 12px;
+}
+.owner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.owner p {
+  flex: 1;
+  color: var(--soft);
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.owner b {
+  display: block;
+  color: var(--ink);
+}
+.inner > .lent {
+  margin-top: 14px;
+}
+.doors {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 16px 0 18px;
+}
+.doors button {
+  min-height: 48px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 650;
+}
+.doors button:hover {
+  border-color: var(--ink);
+}
+.secret {
+  position: relative;
+}
+.secret .field {
+  padding-right: 74px;
+}
+.secret button {
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--soft);
+}
+.secret button:hover {
+  color: var(--ink);
+}
+
+/* the start */
 .top h1,
 .top nav button {
   white-space: nowrap;
@@ -1650,6 +1822,7 @@ div.tag {
   gap: 12px;
 }
 .inner h2 {
+  flex: 1;
   font-size: 29px;
   line-height: 1.1;
   font-weight: 750;
@@ -1860,6 +2033,7 @@ pre {
   transform: translateX(-50%);
   margin: 0;
   border: 0;
+  width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   background: var(--ink);
   color: var(--paper);
@@ -1868,6 +2042,141 @@ pre {
   font-weight: 550;
   line-height: 1.35;
   box-shadow: 0 10px 30px #0005;
+}
+
+/* the door: before anybody has logged in */
+.door .log {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  padding-bottom: 5vh;
+}
+.door .log > * {
+  width: 100%;
+  max-width: 680px;
+  flex: none;
+}
+.welcome.door .said {
+  font-size: clamp(36px, 4.7vw, 60px);
+  line-height: 1;
+  font-weight: 800;
+  font-stretch: 88%;
+}
+.door .reply {
+  font-size: 18px;
+}
+/* Pink is for ordering, so the way to an account stands out by its outline. */
+.top .solid {
+  background: none;
+  border: 2px solid var(--ink);
+  color: var(--ink);
+}
+.top .solid:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.door .bar {
+  margin-top: 24px;
+}
+.door .slot {
+  min-height: 72px;
+  padding: 9px;
+}
+.wish {
+  flex: 1;
+  align-self: center;
+  border: 0;
+  outline: 0;
+  background: none;
+  padding: 7px 6px 7px 14px;
+  font-size: clamp(19px, 2vw, 23px);
+  font-weight: 500;
+}
+.wish::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+.bar:is([data-phase="opening"], [data-phase="listening"]) .wish::placeholder {
+  color: #5a3a1c;
+}
+.tries {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin-top: 6px;
+}
+.tries button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  line-height: 1.25;
+  font-size: 16px;
+  font-weight: 600;
+  min-height: 64px;
+}
+.tries .bowl {
+  width: 64px;
+  flex: none;
+  transition: transform 0.35s var(--spring);
+}
+.tries button:hover .bowl {
+  transform: rotate(-14deg) scale(1.05);
+}
+.tries button:hover span {
+  text-decoration: underline;
+  text-decoration-color: var(--say);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin-top: 26px;
+  padding-top: 8px;
+  border-top: 2px solid var(--line);
+}
+.ways p {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--soft);
+}
+.go.plain {
+  background: none;
+  color: var(--ink);
+  border: 3px solid var(--ink);
+}
+.go.plain:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+/* The rules are a long page. The way on stays in reach from its first line. */
+.welcome .long > .go {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  box-shadow:
+    0 0 0 10px var(--paper),
+    0 30px 0 10px var(--paper);
+}
+.welcome .long > .under {
+  position: relative;
+  z-index: 3;
+}
+.nameplate {
+  display: none;
+}
+.wished {
+  color: var(--soft);
+  margin-bottom: 10px;
+}
+.wished b {
+  color: var(--ink);
+}
+.wished .link {
+  margin-left: 12px;
 }
 
 /* first visit and friends */
@@ -1972,6 +2281,14 @@ pre {
     padding-top: 4vh;
     padding-bottom: 20px;
   }
+  /* The tiffin is out of sight here, so what makes a guest's visit different comes before the food. */
+  .hello > .lent {
+    order: 1;
+    margin: 0 0 6px;
+  }
+  .hello:has(> .lent) > :is(.ideas, .hints) {
+    order: 2;
+  }
   .greet p {
     font-size: 16px;
   }
@@ -1991,9 +2308,15 @@ pre {
   .ideas .bowl {
     width: 72px;
   }
-  .welcome {
-    height: auto;
-    min-height: 100dvh;
+  .nameplate {
+    display: block;
+    margin-top: 18px;
+  }
+  .nameplate .base {
+    height: 46px;
+    margin: 0;
+    display: grid;
+    place-items: center;
   }
   .welcome ~ .stage {
     display: none;
@@ -2007,6 +2330,10 @@ pre {
   .top {
     padding-block: 6px;
   }
+  .door .log {
+    justify-content: start;
+    padding-top: 3vh;
+  }
   .scene {
     padding-top: 190px;
   }
@@ -2014,7 +2341,27 @@ pre {
     width: min(392px, 70%);
   }
 }
+/* A guest gets the two ways in first. The rest is one tap away, in the profile. */
+@media (max-width: 1060px) {
+  .visiting .more-of-it {
+    display: none;
+  }
+}
 @media (max-width: 560px) {
+  .who > span:last-child:not(.badge) {
+    display: none;
+  }
+  .solid {
+    padding: 0 14px;
+  }
+  .tries {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .ways {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
   .ideas {
     grid-template-columns: 1fr;
     gap: 12px;
@@ -2074,6 +2421,12 @@ pre {
   }
   .dish > :not(.bowl) {
     grid-column: 2;
+  }
+}
+/* Log in is also in the sign-up sheet and the profile. */
+@media (max-width: 350px) {
+  .visiting .quiet {
+    display: none;
   }
 }
 @media (max-height: 760px) and (min-width: 861px) {

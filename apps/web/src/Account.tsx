@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, Refused } from './api.ts';
+import { day } from './format.ts';
 import { Sheet } from './parts.tsx';
-import { copy, keepAccount, set, signOut, toast, useApp } from './store.ts';
+import { copy, deleteAccount, keepAccount, set, signIn, signOut, toast, useApp } from './store.ts';
 
 /** Who may use this account: assistants, passwords, and turning a trial into an account. */
 interface Connection {
@@ -14,8 +15,6 @@ interface Key {
   label: string | null;
   expires_at: string;
 }
-const day = (date: string) =>
-  new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const Copied = ({ value, what }: { value: string; what: string }) => (
   <div className="copy">
     <input readOnly className="field" value={value} aria-label={what} onFocus={e => e.target.select()} />
@@ -155,7 +154,7 @@ export function AccountSheet() {
       </p>
     );
   return (
-    <Sheet title="Your account">
+    <Sheet title="Password and account" back>
       <p>
         You are logged in as <b>{email}</b>.
       </p>
@@ -207,14 +206,7 @@ export function AccountSheet() {
       </div>
       <details className="more">
         <summary>Delete my account</summary>
-        <form
-          onSubmit={e =>
-            void send('delete', e, async f => {
-              await api('/me', { method: 'DELETE', body: { password: f.get('password') } });
-              location.assign('/');
-            })
-          }
-        >
+        <form onSubmit={e => void send('delete', e, f => deleteAccount(String(f.get('password'))))}>
           <p>This removes your rules, tiffin, orders, chats and connected assistants. It can't be undone.</p>
           <label className="line" htmlFor="sure">
             Your password
@@ -240,24 +232,68 @@ export function AccountSheet() {
 
 /* ---------- signing up and logging in ---------- */
 export function KeepSheet() {
+  const { name, guest_until } = useApp(s => s.user),
+    { address, city } = useApp(s => s.profile);
   return (
-    <Sheet title="Keep this account">
-      <p>Your rules, tiffin and past orders stay as they are. Without this they are deleted after 7 days.</p>
-      <AccountForm button="Sign up" onSend={keepAccount} />
+    <Sheet title="Put your name on it">
+      <p>
+        Your rules, tiffin and past orders stay as they are.
+        {guest_until && ` Without an account they are deleted on ${day(guest_until)}.`}
+      </p>
+      <AccountForm
+        button="Create my account"
+        name={name === 'Guest' ? '' : name}
+        address={{ city, value: address }}
+        onSend={keepAccount}
+      />
+      <button className="quiet" onClick={() => set({ dialog: 'login' })}>
+        I already have an account
+      </button>
     </Sheet>
   );
+}
+/** For a guest who has an account after all. */
+export function LoginSheet() {
+  const packed = useApp(s => s.cart.items.length > 0);
+  return (
+    <Sheet title="Log in">
+      <p>
+        This opens your own tiffin, rules and past orders.
+        {packed && ' What you packed as a guest stays behind. To keep it, sign up instead.'}
+      </p>
+      <AccountForm login button="Log in" onSend={b => signIn('login', b)} />
+      <button className="quiet" onClick={() => set({ dialog: 'keep' })}>
+        I need an account
+      </button>
+    </Sheet>
+  );
+}
+export interface Credentials {
+  name?: string;
+  email: string;
+  password: string;
+  address?: string;
 }
 export function AccountForm({
   button,
   onSend,
   login,
+  name,
+  onName,
+  address,
 }: {
   button: string;
-  onSend: (body: { name?: string; email: string; password: string }) => Promise<void>;
+  onSend: (body: Credentials) => Promise<void>;
   login?: boolean;
+  name?: string;
+  /** Hears the name as it is typed, so it can appear on the tiffin. */
+  onName?: (name: string) => void;
+  /** Asked for here when it has not been asked for before. */
+  address?: { city: string; value: string };
 }) {
   const [problem, setProblem] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [shown, setShown] = useState(false);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget),
@@ -265,7 +301,12 @@ export function AccountForm({
     setBusy(true);
     setProblem('');
     try {
-      await onSend({ ...(!login && { name: value('name') }), email: value('email'), password: value('password') });
+      await onSend({
+        ...(!login && { name: value('name') }),
+        ...(address && { address: value('address') }),
+        email: value('email'),
+        password: value('password'),
+      });
     } catch (error) {
       setProblem(error instanceof Refused ? error.message : 'Something went wrong. Please try again.');
     } finally {
@@ -279,7 +320,16 @@ export function AccountForm({
           <label className="line" htmlFor="name">
             First name
           </label>
-          <input id="name" name="name" className="field" autoComplete="given-name" maxLength={80} required />
+          <input
+            id="name"
+            name="name"
+            className="field"
+            autoComplete="given-name"
+            maxLength={80}
+            required
+            defaultValue={name}
+            onChange={e => onName?.(e.target.value)}
+          />
         </>
       )}
       <label className="line" htmlFor="email">
@@ -289,24 +339,46 @@ export function AccountForm({
       <label className="line" htmlFor="password">
         Password
       </label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        className="field"
-        autoComplete={login ? 'current-password' : 'new-password'}
-        minLength={login ? 1 : 10}
-        maxLength={200}
-        required
-      />
+      <div className="secret">
+        <input
+          id="password"
+          name="password"
+          type={shown ? 'text' : 'password'}
+          className="field"
+          autoComplete={login ? 'current-password' : 'new-password'}
+          minLength={login ? 1 : 10}
+          maxLength={200}
+          required
+        />
+        <button type="button" aria-pressed={shown} onClick={() => setShown(!shown)}>
+          {shown ? 'Hide' : 'Show'}
+          <span className="sr"> password</span>
+        </button>
+      </div>
       {!login && <p className="hint">At least 10 characters.</p>}
+      {address && (
+        <>
+          <label className="line" htmlFor="address">
+            Address in {address.city}
+          </label>
+          <input
+            id="address"
+            name="address"
+            className="field"
+            autoComplete="street-address"
+            maxLength={200}
+            required
+            defaultValue={address.value}
+          />
+        </>
+      )}
       {problem && (
         <p className="problem" role="alert">
           {problem}
         </p>
       )}
       <button className="go" disabled={busy}>
-        {button}
+        {!busy ? button : login ? 'Opening your tiffin' : 'Engraving your name'}
       </button>
     </form>
   );

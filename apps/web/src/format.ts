@@ -15,6 +15,9 @@ export const ALLERGENS = {
   fish: 'Fish',
 } as const;
 export const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'] as const;
+export const day = (date: string) => new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' });
+/** What goes on the tiffin: one short name, as people have it engraved. */
+export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
 export const HEAT = ['No heat', 'Mild', 'Gentle heat', 'Medium hot', 'Hot', 'Very hot'];
 export const allergen = (key: string) => (ALLERGENS[key as keyof typeof ALLERGENS] ?? key).toLowerCase();
 export const STAGES = {

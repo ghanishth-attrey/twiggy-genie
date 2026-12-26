@@ -111,7 +111,11 @@ export function Connect({ signedIn }: { signedIn: boolean }) {
           )}
         </div>
       </main>
-      <ClosedTiffin title="Your rules go with it" rules={signedIn ? rulesFrom(profile) : undefined} />
+      <ClosedTiffin
+        title="Your rules go with it"
+        rules={signedIn ? rulesFrom(profile) : undefined}
+        name={signedIn && user.email ? user.name : ''}
+      />
     </>
   );
 }

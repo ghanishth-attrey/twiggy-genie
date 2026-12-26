@@ -82,8 +82,11 @@ export async function startTrial(ctx: Ctx, profile: Record<string, unknown>) {
   const userId = await createUser(ctx, { name: 'Guest', isEval: true }, parseProfile(profile));
   return { userId, ...(await issueToken(ctx, userId, 'session', { hours: config.evalTokenDays * 24 })) };
 }
-/** Friends need to know who is ordering, so a trial account can be given a name. */
-export const nameTrial = async (ctx: Ctx, userId: string, name: string) => {
+/** The name on the tiffin, which friends see too. */
+export const rename = (ctx: Ctx, userId: string, name: string) =>
+  ctx.db.update(s.users).set({ name }).where(eq(s.users.id, userId));
+/** A guest gives a name when they first share a link. An account already has one, and only its profile can change it. */
+export const nameGuest = async (ctx: Ctx, userId: string, name: string) => {
   if (name.trim())
     await ctx.db
       .update(s.users)
@@ -208,8 +211,15 @@ export async function updateProfile(ctx: Ctx, userId: string, raw: Record<string
 }
 export async function getUser(ctx: Ctx, userId: string) {
   const [u] = await ctx.db
-    .select({ name: s.users.name, email: s.users.email })
+    .select({ name: s.users.name, email: s.users.email, since: s.users.createdAt })
     .from(s.users)
     .where(eq(s.users.id, userId));
-  return u;
+  return (
+    u && {
+      name: u.name,
+      email: u.email,
+      /** The day a guest and everything of theirs is deleted. Null for an account. */
+      guest_until: u.email === null ? new Date(u.since.getTime() + config.evalTokenDays * 86_400_000) : null,
+    }
+  );
 }

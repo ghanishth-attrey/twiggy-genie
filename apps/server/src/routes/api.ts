@@ -119,6 +119,9 @@ export function createApi(ctx: Ctx, genie: Genie) {
     account: { userId: string; token: string; expiresAt: Date },
     status: 200 | 201,
   ) => {
+    // Whoever was signed in here before, a guest or another account, is signed out for good and not only forgotten.
+    const before = getCookie(c, COOKIE);
+    if (before) await accounts.revokeToken(ctx, before);
     setCookie(c, COOKIE, account.token, {
       httpOnly: true,
       secure: config.production,
@@ -248,17 +251,15 @@ export function createApi(ctx: Ctx, genie: Genie) {
   });
   const me = (c: Context<Env>) => c.get('caller').userId;
 
-  api.post('/auth/keep', ownerOnly, async c =>
-    signedIn(
-      c,
-      await accounts.keepTrial(
-        ctx,
-        me(c),
-        parse(credentials.extend({ name: z.string().max(80).optional() }), await body(c)),
-      ),
-      200,
-    ),
-  );
+  api.post('/auth/keep', ownerOnly, async c => {
+    const { address, ...input } = parse(
+      credentials.extend({ name: z.string().max(80).optional(), address: z.string().max(200).optional() }),
+      await body(c),
+    );
+    const account = await accounts.keepTrial(ctx, me(c), input);
+    if (address) await accounts.updateProfile(ctx, me(c), { address });
+    return signedIn(c, account, 200);
+  });
   api.post('/auth/password', ownerOnly, async c => {
     limits.password(me(c));
     const input = parse(z.object({ current: z.string().max(200), password: z.string().max(200) }), await body(c));
@@ -288,9 +289,13 @@ export function createApi(ctx: Ctx, genie: Genie) {
       profile: await accounts.getProfile(ctx, me(c)),
     });
   });
-  api.put('/me/profile', ownerOnly, async c =>
-    c.json({ profile: await accounts.updateProfile(ctx, me(c), await body(c)) }),
-  );
+  api.put('/me/profile', ownerOnly, async c => {
+    const { name, ...rules } = await body(c),
+      called = parse(z.string().trim().min(1).max(80).optional(), name),
+      profile = await accounts.updateProfile(ctx, me(c), rules);
+    if (called) await accounts.rename(ctx, me(c), called);
+    return c.json({ profile, user: await accounts.getUser(ctx, me(c)) });
+  });
 
   api.get('/tokens', ownerOnly, async c => c.json({ tokens: await accounts.listTokens(ctx, me(c)) }));
   api.post('/tokens', ownerOnly, async c => {
@@ -389,7 +394,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
       }),
       await body(c),
     );
-    if (input.name) await accounts.nameTrial(ctx, me(c), input.name);
+    if (input.name) await accounts.nameGuest(ctx, me(c), input.name);
     return c.json(
       { group: await groups.openGroup(ctx, me(c), { restaurantId: input.restaurant_id, hostRules: input.host_rules }) },
       201,

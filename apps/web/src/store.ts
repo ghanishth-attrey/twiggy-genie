@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { api, DROPPED, DROPPED_CODE, type Json, Refused, stream } from './api.ts';
-import { clink, list, still, toYou } from './format.ts';
+import { clink, firstName, list, still, toYou } from './format.ts';
 import type {
   Cart,
   Dish,
@@ -40,10 +40,10 @@ export interface State {
   /** The last message was spoken, so the reply is spoken too. */
   aloud: boolean;
   draft: string;
-  /** Has an account, so the first screen opens on "Log in". */
+  /** Someone logged in from this browser before, so the first screen opens on "Log in". */
   member: boolean;
 }
-export type Dialog = 'account' | 'rules' | 'friends' | 'connect' | 'orders' | 'keep' | 'menu';
+export type Dialog = 'account' | 'profile' | 'friends' | 'connect' | 'orders' | 'keep' | 'login' | 'menu';
 
 const EMPTY: Cart = {
   message: '',
@@ -56,26 +56,31 @@ const EMPTY: Cart = {
   warnings: [],
   version: -1,
 };
-let state: State = {
-  stage: 'loading',
-  genie: true,
-  user: { name: '', email: null },
-  profile: undefined as unknown as Profile,
+/** What belongs to one person. It goes when they do, before the next one's arrives. */
+const NOBODY = {
   cart: EMPTY,
   preview: null,
   order: null,
   group: null,
   turns: [],
   busy: false,
+  aloud: false,
   moment: null,
-  sound: localStorage.getItem('twiggy-sound') === 'on',
   dialog: null,
   tiffinUp: false,
   menu: null,
-  toast: '',
-  aloud: false,
   draft: '',
-  member: false,
+} satisfies Partial<State>;
+const MEMBER = 'twiggy-member';
+let state: State = {
+  ...NOBODY,
+  stage: 'loading',
+  genie: true,
+  user: { name: '', email: null, guest_until: null },
+  profile: undefined as unknown as Profile,
+  sound: localStorage.getItem('twiggy-sound') === 'on',
+  toast: '',
+  member: localStorage.getItem(MEMBER) === 'yes',
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -154,6 +159,7 @@ function openPreview(chat: Chat, cart: Cart): State['preview'] {
   return kept &&
     kept.confirmation_id === chat.confirmation_id &&
     Date.parse(kept.expires_at) > Date.now() &&
+    kept.address === state.profile.address &&
     signature(kept) === signature(cart)
     ? { ...kept, signature: signature(kept) }
     : null;
@@ -161,9 +167,11 @@ function openPreview(chat: Chat, cart: Cart): State['preview'] {
 const pause = (ms: number) => new Promise<void>(done => window.setTimeout(done, ms));
 /** Genie finishes its work even when the line drops. So the answer is fetched, never asked for twice: that could pack a dish twice. */
 async function pickUp(id: string, message: string): Promise<string | undefined> {
+  const mine = visit;
   for (const until = Date.now() + 90_000; Date.now() < until; await pause(1500)) {
     const chat = await api<Chat>('/chat').catch(() => undefined),
       last = chat?.turns.at(-1);
+    if (mine !== visit) return undefined;
     if (last && last.id !== newest && last.text === message) {
       const cart = await api<Cart>('/cart').catch(() => undefined);
       newest = last.id;
@@ -184,6 +192,7 @@ export async function arrive() {
       api<{ user: User; profile: Profile }>('/me'),
       api<{ genie: boolean }>('/health'),
     ]);
+    if (user.email) localStorage.setItem(MEMBER, 'yes');
     set({ user, profile, genie: health.genie });
     const [cart, chat] = await Promise.all([api<Cart>('/cart'), api<Chat>('/chat')]);
     const turns = chat.turns.map(t =>
@@ -197,53 +206,77 @@ export async function arrive() {
       // the page was reloaded in the middle of an answer
       const turn = newTurn(chat.working, { working: true });
       set({ turns: [...turns, turn], busy: true });
+      const mine = visit;
       void pickUp(turn.id, chat.working).then(reply => {
+        if (mine !== visit) return;
         patchTurn(turn.id, () => ({ working: false, ...(reply === undefined && { problem: DROPPED }) }));
         set({ busy: false });
       });
     }
   } catch (error) {
-    set({ stage: error instanceof Refused && error.status === 401 ? 'out' : 'unreachable' });
+    set({
+      stage: error instanceof Refused && error.status === 401 ? 'out' : 'unreachable',
+      member: localStorage.getItem(MEMBER) === 'yes',
+    });
   }
 }
-function signedOut(expired = false) {
-  const member = !!state.user.email;
+/** Goes up when the page changes hands. An answer still on its way to the last person is then dropped. */
+let visit = 0;
+/** Clears the last person off the page, so nothing of theirs can show under somebody else's name. */
+function putAway(stage: State['stage']) {
+  visit++;
   live?.close();
   heard.clear();
   voice.quiet();
-  set({
-    stage: 'out',
-    member,
-    turns: [],
-    cart: EMPTY,
-    preview: null,
-    order: null,
-    group: null,
-    dialog: null,
-    moment: null,
-    draft: '',
-    toast: '',
-  });
+  set({ ...NOBODY, stage });
+}
+/** Every tab shares one cookie. When it changes hands in one tab, the others must not go on showing the last person. */
+const tabs = 'BroadcastChannel' in globalThis ? new BroadcastChannel('twiggy') : undefined;
+const tellTabs = () => tabs?.postMessage('someone else');
+tabs?.addEventListener('message', () => {
+  if (state.stage === 'loading') return;
+  putAway('loading');
+  void arrive();
+});
+function signedOut(expired = false) {
+  const { email, name } = state.user,
+    asGuest = !email && state.stage === 'in';
+  putAway('out');
   if (expired)
     toast(
-      member
-        ? 'Your session ended. Log in to carry on. Your tiffin is safe.'
-        : 'Your trial ended. Start again whenever you like.',
+      asGuest
+        ? 'Your time as a guest ended. Start again whenever you like.'
+        : 'Your session ended. Log in to carry on. Your tiffin is safe.',
     );
+  else toast(asGuest ? 'You left. Nothing was kept.' : `Logged out. See you soon, ${firstName(name)}.`);
+  set({ member: !asGuest || state.member, user: { name: '', email: null, guest_until: null } });
 }
 export async function signIn(path: 'signup' | 'login' | 'trial', body: object) {
   await api(`/auth/${path}`, { body });
-  set({ stage: 'loading' });
+  putAway('loading');
+  tellTabs();
   await arrive();
+  if (path === 'login' && state.stage === 'in') toast(`Welcome back, ${firstName(state.user.name)}.`);
 }
-export async function keepAccount(body: object) {
-  const { user } = await api<{ user: User }>('/auth/keep', { body });
-  set({ user, dialog: null });
-  toast('Saved. Your rules, tiffin and past orders are yours now.');
+/** A guest signs up. Nothing on the page changes hands: the tiffin only gets a name. */
+export async function keepAccount(body: { address?: string }) {
+  const { user, profile } = await api<{ user: User; profile: Profile }>('/auth/keep', { body });
+  localStorage.setItem(MEMBER, 'yes');
+  // A code is painted for one address, so a new address needs a new one.
+  set({ user, profile, dialog: null, ...(profile.address !== state.profile.address && { preview: null }) });
+  tellTabs();
+  toast(`Saved, ${firstName(user.name)}. Your rules, tiffin and past orders are yours now.`);
 }
 export async function signOut(everywhere = false) {
-  await attempt(() => api('/auth/logout', { body: { everywhere } }));
+  if ((await attempt(() => api('/auth/logout', { body: { everywhere } }))) === undefined) return;
   signedOut();
+  tellTabs();
+}
+export async function deleteAccount(password: string) {
+  await api('/me', { method: 'DELETE', body: { password } });
+  localStorage.removeItem(MEMBER);
+  tellTabs();
+  location.assign('/');
 }
 export const copy = async (text: string, what: string) => {
   try {
@@ -336,20 +369,26 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
   if (!message || state.busy) return;
   voice.quiet(); // a tapped button answers for you, so the microphone closes
   const turn = newTurn(message, { working: true }),
+    mine = visit,
     first = !state.turns.length;
   set({ busy: true }); // at once, or a second Enter would send the first message twice
-  const begin = () =>
-    set({
-      turns: [...state.turns, turn],
-      aloud: !!options.aloud,
-      draft: '',
-      tiffinUp: false,
-      dialog: null,
-    });
+  const begin = () => {
+    if (mine === visit)
+      set({
+        turns: [...state.turns, turn],
+        aloud: !!options.aloud,
+        draft: '',
+        tiffinUp: false,
+        dialog: null,
+      });
+  };
   // The bar's move to the foot of the page begins a frame later, and an answer can be quicker than that.
-  if (first && document.startViewTransition && !still())
-    await document.startViewTransition(() => flushSync(begin)).updateCallbackDone;
-  else begin();
+  if (first && document.startViewTransition && !still() && !document.hidden) {
+    const move = document.startViewTransition(() => flushSync(begin));
+    move.ready.catch(() => {}); // the page was hidden meanwhile, so nobody saw the move
+    await move.updateCallbackDone;
+  } else begin();
+  if (mine !== visit) return;
   void api<Look>(`/look?q=${encodeURIComponent(message)}`)
     .then(({ spans }) => patchTurn(turn.id, () => ({ spans })))
     .catch(() => {});
@@ -362,6 +401,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
       '/chat',
       { message, ...(options.confirmationId && { confirmation_id: options.confirmationId }) },
       (event, data) => {
+        if (mine !== visit) return;
         switch (event) {
           case 'step':
             change(t => ({ steps: [...t.steps, data], waiting: undefined }));
@@ -405,6 +445,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
     );
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
+    if (mine !== visit) return;
     if (error.status === 401) return signedOut(true);
     const kept = error.code === DROPPED_CODE ? await pickUp(turn.id, message) : undefined;
     if (kept === undefined) change(() => ({ problem: error.message }));
@@ -413,9 +454,12 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
       expects = /\?\s*$/.test(kept);
     }
   } finally {
-    change(() => ({ working: false, waiting: undefined }));
-    set({ busy: false });
+    if (mine === visit) {
+      change(() => ({ working: false, waiting: undefined }));
+      set({ busy: false });
+    }
   }
+  if (mine !== visit) return;
   // A spoken question gets a spoken answer, and if Genie asked something, it listens for the reply.
   if (options.aloud && reply)
     voice.say(reply, () => {
@@ -535,9 +579,11 @@ export async function again(order: Order) {
 
 /* ---------- rules, menus, friends ---------- */
 export async function saveRules(rules: object) {
-  const saved = await attempt(() => api<{ profile: Profile }>('/me/profile', { method: 'PUT', body: rules }));
+  const saved = await attempt(() =>
+    api<{ profile: Profile; user: User }>('/me/profile', { method: 'PUT', body: rules }),
+  );
   if (!saved) return;
-  set({ profile: saved.profile, dialog: null });
+  set({ profile: saved.profile, user: saved.user, dialog: null });
   const cart = await attempt(() => api<Cart>('/cart'));
   if (cart) {
     set({ preview: null });
@@ -547,6 +593,7 @@ export async function saveRules(rules: object) {
     toast(
       `Our menus don't list ${list(saved.profile.unverifiedAllergens, 'or')}, so Genie will remind you to ask the restaurant.`,
     );
+  else toast('Saved. Genie uses this from now on.');
   void refreshMoment();
 }
 export async function openMenu(restaurantId: string) {

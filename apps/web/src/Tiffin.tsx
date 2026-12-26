@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { topColour } from './bowls.ts';
-import { allergen, count, DIETS, inr, list, STAGES, toYou } from './format.ts';
+import { allergen, count, DIETS, day, firstName, inr, list, STAGES, toYou } from './format.ts';
 import {
   ask,
   cancel,
@@ -16,6 +16,7 @@ import {
   useApp,
 } from './store.ts';
 import type { Cart } from './types.ts';
+import { Base } from './Welcome.tsx';
 
 /** The cart is a tiffin carrier. Checking the order lowers the lid and paints its code; any change wipes the code. */
 const BANDS = [
@@ -36,6 +37,7 @@ export function Tiffin() {
     up = useApp(s => s.tiffinUp),
     group = useApp(s => s.group),
     busy = useApp(s => s.busy),
+    owner = useApp(s => (s.user.email ? s.user.name : '')),
     sound = useApp(s => s.sound);
   const packing = cart.items.length > 0 || !order,
     items = packing ? cart.items : order.items,
@@ -171,7 +173,7 @@ export function Tiffin() {
               </div>
             )}
           </div>
-          <div className="base" />
+          <Base name={owner} />
         </div>
       </div>
       <div className="bill">
@@ -193,16 +195,16 @@ export function Tiffin() {
 
 function Tag() {
   const p = useApp(s => s.profile),
-    name = useApp(s => s.user.name),
+    { name, email, guest_until } = useApp(s => s.user),
     avoid = [...p.allergens.map(allergen), ...p.unverifiedAllergens];
   return (
     <button
-      className="tag"
+      className={email ? 'tag' : 'tag loose'}
       aria-haspopup="dialog"
-      aria-label={`Your rules: ${DIETS[p.diet]}${avoid.length ? `, no ${list(avoid, 'or')}` : ''}, ${p.city}. Edit`}
-      onClick={() => set({ dialog: 'rules' })}
+      aria-label={`${email ? 'Your' : 'Guest'} profile: ${DIETS[p.diet]}${avoid.length ? `, no ${list(avoid, 'or')}` : ''}, ${p.city}. Edit`}
+      onClick={() => set({ dialog: 'profile' })}
     >
-      <b>{name.split(' ')[0]}</b>
+      <b>{firstName(name)}</b>
       {p.diet === 'nonveg' ? 'Eats everything' : DIETS[p.diet]}
       {avoid.length > 0 && (
         <>
@@ -213,6 +215,12 @@ function Tag() {
       <br />
       {p.city}
       {p.budget !== null && `, under ${inr(p.budget)}`}
+      {guest_until && (
+        <>
+          <br />
+          Kept until {day(guest_until)}
+        </>
+      )}
       <br />
       <u>Edit</u>
     </button>
@@ -296,7 +304,15 @@ function Bill({ ready, onPlace }: { ready: boolean; onPlace: () => void }) {
           )}
           {preview ? (
             <>
-              To {preview.address}. This code works once, for exactly this tiffin. <Left until={preview.expires_at} />
+              To{' '}
+              <button
+                className="place"
+                aria-label={`To ${preview.address}. Change it`}
+                onClick={() => set({ dialog: 'profile' })}
+              >
+                {preview.address}
+              </button>
+              . This code works once, for exactly this tiffin. <Left until={preview.expires_at} />
             </>
           ) : (
             <>
@@ -338,6 +354,7 @@ function Left({ until, bar }: { until: string; bar?: boolean }) {
 
 function Route() {
   const order = useApp(s => s.order)!,
+    guest = useApp(s => !s.user.email),
     stages = Object.keys(STAGES),
     at = stages.indexOf(order.status);
   if (order.status === 'CANCELLED')
@@ -367,6 +384,11 @@ function Route() {
       <p className="fine">
         <b>{inr(order.total)}</b> from {order.restaurant_name} to {order.address}. Sped up for this demo.
       </p>
+      {guest && (
+        <button className="quiet" onClick={() => set({ dialog: 'keep' })}>
+          Sign up, and Genie remembers this one
+        </button>
+      )}
       {order.can_cancel && (
         <button className="quiet" onClick={() => void cancel()}>
           Cancel order

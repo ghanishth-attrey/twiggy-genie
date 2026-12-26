@@ -100,6 +100,92 @@ test('someone can sign out everywhere, and delete the account with everything in
   assert.equal((await erase({}, trial.cookie)).status, 200, 'a trial has no password to ask for');
 });
 
+test('a guest sees until when it is all kept, and signing up keeps the lot under a name and an address', async () => {
+  const guest = await api('/auth/trial', 'POST', { diet: 'veg', city: 'Delhi' }),
+    { user } = (await api('/me', 'GET', undefined, guest.cookie)).body;
+  assert.equal(user.email, null);
+  assert.ok(Math.abs(Date.parse(user.guest_until) - t.clock.ms - 7 * DAY) < 60_000);
+  const { restaurants } = (await api('/restaurants?query=paneer', 'GET', undefined, guest.cookie)).body;
+  await api('/cart/items', 'POST', { dish_id: restaurants[0].dishes[0].dish_id }, guest.cookie);
+
+  const taken = await member(),
+    keep = (email: string) =>
+      api(
+        '/auth/keep',
+        'POST',
+        { name: 'Gita Rao', email, password: taken.password, address: '4 Hill Road' },
+        guest.cookie,
+      );
+  assert.equal((await keep(taken.email)).status, 409);
+  const kept = await keep(`gita.${Date.now()}@example.com`);
+  assert.equal(kept.status, 200);
+  assert.deepEqual(
+    [kept.body.user.name, kept.body.user.guest_until, kept.body.profile.address, kept.body.profile.city],
+    ['Gita Rao', null, '4 Hill Road', 'Delhi'],
+  );
+  assert.equal((await api('/cart', 'GET', undefined, kept.cookie)).body.item_count, 1);
+  assert.equal((await api('/me', 'GET', undefined, guest.cookie)).status, 401, "the guest's cookie opens nothing now");
+});
+
+test('the name on the tiffin can be changed, by its owner only', async () => {
+  const u = await member(),
+    save = (body: object) => api('/me/profile', 'PUT', body, u.cookie);
+  assert.equal((await save({ name: '  Asha Rao ', address: '9 New Street' })).body.user.name, 'Asha Rao');
+  assert.equal((await save({ budget: 700 })).body.user.name, 'Asha Rao', 'left alone when it is not sent');
+  for (const name of ['', '   ', 'x'.repeat(81), { first: 'Asha' }]) assert.equal((await save({ name })).status, 400);
+  const { user, profile: now } = (await api('/me', 'GET', undefined, u.cookie)).body;
+  assert.deepEqual([user.name, now.address, now.budget], ['Asha Rao', '9 New Street', 700]);
+});
+
+test('logging in on a browser signs out whoever was there, and leaves their things alone', async () => {
+  const [asha, bilal] = [await member(), await member()],
+    login = await api('/auth/login', 'POST', { email: bilal.email, password: bilal.password }, asha.cookie);
+  assert.equal(login.body.user.email, bilal.email);
+  assert.equal((await api('/me', 'GET', undefined, asha.cookie)).status, 401);
+  assert.equal((await api('/me', 'GET', undefined, bilal.cookie)).status, 200, 'his other browser stays in');
+  const wrong = await api('/auth/login', 'POST', { email: asha.email, password: 'not her password' }, login.cookie);
+  assert.equal(wrong.status, 401);
+  assert.equal((await api('/me', 'GET', undefined, login.cookie)).status, 200, 'a wrong password signs nobody out');
+  assert.equal((await asha.again()).status, 200);
+});
+
+test('nobody can see, use or cancel what belongs to somebody else', async () => {
+  const [asha, bilal] = [await member(), await member()];
+  const { restaurants } = (await api('/restaurants?query=paneer', 'GET', undefined, asha.cookie)).body,
+    dish_id = restaurants[0].dishes[0].dish_id;
+  await api('/cart/items', 'POST', { dish_id }, asha.cookie);
+  const { confirmation_id } = (await api('/orders/preview', 'POST', {}, asha.cookie)).body;
+  assert.ok((await api('/orders', 'POST', { confirmation_id }, bilal.cookie)).status >= 400, 'her preview is not his');
+  const placed = await api('/orders', 'POST', { confirmation_id }, asha.cookie);
+  assert.equal(placed.status, 201);
+  const path = `/orders/${placed.body.order_id}`;
+  assert.equal((await api(path, 'GET', undefined, bilal.cookie)).status, 404);
+  assert.equal((await api(`${path}/cancel`, 'POST', {}, bilal.cookie)).status, 404);
+  assert.equal((await api('/orders', 'GET', undefined, bilal.cookie)).body.orders.length, 0);
+  await api('/cart/items', 'POST', { dish_id, user_id: (await userOf(asha.email)).id }, bilal.cookie);
+  assert.equal(
+    (await api('/cart', 'GET', undefined, asha.cookie)).body.item_count,
+    0,
+    'a name in the request means nothing',
+  );
+  assert.equal((await api(path, 'GET', undefined, asha.cookie)).body.status, 'PLACED');
+  for (const [where, method] of [
+    ['/me', 'GET'],
+    ['/cart', 'GET'],
+    ['/orders', 'GET'],
+    [path, 'GET'],
+    ['/chat', 'GET'],
+    ['/live', 'GET'],
+    ['/me/profile', 'PUT'],
+    ['/orders/preview', 'POST'],
+  ] as const)
+    assert.equal(
+      (await api(where, method, method === 'GET' ? undefined : {})).status,
+      401,
+      `${where} without a log-in`,
+    );
+});
+
 test("an assistant's token does not reveal the email address", async () => {
   const u = await member(),
     { token } = (await api('/tokens', 'POST', { label: 'Key' }, u.cookie)).body;

@@ -23,6 +23,8 @@ export type { Profile };
 export interface User {
   name: string;
   email: string | null;
+  /** The day a guest and everything of theirs is deleted. Null for an account. */
+  guest_until: string | null;
 }
 
 export interface Step {

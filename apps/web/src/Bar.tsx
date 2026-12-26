@@ -37,9 +37,21 @@ const COMMANDS: { label: string; also: RegExp; when?: () => boolean; run: () => 
   },
   { label: 'See past orders', also: /past|history|previous|again|last|orders/, run: () => set({ dialog: 'orders' }) },
   {
-    label: 'Change my rules',
-    also: /allerg|diet|rule|address|city|budget|profile|setting|veg|jain|move/,
-    run: () => set({ dialog: 'rules' }),
+    label: 'Open my profile',
+    also: /allerg|diet|rule|address|city|budget|profile|account|name|setting|veg|jain|move/,
+    run: () => set({ dialog: 'profile' }),
+  },
+  {
+    label: 'Sign up',
+    also: /sign ?up|register|account|keep|save/,
+    when: () => !get().user.email,
+    run: () => set({ dialog: 'keep' }),
+  },
+  {
+    label: 'Log in',
+    also: /log ?in|sign ?in/,
+    when: () => !get().user.email,
+    run: () => set({ dialog: 'login' }),
   },
   {
     label: 'Connect an assistant',
@@ -59,7 +71,7 @@ const COMMANDS: { label: string; also: RegExp; when?: () => boolean; run: () => 
     run: () => void forget(),
   },
   { label: 'Turn sound on or off', also: /sound|mute|noise/, run: toggleSound },
-  { label: 'Log out', also: /log ?out|sign ?out/, run: () => void signOut() },
+  { label: 'Log out', also: /log ?out|sign ?out/, when: () => !!get().user.email, run: () => void signOut() },
 ];
 const commandsFor = (text: string) => {
   const t = text.trim().toLowerCase();

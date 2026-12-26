@@ -426,8 +426,8 @@ test('try first, sign up later: rules, tiffin and orders stay', async () => {
   const b = browser(),
     made = await b.json('POST', '/auth/trial', { diet: 'veg', allergens: ['soy'], city: 'Pune' });
   assert.deepEqual(
-    [made.status, made.user, made.profile.diet, made.profile.allergens],
-    [201, { name: 'Guest', email: null }, 'veg', ['soy']],
+    [made.status, made.user.name, made.user.email, made.profile.diet, made.profile.allergens],
+    [201, 'Guest', null, 'veg', ['soy']],
   );
   const dish = (await b.json('GET', '/restaurants?query=paneer')).picks[0];
   await b.json('POST', '/cart/items', { dish_id: dish.dish_id });

@@ -1,15 +1,14 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bar } from './Bar.tsx';
-import { count, HEAT, inr, leftOut, still, toYou } from './format.ts';
-import { Bowl, fly, Mark } from './parts.tsx';
+import { count, day, firstName, HEAT, inr, leftOut, still, toYou } from './format.ts';
+import { Badge, Bowl, fly, Mark } from './parts.tsx';
 import { ask, cardsOf, openMenu, pack, place, set, setQuantity, tune, useApp } from './store.ts';
 import type { Dish, Moment, Preview, Span, Step, Turn } from './types.ts';
 
 export function Talk() {
   const turns = useApp(s => s.turns),
     moment = useApp(s => s.moment),
-    name = useApp(s => s.user.name),
-    trial = useApp(s => !s.user.email),
+    { name, email, guest_until } = useApp(s => s.user),
     log = useRef<HTMLDivElement>(null),
     latest = turns.at(-1);
   const start = !turns.length;
@@ -33,25 +32,47 @@ export function Talk() {
         <h1>
           Twiggy <b>Genie</b>
         </h1>
-        <nav>
-          {trial && (
-            <button className="quiet" onClick={() => set({ dialog: 'keep' })}>
-              Sign up
-            </button>
-          )}
-          <button className="quiet" onClick={() => set({ dialog: 'orders' })}>
+        <nav className={email ? undefined : 'visiting'}>
+          <button className="quiet more-of-it" onClick={() => set({ dialog: 'orders' })}>
             Orders
           </button>
-          <button className="quiet" onClick={() => set({ dialog: 'connect' })}>
+          <button className="quiet more-of-it" onClick={() => set({ dialog: 'connect' })}>
             Connect
+          </button>
+          {!email && (
+            <>
+              <button className="quiet" onClick={() => set({ dialog: 'login' })}>
+                Log in
+              </button>
+              <button className="solid" onClick={() => set({ dialog: 'keep' })}>
+                Sign up
+              </button>
+            </>
+          )}
+          <button
+            className="who"
+            aria-haspopup="dialog"
+            aria-label={email ? `${firstName(name)}, your profile` : 'Guest profile'}
+            onClick={() => set({ dialog: 'profile' })}
+          >
+            <Badge name={email ? name : ''} />
+            {email && <span>{firstName(name)}</span>}
           </button>
         </nav>
       </header>
       {start ? (
         <div className="hello">
-          <Greeting moment={moment} name={trial ? '' : name.split(' ')[0]!} />
+          <Greeting moment={moment} name={email ? firstName(name) : ''} />
           <Bar centre />
           <Ideas moment={moment} />
+          {!email && (
+            <p className="lent">
+              You're here as a guest. {guest_until && `On ${day(guest_until)} this tiffin is emptied for good. `}
+              <button className="link" onClick={() => set({ dialog: 'keep' })}>
+                Sign up to keep it
+              </button>
+            </p>
+          )}
         </div>
       ) : (
         <>
@@ -350,7 +371,12 @@ function Slip({ shown }: { shown: Preview }) {
         <span>
           {shown.restaurant_name}, about {shown.eta_minutes} minutes
           <br />
-          To {shown.address}
+          To {shown.address}{' '}
+          {current && (
+            <button className="place" onClick={() => set({ dialog: 'profile' })}>
+              Change
+            </button>
+          )}
         </span>
         <b>{inr(shown.total)}</b>
       </p>
@@ -371,7 +397,7 @@ function Slip({ shown }: { shown: Preview }) {
           )}
         </div>
       ) : (
-        <p className="hint">The tiffin changed after this, so check the order again.</p>
+        <p className="hint">The tiffin or the address changed after this, so check the order again.</p>
       )}
     </div>
   );
@@ -422,7 +448,7 @@ function Said({ turn, editable }: { turn: Turn; editable: boolean }) {
           key={s.start}
           className="tok lock"
           title="Locked, because it is about your safety or diet"
-          onClick={() => set({ dialog: 'rules' })}
+          onClick={() => set({ dialog: 'profile' })}
         >
           {phrase(s)}
         </button>,
@@ -517,6 +543,7 @@ function Peek() {
     order = useApp(s => s.order),
     preview = useApp(s => s.preview),
     up = useApp(s => s.tiffinUp),
+    { name, email } = useApp(s => s.user),
     stage = {
       PLACED: 'Order placed',
       ACCEPTED: 'Accepted',
@@ -547,7 +574,7 @@ function Peek() {
         </>
       ) : (
         <>
-          <span>Your tiffin is empty</span>
+          <span>{email ? `${firstName(name)}'s tiffin is empty` : 'This guest tiffin is empty'}</span>
           <u>Open</u>
         </>
       )}

@@ -42,7 +42,18 @@ export function fly(from: Element | null | undefined) {
   setTimeout(() => copy.remove(), 560);
 }
 
-export function Sheet({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
+export function Sheet({
+  title,
+  children,
+  wide,
+  back,
+}: {
+  title: string;
+  children: ReactNode;
+  wide?: boolean;
+  /** Opened from the profile, so it can go back there. */
+  back?: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null),
     id = useId();
   useEffect(() => {
@@ -62,6 +73,11 @@ export function Sheet({ title, children, wide }: { title: string; children: Reac
       <div className="inner">
         <header>
           <h2 id={id}>{title}</h2>
+          {back && (
+            <button type="button" className="quiet" onClick={() => set({ dialog: 'profile' })}>
+              Back
+            </button>
+          )}
           <button type="button" className="quiet" onClick={() => ref.current?.close()}>
             Close
           </button>
@@ -127,11 +143,14 @@ export const toProfile = (r: Rules) => ({
 export function RulesFields({
   rules,
   onChange,
-  parts = ['diet', 'allergens', 'city', 'budget'],
+  parts = ['diet', 'allergens', 'city', 'address', 'budget'],
+  guest,
 }: {
   rules: Rules;
   onChange: (r: Rules) => void;
   parts?: string[];
+  /** Someone looking around may leave the address out. An account needs one. */
+  guest?: boolean;
 }) {
   const id = useId();
   return (
@@ -219,8 +238,12 @@ export function RulesFields({
             maxLength={200}
             placeholder="House, street, area"
             autoComplete="street-address"
+            required={!guest}
             onChange={e => onChange({ ...rules, address: e.target.value })}
           />
+          {guest && !rules.address?.trim() && (
+            <p className="hint">Leave this empty to use the middle of {rules.city}.</p>
+          )}
         </div>
       )}
       {parts.includes('budget') && (
@@ -244,6 +267,17 @@ export function RulesFields({
     </>
   );
 }
+
+/** Whose tiffin this is: the first letter of a name on a steel bowl. A guest's bowl is only an outline. */
+export const Badge = ({ name }: { name: string }) => (
+  <span className={name ? 'badge' : 'badge loose'} aria-hidden="true">
+    {name ? (
+      [...name][0]!.toLocaleUpperCase()
+    ) : (
+      <Icon d="M12 11.500a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.500 20.500a7.500 7.500 0 0 1 15 0" />
+    )}
+  </span>
+);
 
 const Icon = ({ d }: { d: string }) => (
   <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">

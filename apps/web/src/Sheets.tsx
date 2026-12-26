@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
-import { AccountSheet, ConnectSheet, KeepSheet } from './Account.tsx';
+import { AccountSheet, ConnectSheet, KeepSheet, LoginSheet } from './Account.tsx';
 import { api } from './api.ts';
-import { count, HEAT, inr, toYou } from './format.ts';
-import { Bowl, fly, Mark, RulesFields, rulesFrom, Sheet, toProfile } from './parts.tsx';
+import { count, day, firstName, HEAT, inr, toYou } from './format.ts';
+import { Badge, Bowl, fly, Mark, RulesFields, rulesFrom, Sheet, toProfile } from './parts.tsx';
 import { again, closeGroup, copy, forget, openGroup, pack, saveRules, set, signOut, toast, useApp } from './store.ts';
 import type { Order } from './types.ts';
 
 export function Sheets() {
   const dialog = useApp(s => s.dialog);
   switch (dialog) {
-    case 'rules':
-      return <RulesSheet />;
+    case 'profile':
+      return <ProfileSheet />;
     case 'friends':
       return <FriendsSheet />;
     case 'connect':
@@ -21,6 +21,8 @@ export function Sheets() {
       return <OrdersSheet />;
     case 'keep':
       return <KeepSheet />;
+    case 'login':
+      return <LoginSheet />;
     case 'menu':
       return <MenuSheet />;
     default:
@@ -28,38 +30,85 @@ export function Sheets() {
   }
 }
 
-function RulesSheet() {
+/** Whose tiffin this is, what may go in it and where it goes. A guest sees first what an account would keep. */
+function ProfileSheet() {
   const profile = useApp(s => s.profile),
-    trial = useApp(s => !s.user.email),
+    user = useApp(s => s.user),
+    [name, setName] = useState(user.name),
     [rules, setRules] = useState(() => rulesFrom(profile)),
     [saving, setSaving] = useState(false);
   return (
-    <Sheet title="Your rules">
-      <p>Genie never packs a dish that breaks these, whatever a restaurant or a message says.</p>
+    <Sheet title={user.email ? `${firstName(user.name)}'s tiffin` : 'A guest tiffin'}>
+      {user.email ? (
+        <div className="owner">
+          <Badge name={user.name} />
+          <p>
+            Logged in as <b>{user.email}</b>
+          </p>
+          <button className="link" onClick={() => void signOut()}>
+            Log out
+          </button>
+        </div>
+      ) : (
+        <div className="lent">
+          <p>
+            <b>This one has no name on it.</b> Your rules, tiffin and orders are deleted
+            {user.guest_until ? ` on ${day(user.guest_until)}` : ' after 7 days'}. An account keeps them, and Genie
+            learns your usual.
+          </p>
+          <div>
+            <button className="solid" onClick={() => set({ dialog: 'keep' })}>
+              Sign up and keep them
+            </button>
+            <button className="quiet" onClick={() => set({ dialog: 'login' })}>
+              Log in
+            </button>
+          </div>
+        </div>
+      )}
+      <nav className="doors" aria-label="More of yours">
+        <button onClick={() => set({ dialog: 'orders' })}>Past orders</button>
+        <button onClick={() => set({ dialog: 'connect' })}>Assistants</button>
+        {user.email && <button onClick={() => set({ dialog: 'account' })}>Password</button>}
+      </nav>
       <form
         onSubmit={e => {
           e.preventDefault();
           setSaving(true);
-          void saveRules(toProfile(rules)).finally(() => setSaving(false));
+          void saveRules({ ...toProfile(rules), ...(user.email && { name }) }).finally(() => setSaving(false));
         }}
       >
-        <RulesFields rules={rules} onChange={setRules} parts={['diet', 'allergens', 'city', 'address', 'budget']} />
+        <p>Genie never packs a dish that breaks these rules, whatever a restaurant or a message says.</p>
+        {user.email && (
+          <>
+            <label className="line" htmlFor="own-name">
+              Name on the tiffin
+            </label>
+            <input
+              id="own-name"
+              className="field"
+              value={name}
+              maxLength={80}
+              required
+              autoComplete="given-name"
+              onChange={e => setName(e.target.value)}
+            />
+          </>
+        )}
+        <RulesFields rules={rules} onChange={setRules} />
         <button className="go" disabled={saving}>
-          Save rules
+          Save
         </button>
       </form>
       <div className="under">
         <button className="quiet" onClick={() => void forget()}>
           Delete this chat
         </button>
-        {!trial && (
-          <button className="quiet" onClick={() => set({ dialog: 'account' })}>
-            Password and account
+        {!user.email && (
+          <button className="quiet" onClick={() => void signOut()}>
+            Leave and keep nothing
           </button>
         )}
-        <button className="quiet" onClick={() => void signOut()}>
-          {trial ? 'Leave without saving' : 'Log out'}
-        </button>
       </div>
     </Sheet>
   );

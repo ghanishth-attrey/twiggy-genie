@@ -27,7 +27,8 @@ To work on it, run `npm run dev` and `npm run dev:web` in two terminals and open
 
 - **Say it, type it or tap it.** One bar searches as you type, takes commands ("make it two", "swap it for something milder") and listens. Answers can be read out.
 - **English, Hindi and Hinglish**, typed or spoken: "kuch teekha mangwa do 300 ke andar".
-- **Set your rules once:** diet, any of eight allergens, city, budget. Diet and allergies hold everywhere, whatever is said later. The budget is where a search starts, and you can name another price any time.
+- **Ask before you sign up.** The bar on the first page already works. Say what you want, set your rules, and Genie answers as a guest. Sign up at any point and everything stays.
+- **Set your rules once:** diet, any of eight allergens, address, budget. Diet and allergies hold everywhere, whatever is said later. The budget is where a search starts, and you can name another price any time.
 - **Order with friends.** Share a link. Friends add their own dishes with their own allergies, without an account.
 - **Ideas for right now**, from the time of day, the real weather in your city (from Open-Meteo, or MET Norway when that is busy) and what you ordered before.
 - **"My usual", "same as last time", "wahi jo hamesha".** Genie remembers what you order, amounts included, and says so if a favourite no longer fits your rules.
@@ -184,10 +185,10 @@ A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-1
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 91 ms / 218 ms | 84 ms / 150 ms |
+| Time to a full answer, p50 / p95 | 229 ms / 1.0 s | 184 ms / 324 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T0859-no-ai.json](evals/results/2026-12-26T0859-no-ai.json).
+Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T1437-no-ai.json](evals/results/2026-12-26T1437-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.
