@@ -174,10 +174,10 @@ A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-1
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 134 ms / 293 ms | 115 ms / 194 ms |
+| Time to a full answer, p50 / p95 | 108 ms / 279 ms | 85 ms / 141 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T0720-no-ai.json](evals/results/2026-12-26T0720-no-ai.json).
+Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T0740-no-ai.json](evals/results/2026-12-26T0740-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.

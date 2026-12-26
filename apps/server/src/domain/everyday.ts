@@ -20,6 +20,8 @@ export const EVERYDAY = new Set(
     'getting gets buy buying bought pay paying paid spend spending spent cost costs costing tell told say saying said ' +
     'speak talk talking showing see seeing seen check checking use using used start stop finish finished ready ' +
     'work working works playing watching waiting waited reach reaches reaching receive received expect expecting ' +
+    'swap swaps swapped swapping replace replaces replaced replacing remove removes removed removing delete deleted ' +
+    'drop dropped change changes changed changing switch switched undo badal badlo badaldo hata hatao hatado hatana ' +
     'mention mentioned mean means meant put share sharing treat celebrate celebrating skip skipped manage ' +
     'sorry yeah yep yup nope nah wow alright welcome pls plz plzz bye thx ty ' +
     // Moods, people and occasions

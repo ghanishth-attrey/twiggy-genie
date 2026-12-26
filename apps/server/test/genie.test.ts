@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { aloud, isNote } from '../src/agent/aloud.ts';
 import { consent, speaksHinglish } from '../src/agent/consent.ts';
 import { howMany } from '../src/agent/count.ts';
+import { atTheDesk } from '../src/agent/desk.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { inr } from '../src/domain/money.ts';
 import { chat, scripted, start, type User } from './helper.ts';
@@ -452,6 +454,53 @@ test('without AI, "one more", "and an idli" and "which is the cheapest" do what 
   );
   await ask('ok get me that');
   assert.equal((await other.must('view_cart')).items[0].dish_id, picks[0].dish_id);
+});
+
+test('without AI, questions that are not about a dish get an answer, and change nothing', async () => {
+  let u = await user({ diet: 'veg', city: 'Chennai' });
+  const plainly = (message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(u, message);
+    },
+    cart = async () => (await u.must('view_cart')).items.map((i: any) => [i.name.replace(/ \(.*/, ''), i.quantity]),
+    lines: [said: string, empty: RegExp, packed?: RegExp][] = [
+      ['what can you do?', /^I'm Genie/],
+      ['are you a robot', /^I'm Genie/],
+      ['show my cart', /^Your tiffin is empty/, /^Here is your order.*Masala Dosa/],
+      ['what is in my tiffin?', /^Your tiffin is empty/, /^Here is your order.*Masala Dosa/],
+      ['can i pay by cash?', /nothing to pay/],
+      ['can I change my address', /^I deliver in Bengaluru.*and Pune/],
+      ['do you deliver to Pune?', /^I deliver in/],
+      ['delete my account', /top of the page/],
+      ['what time do you close?', /closed right now are left out/],
+      ['i want to complain', /^I'm sorry/],
+      ['hello', /^Hello! What are you in the mood for/, /^Hello! Your tiffin still has/],
+      ['thanks!', /^You're welcome/],
+      ['wait', /^No problem/, /nothing is ordered.*What should I change/],
+      ['how long will it take?', /not ordered anything yet/, /^About \d+ minutes, once it is ordered/],
+      ['does it contain nuts?', /^Which dish do you mean/, /^Masala Dosa is vegetarian/],
+      ['tell me about the masala dosa', /^Masala Dosa .*costs ₹\d+ and is rated/],
+      ['swap it for sushi', /sells sushi/, /has no sushi, so I left it as it was/],
+    ];
+  for (const [said, reply] of lines) {
+    assert.match((await plainly(said)).reply, reply, said);
+    assert.deepEqual(await cart(), [], said);
+  }
+  u = await user({ diet: 'veg', city: 'Chennai' }); // one person may send 30 messages a minute
+  await plainly('get me a masala dosa');
+  for (const [said, empty, packed] of [...lines, ['remove my address', /changed nothing/] as [string, RegExp]]) {
+    assert.match((await plainly(said)).reply, packed ?? empty, said);
+    assert.deepEqual(await cart(), [['Masala Dosa', 1]], said);
+  }
+  assert.equal((await orders(u)).length, 0);
+
+  // No request for food may land there.
+  const intents = JSON.parse(await readFile(new URL('../../../data/intents.json', import.meta.url), 'utf8')) as {
+    text: string;
+  }[];
+  const asked = [...intents.map(i => i.text), ...[...t.ctx.catalogue.dishes.values()].map(d => `get me ${d.name}`)];
+  assert.ok(asked.length > 3000);
+  for (const text of asked) assert.equal(atTheDesk(` ${text.toLowerCase()} `), undefined, text);
 });
 
 test('without AI, "an idli too" adds one, and a question about idli adds nothing', async () => {
