@@ -6,9 +6,10 @@ import { openDb, seed } from '../src/db/index.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { Live } from '../src/domain/live.ts';
 import type { Weather } from '../src/domain/moment.ts';
+import { noPost, type Post } from '../src/domain/post.ts';
 
 /** A whole app with its own database and a clock the test can move. */
-export async function start(model: Model = scripted().model, url = process.env.TEST_DATABASE_URL) {
+export async function start(model: Model = scripted().model, url = process.env.TEST_DATABASE_URL, post: Post = noPost) {
   const { db, close } = await openDb(url),
     clock = { ms: Date.now() },
     sky: { now: Weather | null } = { now: null };
@@ -18,6 +19,7 @@ export async function start(model: Model = scripted().model, url = process.env.T
     now: () => new Date(clock.ms),
     live: new Live(),
     weather: async () => sky.now,
+    post,
   };
   const app = createApp(ctx, model);
   const fetchApp = (input: string | URL | Request, init?: RequestInit) => {

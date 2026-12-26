@@ -10,6 +10,11 @@ export function limiter(max: number, windowMs = 60_000) {
       hits.set(key, { count: 1, until: now + windowMs });
       return;
     }
-    if (++hit.count > max) throw new DomainError('RATE_LIMITED', 'Too many tries. Wait a minute and try again.');
+    if (++hit.count <= max) return;
+    const minutes = Math.ceil((hit.until - now) / 60_000);
+    throw new DomainError(
+      'RATE_LIMITED',
+      `Too many tries. Wait ${minutes === 1 ? 'a minute' : `${minutes} minutes`} and try again.`,
+    );
   };
 }

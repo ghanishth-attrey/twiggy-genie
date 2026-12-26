@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AccountSheet, ConnectSheet, KeepSheet, LoginSheet } from './Account.tsx';
 import { api } from './api.ts';
+import { ConfirmSheet, ForgotSheet } from './Codes.tsx';
 import { count, day, firstName, HEAT, inr, toYou } from './format.ts';
 import { Badge, Bowl, fly, Mark, RulesFields, rulesFrom, Sheet, toProfile } from './parts.tsx';
 import { again, closeGroup, copy, forget, openGroup, pack, saveRules, set, signOut, toast, useApp } from './store.ts';
@@ -23,6 +24,12 @@ export function Sheets() {
       return <KeepSheet />;
     case 'login':
       return <LoginSheet />;
+    case 'forgot':
+      return <ForgotSheet />;
+    case 'confirm':
+      return <ConfirmSheet />;
+    case 'move':
+      return <ConfirmSheet moving />;
     case 'menu':
       return <MenuSheet />;
     default:
@@ -34,6 +41,7 @@ export function Sheets() {
 function ProfileSheet() {
   const profile = useApp(s => s.profile),
     user = useApp(s => s.user),
+    codes = useApp(s => s.codes),
     [name, setName] = useState(user.name),
     [rules, setRules] = useState(() => rulesFrom(profile)),
     [saving, setSaving] = useState(false);
@@ -44,6 +52,14 @@ function ProfileSheet() {
           <Badge name={user.name} />
           <p>
             Logged in as <b>{user.email}</b>
+            {codes &&
+              (user.confirmed ? (
+                <span className="sure">Confirmed</span>
+              ) : (
+                <button className="link" onClick={() => set({ dialog: 'confirm' })}>
+                  Not confirmed yet
+                </button>
+              ))}
           </p>
           <button className="link" onClick={() => void signOut()}>
             Log out

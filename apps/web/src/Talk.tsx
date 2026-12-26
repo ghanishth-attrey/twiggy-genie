@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bar } from './Bar.tsx';
+import { ConfirmNote } from './Codes.tsx';
 import { count, day, firstName, HEAT, inr, leftOut, still, toYou } from './format.ts';
 import { Badge, Bowl, fly, Mark } from './parts.tsx';
 import { ask, cardsOf, openMenu, pack, place, set, setQuantity, tune, useApp } from './store.ts';
@@ -73,6 +74,7 @@ export function Talk() {
               </button>
             </p>
           )}
+          <ConfirmNote />
         </div>
       ) : (
         <>

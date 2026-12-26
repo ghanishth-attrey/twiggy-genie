@@ -19,7 +19,8 @@ export type ErrorCode =
   | 'CONFLICT'
   | 'RATE_LIMITED'
   | 'AI_BUSY'
-  | 'AI_NOT_SET_UP';
+  | 'AI_NOT_SET_UP'
+  | 'EMAIL_DOWN';
 
 const STATUS: Partial<Record<ErrorCode, number>> = {
   NOT_FOUND: 404,
@@ -28,6 +29,7 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   RATE_LIMITED: 429,
   AI_BUSY: 503,
   AI_NOT_SET_UP: 503,
+  EMAIL_DOWN: 503,
 };
 
 /** An expected refusal. The message is written so an agent can repeat it to the user as is. */

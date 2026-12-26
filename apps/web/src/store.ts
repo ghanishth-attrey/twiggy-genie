@@ -23,6 +23,8 @@ import { voice } from './voice.ts';
 export interface State {
   stage: 'loading' | 'out' | 'in' | 'unreachable';
   genie: boolean;
+  /** Codes can be sent by email. Without that, everything about them stays out of sight. */
+  codes: boolean;
   user: User;
   profile: Profile;
   cart: Cart;
@@ -40,10 +42,15 @@ export interface State {
   /** The last message was spoken, so the reply is spoken too. */
   aloud: boolean;
   draft: string;
+  /** The email typed on the way to a forgotten password. */
+  typed: string;
+  /** Where the last code went, and whether anybody can get mail there. */
+  mailed: { to: string; sent: boolean } | null;
   /** Someone logged in from this browser before, so the first screen opens on "Log in". */
   member: boolean;
 }
-export type Dialog = 'account' | 'profile' | 'friends' | 'connect' | 'orders' | 'keep' | 'login' | 'menu';
+export type Dialog =
+  'account' | 'profile' | 'friends' | 'connect' | 'orders' | 'keep' | 'login' | 'forgot' | 'confirm' | 'move' | 'menu';
 
 const EMPTY: Cart = {
   message: '',
@@ -70,13 +77,17 @@ const NOBODY = {
   tiffinUp: false,
   menu: null,
   draft: '',
+  typed: '',
+  mailed: null,
 } satisfies Partial<State>;
+const NO_USER: User = { name: '', email: null, confirmed: false, guest_until: null };
 const MEMBER = 'twiggy-member';
 let state: State = {
   ...NOBODY,
   stage: 'loading',
   genie: true,
-  user: { name: '', email: null, guest_until: null },
+  codes: false,
+  user: NO_USER,
   profile: undefined as unknown as Profile,
   sound: localStorage.getItem('twiggy-sound') === 'on',
   toast: '',
@@ -188,12 +199,13 @@ async function pickUp(id: string, message: string): Promise<string | undefined> 
 let live: EventSource | undefined;
 export async function arrive() {
   try {
-    const [{ user, profile }, health] = await Promise.all([
-      api<{ user: User; profile: Profile }>('/me'),
-      api<{ genie: boolean }>('/health'),
-    ]);
+    // Also needed by somebody who is not logged in, and that is what the next line may find out.
+    void api<{ genie: boolean; codes: boolean }>('/health')
+      .then(({ genie, codes }) => set({ genie, codes }))
+      .catch(() => {});
+    const { user, profile } = await api<{ user: User; profile: Profile }>('/me');
     if (user.email) localStorage.setItem(MEMBER, 'yes');
-    set({ user, profile, genie: health.genie });
+    set({ user, profile });
     const [cart, chat] = await Promise.all([api<Cart>('/cart'), api<Chat>('/chat')]);
     const turns = chat.turns.map(t =>
       newTurn(t.text, { id: t.id, reply: t.reply, steps: t.steps, at: Date.parse(t.at) }),
@@ -249,14 +261,32 @@ function signedOut(expired = false) {
         : 'Your session ended. Log in to carry on. Your tiffin is safe.',
     );
   else toast(asGuest ? 'You left. Nothing was kept.' : `Logged out. See you soon, ${firstName(name)}.`);
-  set({ member: !asGuest || state.member, user: { name: '', email: null, guest_until: null } });
+  set({ member: !asGuest || state.member, user: NO_USER });
 }
-export async function signIn(path: 'signup' | 'login' | 'trial', body: object) {
+export async function signIn(path: 'signup' | 'login' | 'trial' | 'reset', body: object) {
   await api(`/auth/${path}`, { body });
   putAway('loading');
   tellTabs();
   await arrive();
-  if (path === 'login' && state.stage === 'in') toast(`Welcome back, ${firstName(state.user.name)}.`);
+  if (state.stage !== 'in') return;
+  if (path === 'login') toast(`Welcome back, ${firstName(state.user.name)}.`);
+  if (path === 'reset') toast('Your new password is saved. Every other browser is logged out.');
+  if (path === 'signup') offerCode();
+}
+/* ---------- codes by email ---------- */
+export const askForReset = (email: string) => api('/auth/forgot', { body: { email } });
+export async function sendCode(change?: { email: string; password: string }) {
+  const { email, sent } = await api<{ email: string; sent: boolean }>('/me/email/code', { body: { change } });
+  set({ mailed: { to: email, sent } });
+}
+/** Right after signing up. If it does not work out, the profile still has a button for it. */
+const offerCode = () => {
+  if (state.codes) void sendCode().catch(() => {});
+};
+export async function confirmEmail(code: string, change?: { email: string; password: string }) {
+  const { user } = await api<{ user: User }>('/me/email', { body: { code, change } });
+  set({ user, mailed: null, dialog: null });
+  toast('Confirmed. You can always get back in with this address.');
 }
 /** A guest signs up. Nothing on the page changes hands: the tiffin only gets a name. */
 export async function keepAccount(body: { address?: string }) {
@@ -266,6 +296,7 @@ export async function keepAccount(body: { address?: string }) {
   set({ user, profile, dialog: null, ...(profile.address !== state.profile.address && { preview: null }) });
   tellTabs();
   toast(`Saved, ${firstName(user.name)}. Your rules, tiffin and past orders are yours now.`);
+  offerCode();
 }
 export async function signOut(everywhere = false) {
   if ((await attempt(() => api('/auth/logout', { body: { everywhere } }))) === undefined) return;

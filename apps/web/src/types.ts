@@ -23,6 +23,8 @@ export type { Profile };
 export interface User {
   name: string;
   email: string | null;
+  /** A code sent to the address came back. */
+  confirmed: boolean;
   /** The day a guest and everything of theirs is deleted. Null for an account. */
   guest_until: string | null;
 }

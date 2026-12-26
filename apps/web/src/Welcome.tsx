@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { AccountForm } from './Account.tsx';
+import { ResetForm } from './Codes.tsx';
 import { allergen, DIETS, firstName, inr, list } from './format.ts';
 import { Bowl, Mic, type Rules, RulesFields, Send, Stop, toProfile } from './parts.tsx';
-import { ask, get, signIn, toast } from './store.ts';
+import { ask, get, set, signIn, toast } from './store.ts';
 import { canListen, useVoice, voice } from './voice.ts';
 
 /** The shut tiffin beside a page. Until somebody logs in it has no name, and its tag is blank. */
@@ -153,7 +154,7 @@ function WishBar({ onWish }: { onWish: (wish: Wish) => void }) {
  * they want to eat first. `asking` names the assistant that sent someone here.
  */
 export function Welcome({ asking }: { asking?: string }) {
-  const [step, setStep] = useState<'door' | 'rules' | 'account' | 'login'>(get().member ? 'login' : 'door'),
+  const [step, setStep] = useState<'door' | 'rules' | 'account' | 'login' | 'forgot'>(get().member ? 'login' : 'door'),
     [way, setWay] = useState<'account' | 'guest'>('guest'),
     [wish, setWish] = useState<Wish>(),
     [name, setName] = useState(''),
@@ -170,7 +171,11 @@ export function Welcome({ asking }: { asking?: string }) {
       setWay(next);
       setStep('rules');
     },
-    enter = async (path: 'signup' | 'login' | 'trial', body: object) => {
+    forgot = (typed: string) => {
+      set({ typed });
+      setStep('forgot');
+    },
+    enter = async (path: 'signup' | 'login' | 'trial' | 'reset', body: object) => {
       await signIn(path, body);
       if (wish && get().stage === 'in') void ask(wish.text, { aloud: wish.aloud });
     },
@@ -272,7 +277,12 @@ export function Welcome({ asking }: { asking?: string }) {
             <>
               <h2 className="said">Welcome back</h2>
               <p className="reply">Your tiffin, rules and past orders are where you left them.</p>
-              <AccountForm login button="Log in" onSend={b => enter('login', b)} />
+              <AccountForm login button="Log in" onSend={b => enter('login', b)} onForgot={forgot} />
+            </>
+          ) : step === 'forgot' ? (
+            <>
+              <h2 className="said">Get back in</h2>
+              <ResetForm onSend={b => enter('reset', b)} />
             </>
           ) : step === 'rules' ? (
             <form
@@ -323,6 +333,7 @@ export function Welcome({ asking }: { asking?: string }) {
                 name={name}
                 onName={setName}
                 onSend={b => enter('signup', { ...b, profile: toProfile(rules) })}
+                onForgot={forgot}
               />
               <button className="quiet" onClick={() => setStep('rules')}>
                 Back to my rules

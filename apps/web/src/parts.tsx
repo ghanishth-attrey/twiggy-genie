@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { bowlMarkup } from './bowls.ts';
 import { ALLERGENS, CITIES, DIETS, inr, phone, still } from './format.ts';
 import { set } from './store.ts';
@@ -40,6 +40,35 @@ export function fly(from: Element | null | undefined) {
     { duration: 560, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'forwards' },
   );
   setTimeout(() => copy.remove(), 560);
+}
+
+/** A password that can be looked at. */
+export function Secret({ id, label, fresh }: { id: string; label: string; fresh?: boolean }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <>
+      <label className="line" htmlFor={id}>
+        {label}
+      </label>
+      <div className="secret">
+        <input
+          id={id}
+          name="password"
+          type={shown ? 'text' : 'password'}
+          className="field"
+          autoComplete={fresh ? 'new-password' : 'current-password'}
+          minLength={fresh ? 10 : 1}
+          maxLength={200}
+          required
+        />
+        <button type="button" aria-pressed={shown} onClick={() => setShown(!shown)}>
+          {shown ? 'Hide' : 'Show'}
+          <span className="sr"> password</span>
+        </button>
+      </div>
+      {fresh && <p className="hint">At least 10 characters.</p>}
+    </>
+  );
 }
 
 export function Sheet({

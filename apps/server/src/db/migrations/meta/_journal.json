@@ -29,6 +29,13 @@
       "when": 1798180749485,
       "tag": "0003_checks_and_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798296942246,
+      "tag": "0004_email_confirmed",
+      "breakpoints": true
     }
   ]
 }

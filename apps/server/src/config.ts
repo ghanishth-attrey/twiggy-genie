@@ -1,3 +1,5 @@
+import { neonAuthUrl } from './domain/post.ts';
+
 /** Every number that shapes behaviour lives here, so the README can point at one file. */
 const num = (name: string, fallback: number) => {
   const value = Number(process.env[name] ?? fallback);
@@ -8,6 +10,8 @@ const num = (name: string, fallback: number) => {
 export const config = {
   port: num('PORT', 8787),
   databaseUrl: process.env.DATABASE_URL,
+  /** Sends the codes that prove an email address. Worked out from the database's address when that is on Neon. */
+  neonAuthUrl: process.env.NEON_AUTH_URL ?? neonAuthUrl(process.env.DATABASE_URL),
   production: process.env.NODE_ENV === 'production',
   /** Behind a proxy the client address is in x-forwarded-for. Never trust that header otherwise. */
   trustProxy: process.env.TRUST_PROXY === '1',

@@ -7,11 +7,19 @@ import { removeOldAccounts } from './domain/accounts.ts';
 import { removeOldConnections } from './domain/connect.ts';
 import { Live } from './domain/live.ts';
 import { weatherFrom } from './domain/moment.ts';
+import { neonPost } from './domain/post.ts';
 
 if (config.production && !config.databaseUrl)
   throw new Error('Set DATABASE_URL. Without it, accounts and orders would vanish on every deploy.');
 const { db, close } = await openDb(config.databaseUrl, fileURLToPath(new URL('../../../.data/pg', import.meta.url)));
-const ctx = { db, catalogue: await seed(db), now: () => new Date(), live: new Live(), weather: weatherFrom() };
+const ctx = {
+  db,
+  catalogue: await seed(db),
+  now: () => new Date(),
+  live: new Live(),
+  weather: weatherFrom(),
+  post: await neonPost(db, config.neonAuthUrl),
+};
 const tidy = async () => {
   await removeOldAccounts(ctx);
   await removeOldConnections(ctx);

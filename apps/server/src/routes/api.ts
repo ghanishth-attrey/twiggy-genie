@@ -76,6 +76,8 @@ async function body(c: Context): Promise<Record<string, unknown>> {
   throw new DomainError('INVALID_INPUT', 'Send a JSON object.');
 }
 
+const HOUR = 3_600_000;
+
 export function createApi(ctx: Ctx, genie: Genie) {
   const api = new Hono<Env>();
   const limits = {
@@ -83,6 +85,10 @@ export function createApi(ctx: Ctx, genie: Genie) {
     loginAddress: limiter(30),
     password: limiter(10),
     signup: limiter(20),
+    codesTo: limiter(5, HOUR),
+    codesFrom: limiter(20, HOUR),
+    codes: limiter(100, HOUR), // every code there is, so nobody can use up the allowance we share
+    guesses: limiter(20, 10 * 60_000),
     evalToken: limiter(300),
     chat: limiter(30),
     chatAddress: limiter(300),
@@ -104,7 +110,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     return c.json({ token });
   });
 
-  api.get('/health', c => c.json({ ok: true, genie: genie.ready }));
+  api.get('/health', c => c.json({ ok: true, genie: genie.ready, codes: ctx.post.ready }));
 
   /* ---------- accounts ---------- */
   // The browser signs in with a cookie, so cross-site forms must be refused. Only the host is compared: a proxy talks to
@@ -154,6 +160,29 @@ export function createApi(ctx: Ctx, genie: Genie) {
     limits.loginAddress(clientIp(c)); // stops one password being tried on many accounts
     limits.login(`${clientIp(c)} ${input.email.trim().toLowerCase()}`);
     return signedIn(c, await accounts.logIn(ctx, input), 200);
+  });
+
+  /* A forgotten password. The code goes to the address, never into an answer. */
+  const typedCode = z
+      .string()
+      .max(20)
+      .transform(code => code.replace(/\D/g, ''))
+      .pipe(z.string().length(6, 'The code has 6 digits.')),
+    mayAsk = (c: Context, email: string) => {
+      limits.codesFrom(clientIp(c));
+      limits.codesTo(email.trim().toLowerCase());
+      limits.codes('all');
+    };
+  api.post('/auth/forgot', async c => {
+    const { email } = parse(credentials.pick({ email: true }), await body(c));
+    mayAsk(c, email);
+    await accounts.sendResetCode(ctx, email);
+    return c.json({ ok: true });
+  });
+  api.post('/auth/reset', async c => {
+    limits.guesses(clientIp(c));
+    const input = parse(credentials.extend({ code: typedCode }), await body(c));
+    return signedIn(c, await accounts.resetPassword(ctx, input), 200);
   });
 
   api.post('/auth/trial', async c => {
@@ -265,6 +294,20 @@ export function createApi(ctx: Ctx, genie: Genie) {
     const input = parse(z.object({ current: z.string().max(200), password: z.string().max(200) }), await body(c));
     await accounts.changePassword(ctx, me(c), input, c.get('token'));
     return c.json({ ok: true });
+  });
+  /* Proving that the address is theirs, or moving to another one. Nothing waits for this: an order never needs it. */
+  const change = credentials.optional();
+  api.post('/me/email/code', ownerOnly, async c => {
+    const input = parse(z.object({ change }), await body(c));
+    if (input.change) limits.password(me(c));
+    mayAsk(c, input.change?.email ?? me(c));
+    return c.json(await accounts.sendConfirmCode(ctx, me(c), input.change));
+  });
+  api.post('/me/email', ownerOnly, async c => {
+    limits.guesses(clientIp(c));
+    const input = parse(z.object({ code: typedCode, change }), await body(c));
+    await accounts.confirmEmail(ctx, me(c), input);
+    return c.json({ user: await accounts.getUser(ctx, me(c)) });
   });
   /** Everything of theirs goes: rules, tiffin, orders, chats, keys and connected assistants. */
   api.delete('/me', ownerOnly, async c => {

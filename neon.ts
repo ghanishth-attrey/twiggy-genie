@@ -1,8 +1,8 @@
 import { defineConfig } from '@neon/config/v1';
 
 export default defineConfig({
-  // Declare your Neon services here
-  auth: false,
+  // Sends the codes that reset a password or confirm an email address. Accounts themselves are our own.
+  auth: true,
   // Branch policy: per-branch tuning
   branch: branch => {
     if (branch.isDefault) {

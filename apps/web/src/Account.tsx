@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, Refused } from './api.ts';
 import { day } from './format.ts';
-import { Sheet } from './parts.tsx';
-import { copy, deleteAccount, keepAccount, set, signIn, signOut, toast, useApp } from './store.ts';
+import { Secret, Sheet } from './parts.tsx';
+import { copy, deleteAccount, get, keepAccount, set, signIn, signOut, toast, useApp } from './store.ts';
 
 /** Who may use this account: assistants, passwords, and turning a trial into an account. */
 interface Connection {
@@ -127,6 +127,7 @@ export function ConnectSheet() {
 /* ---------- the sheet: password and account ---------- */
 export function AccountSheet() {
   const email = useApp(s => s.user.email),
+    codes = useApp(s => s.codes),
     [problem, setProblem] = useState<{ of: 'password' | 'delete'; text: string }>(),
     [busy, setBusy] = useState(false);
   const send = async (
@@ -156,7 +157,12 @@ export function AccountSheet() {
   return (
     <Sheet title="Password and account" back>
       <p>
-        You are logged in as <b>{email}</b>.
+        You are logged in as <b>{email}</b>.{' '}
+        {codes && (
+          <button className="link" onClick={() => set({ dialog: 'move' })}>
+            Change it
+          </button>
+        )}
       </p>
       <form
         className="account"
@@ -180,6 +186,11 @@ export function AccountSheet() {
           maxLength={200}
           required
         />
+        {codes && (
+          <button type="button" className="link" onClick={() => set({ dialog: 'forgot', typed: email ?? '' })}>
+            I forgot it
+          </button>
+        )}
         <label className="line" htmlFor="new">
           New password
         </label>
@@ -245,6 +256,7 @@ export function KeepSheet() {
         name={name === 'Guest' ? '' : name}
         address={{ city, value: address }}
         onSend={keepAccount}
+        onForgot={typed => set({ dialog: 'forgot', typed })}
       />
       <button className="quiet" onClick={() => set({ dialog: 'login' })}>
         I already have an account
@@ -261,7 +273,12 @@ export function LoginSheet() {
         This opens your own tiffin, rules and past orders.
         {packed && ' What you packed as a guest stays behind. To keep it, sign up instead.'}
       </p>
-      <AccountForm login button="Log in" onSend={b => signIn('login', b)} />
+      <AccountForm
+        login
+        button="Log in"
+        onSend={b => signIn('login', b)}
+        onForgot={typed => set({ dialog: 'forgot', typed })}
+      />
       <button className="quiet" onClick={() => set({ dialog: 'keep' })}>
         I need an account
       </button>
@@ -281,6 +298,7 @@ export function AccountForm({
   name,
   onName,
   address,
+  onForgot,
 }: {
   button: string;
   onSend: (body: Credentials) => Promise<void>;
@@ -290,16 +308,19 @@ export function AccountForm({
   onName?: (name: string) => void;
   /** Asked for here when it has not been asked for before. */
   address?: { city: string; value: string };
+  /** Hears the email typed so far when somebody can't get in. */
+  onForgot: (email: string) => void;
 }) {
-  const [problem, setProblem] = useState(''),
-    [busy, setBusy] = useState(false),
-    [shown, setShown] = useState(false);
+  const codes = useApp(s => s.codes),
+    [problem, setProblem] = useState<{ code?: string; text: string }>(),
+    [email, setEmail] = useState(() => get().typed),
+    [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget),
       value = (k: string) => String(f.get(k) ?? '');
     setBusy(true);
-    setProblem('');
+    setProblem(undefined);
     try {
       await onSend({
         ...(!login && { name: value('name') }),
@@ -308,7 +329,11 @@ export function AccountForm({
         password: value('password'),
       });
     } catch (error) {
-      setProblem(error instanceof Refused ? error.message : 'Something went wrong. Please try again.');
+      setProblem(
+        error instanceof Refused
+          ? { code: error.code, text: error.message }
+          : { text: 'Something went wrong. Please try again.' },
+      );
     } finally {
       setBusy(false);
     }
@@ -335,27 +360,23 @@ export function AccountForm({
       <label className="line" htmlFor="email">
         Email
       </label>
-      <input id="email" name="email" type="email" className="field" autoComplete="email" maxLength={254} required />
-      <label className="line" htmlFor="password">
-        Password
-      </label>
-      <div className="secret">
-        <input
-          id="password"
-          name="password"
-          type={shown ? 'text' : 'password'}
-          className="field"
-          autoComplete={login ? 'current-password' : 'new-password'}
-          minLength={login ? 1 : 10}
-          maxLength={200}
-          required
-        />
-        <button type="button" aria-pressed={shown} onClick={() => setShown(!shown)}>
-          {shown ? 'Hide' : 'Show'}
-          <span className="sr"> password</span>
+      <input
+        id="email"
+        name="email"
+        type="email"
+        className="field"
+        autoComplete="email"
+        maxLength={254}
+        required
+        value={email}
+        onChange={e => setEmail(e.target.value)}
+      />
+      <Secret id="password" label="Password" fresh={!login} />
+      {login && codes && (
+        <button type="button" className="link" onClick={() => onForgot(email)}>
+          Forgot password?
         </button>
-      </div>
-      {!login && <p className="hint">At least 10 characters.</p>}
+      )}
       {address && (
         <>
           <label className="line" htmlFor="address">
@@ -374,7 +395,12 @@ export function AccountForm({
       )}
       {problem && (
         <p className="problem" role="alert">
-          {problem}
+          {problem.text}{' '}
+          {problem.code === 'CONFLICT' && codes && (
+            <button type="button" className="link" onClick={() => onForgot(email)}>
+              Is it yours? Get in with a code
+            </button>
+          )}
         </p>
       )}
       <button className="go" disabled={busy}>

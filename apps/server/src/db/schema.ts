@@ -34,6 +34,8 @@ export const users = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     /** Empty for users created by /api/eval/token, which have no password and cannot log in. */
     email: text('email').unique(),
+    /** When a code sent to the address came back. Until then somebody else may have typed it. */
+    emailConfirmedAt: at('email_confirmed_at'),
     passwordHash: text('password_hash'),
     name: text('name').notNull(),
     isEval: boolean('is_eval').notNull().default(false),

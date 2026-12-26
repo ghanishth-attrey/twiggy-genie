@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, isNull, lt, ne } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lt, ne } from 'drizzle-orm';
 import { config } from '../config.ts';
 import * as s from '../db/schema.ts';
 import type { Ctx } from './context.ts';
@@ -113,9 +113,13 @@ function checkPassword(password: string) {
   if (password.length < 10 || password.length > 200)
     throw new DomainError('INVALID_INPUT', 'Use a password of at least 10 characters.');
 }
-function checked(input: { name?: string; email: string; password: string }) {
-  const email = input.email.trim().toLowerCase();
+function checkEmail(typed: string) {
+  const email = typed.trim().toLowerCase();
   if (!EMAIL.test(email) || email.length > 254) throw new DomainError('INVALID_INPUT', 'Enter a valid email address.');
+  return email;
+}
+function checked(input: { name?: string; email: string; password: string }) {
+  const email = checkEmail(input.email);
   checkPassword(input.password);
   return { email, name: input.name?.trim().slice(0, 80) || email.split('@')[0]! };
 }
@@ -158,10 +162,73 @@ export async function changePassword(
       .where(and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'session'), ne(s.tokens.hash, hashToken(keep))));
   });
 }
+/* ---------- codes sent by email ---------- */
+const byEmail = async (ctx: Ctx, email: string) =>
+  (await ctx.db.select().from(s.users).where(eq(s.users.email, email.trim().toLowerCase())))[0];
+const WRONG_CODE = () =>
+  new DomainError('INVALID_INPUT', 'That code is wrong or too old. Use the newest email, or ask for a new code.');
+/** Names set aside for examples. Nobody can read mail there, and sending it only gets the sender a bad name. */
+const canReceive = (email: string) => !/[@.](example(\.(com|org|net))?|test|invalid|localhost)$/.test(email);
+
+/** Somebody forgot their password. The answer is the same, and as quick, whether or not the address has an account. */
+export async function sendResetCode(ctx: Ctx, email: string) {
+  await ctx.post.check();
+  const user = await byEmail(ctx, email);
+  if (user?.email && canReceive(user.email))
+    void ctx.post.send(user.email).catch((error: Error) => console.warn('A reset code was not sent:', error.message));
+}
+/** Whoever reads the mail owns the account. Every browser is signed out, in case somebody else was in it. */
+export async function resetPassword(ctx: Ctx, input: { email: string; code: string; password: string }) {
+  checkPassword(input.password); // first, so a password that is too short does not use up the code
+  const user = await byEmail(ctx, input.email);
+  if (!(await ctx.post.proves(input.email.trim().toLowerCase(), input.code)) || !user) throw WRONG_CODE();
+  const passwordHash = await hashPassword(input.password),
+    all = eq(s.tokens.userId, user.id);
+  await ctx.db.transaction(async tx => {
+    await tx
+      .update(s.users)
+      .set({ passwordHash, emailConfirmedAt: user.emailConfirmedAt ?? ctx.now() })
+      .where(eq(s.users.id, user.id));
+    // An address nobody had confirmed may have been typed by a stranger, so their assistants must go as well.
+    await tx.delete(s.tokens).where(user.emailConfirmedAt ? and(all, eq(s.tokens.kind, 'session')) : all);
+    if (!user.emailConfirmedAt) await tx.delete(s.connections).where(eq(s.connections.userId, user.id));
+  });
+  return { userId: user.id, ...(await issueToken(ctx, user.id, 'session')) };
+}
+
+/** The address to confirm: the account's own, or a new one, which takes the password as well. */
+async function addressOf(ctx: Ctx, userId: string, change?: { email: string; password: string }) {
+  const [user] = await ctx.db.select().from(s.users).where(eq(s.users.id, userId));
+  if (!user?.email) throw new DomainError('INVALID_INPUT', 'Sign up first.');
+  const email = change ? checkEmail(change.email) : user.email;
+  if (email === user.email) return { email, done: !!user.emailConfirmedAt };
+  await checkOwner(ctx, userId, change!.password);
+  if (await byEmail(ctx, email)) throw new DomainError('CONFLICT', 'Another account uses this email.');
+  return { email, done: false };
+}
+/** False when nobody can receive mail at that address. */
+export async function sendConfirmCode(ctx: Ctx, userId: string, change?: { email: string; password: string }) {
+  const { email, done } = await addressOf(ctx, userId, change);
+  if (!done && !canReceive(email)) return { email, sent: false };
+  if (!done) await ctx.post.send(email);
+  return { email, sent: true };
+}
+export async function confirmEmail(
+  ctx: Ctx,
+  userId: string,
+  { code, change }: { code: string; change?: { email: string; password: string } },
+) {
+  const { email, done } = await addressOf(ctx, userId, change);
+  if (done) return;
+  if (!(await ctx.post.proves(email, code))) throw WRONG_CODE();
+  await ctx.db.update(s.users).set({ email, emailConfirmedAt: ctx.now() }).where(eq(s.users.id, userId));
+}
+
 /** Removes the person and everything of theirs: rules, tiffin, orders, chats and keys. */
 export async function deleteAccount(ctx: Ctx, userId: string, password: string) {
   await checkOwner(ctx, userId, password);
-  await ctx.db.delete(s.users).where(eq(s.users.id, userId));
+  const [gone] = await ctx.db.delete(s.users).where(eq(s.users.id, userId)).returning({ email: s.users.email });
+  if (gone?.email) await ctx.post.forget(gone.email);
 }
 /** An open browser is not proof enough for these. A trial account has no password to ask for. */
 async function checkOwner(ctx: Ctx, userId: string, password: string) {
@@ -211,13 +278,19 @@ export async function updateProfile(ctx: Ctx, userId: string, raw: Record<string
 }
 export async function getUser(ctx: Ctx, userId: string) {
   const [u] = await ctx.db
-    .select({ name: s.users.name, email: s.users.email, since: s.users.createdAt })
+    .select({
+      name: s.users.name,
+      email: s.users.email,
+      since: s.users.createdAt,
+      confirmed: isNotNull(s.users.emailConfirmedAt),
+    })
     .from(s.users)
     .where(eq(s.users.id, userId));
   return (
     u && {
       name: u.name,
       email: u.email,
+      confirmed: u.confirmed,
       /** The day a guest and everything of theirs is deleted. Null for an account. */
       guest_until: u.email === null ? new Date(u.since.getTime() + config.evalTokenDays * 86_400_000) : null,
     }
