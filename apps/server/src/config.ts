@@ -30,8 +30,10 @@ export const config = {
   confirmationMinutes: 10,
   /** How long an allergy or diet said in chat holds. Saving it to the profile keeps it for good. */
   saidRulesHours: 24,
-  /** How often an open page hears that we are still here, so nothing on the way cuts the line. */
-  beatMs: 15_000,
+  /** How often an open page hears that we are still here. A page that hears nothing for longer opens a new line. */
+  beatMs: 10_000,
+  /** Live lines one person may have open. The oldest makes room: it is most likely a phone that lost its signal. */
+  openLines: 20,
   /** How old our copy of the menus may be while somebody is using it. */
   menuCheckSeconds: 15,
   tokenDays: 90,

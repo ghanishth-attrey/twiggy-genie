@@ -359,7 +359,8 @@ test('REST follows the same confirmation rule, and pushes live status', async ()
   const events = await api(`/orders/${order.order_id}/events`, { headers: owner }),
     reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
   assert.match(events.headers.get('content-type')!, /text\/event-stream/);
-  assert.match((await reader.read()).value!, /PLACED/);
+  let first = '';
+  while (!first.includes('PLACED')) first += (await reader.read()).value!;
   t.clock.ms += 400_000;
   t.ctx.live.changed((await verifyToken(t.ctx, m.cookie.split('=')[1]!))!.userId); // or it would sleep until the next stage is due
   let heard = '';

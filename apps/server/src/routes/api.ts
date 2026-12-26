@@ -17,7 +17,7 @@ import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
 import * as groups from '../domain/group.ts';
 import { moment } from '../domain/moment.ts';
-import { getOrder, listOrders, recentOrders, untilNextStage } from '../domain/orders.ts';
+import { describe, getOrder, listOrders, nextNewsIn, type Placed, readOrder, recentOrders } from '../domain/orders.ts';
 import { parse } from '../domain/parse.ts';
 import { report } from '../log.ts';
 import { type OperationName, operations } from '../operations.ts';
@@ -40,10 +40,19 @@ async function follow(
   stream: SSEStreamingApi,
   userId: string,
   step: (changed: boolean) => Promise<number | null | false>,
+  who = userId,
 ) {
   let dirty = true,
+    left = false,
     wake = () => {},
     due = 0;
+  const leave = () => {
+      left = true;
+      wake();
+    },
+    lines = openLines.get(who) ?? new Set();
+  openLines.set(who, lines.add(leave));
+  if (lines.size > config.openLines) for (const oldest of [...lines].slice(0, -config.openLines)) oldest();
   const until = Date.now() + STREAM_MS,
     stop = live.on(userId, () => {
       dirty = true;
@@ -51,7 +60,9 @@ async function follow(
     });
   stream.onAbort(() => wake());
   try {
-    while (!stream.aborted && !live.closed && Date.now() < until) {
+    // After an update every page comes back at once. Spread out, they don't all ask the database in the same second.
+    await stream.write(`retry: ${1000 + Math.round(Math.random() * 3000)}\n\n`);
+    while (!stream.aborted && !live.closed && !left && Date.now() < until) {
       const changed = dirty;
       dirty = false;
       if (changed || Date.now() >= due) {
@@ -65,16 +76,19 @@ async function follow(
           clearTimeout(timer);
           resolve();
         };
-        if (dirty || stream.aborted || live.closed) wake();
+        if (dirty || stream.aborted || live.closed || left) wake();
       });
-      await stream.write(': still here\n\n');
+      await stream.writeSSE({ event: 'beat', data: '{}' });
     }
   } catch (error) {
     if (!(error instanceof DomainError)) report('A live page', error); // the browser opens it again
   } finally {
     stop();
+    lines.delete(leave);
+    if (!lines.size && openLines.get(who) === lines) openLines.delete(who);
   }
 }
+const openLines = new Map<string, Set<() => void>>();
 
 async function body(c: Context): Promise<Record<string, unknown>> {
   const text = await c.req.text();
@@ -105,6 +119,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     chat: limiter(30),
     chatAddress: limiter(300),
     join: limiter(60),
+    lines: limiter(120),
   };
 
   api.use(
@@ -244,16 +259,30 @@ export function createApi(ctx: Ctx, genie: Genie) {
     );
   });
   api.get('/join/:code/live', async c => {
-    const group = await groups.findGroup(ctx, link(c));
+    limits.lines(clientIp(c));
+    const group = await groups.findGroup(ctx, link(c)),
+      who = `${group.code} ${clientIp(c)}`;
     return streamSSE(c, async stream => {
       let sent = '';
-      await follow(ctx, stream, group.hostId, async () => {
+      const step = async () => {
         const { group: view } = await groups.guestPage(ctx, group.code, guest(c)),
-          data = JSON.stringify(view);
+          data = JSON.stringify(view),
+          now = ctx.now(),
+          next =
+            view.order &&
+            nextNewsIn(
+              {
+                placedAt: new Date(view.order.placed_at),
+                cancelledAt: view.order.status === 'CANCELLED' ? now : null,
+                etaMinutes: view.order.eta_minutes,
+              },
+              now,
+            );
         if (data !== sent) await stream.writeSSE({ event: 'group', data });
         sent = data;
-        return view.order && !['DELIVERED', 'CANCELLED'].includes(view.order.status) ? 2000 : null;
-      });
+        return next === null ? null : next + 20;
+      };
+      await follow(ctx, stream, group.hostId, step, who);
     });
   });
 
@@ -417,10 +446,16 @@ export function createApi(ctx: Ctx, genie: Genie) {
     limits.chatAddress(clientIp(c));
     limits.chat(me(c));
     const input = parse(
-      z.object({ message: z.string().trim().min(1).max(1000), confirmation_id: z.string().max(60).optional() }),
+      z.object({
+        /** Made by the page for each message, so one that is sent again after a lost line is not done again. */
+        id: z.uuid().optional(),
+        message: z.string().trim().min(1).max(1000),
+        confirmation_id: z.string().max(60).optional(),
+      }),
       await body(c),
     );
     const turn = await genie.begin({
+      id: input.id,
       userId: me(c),
       token: c.get('token'),
       message: input.message,
@@ -432,6 +467,8 @@ export function createApi(ctx: Ctx, genie: Genie) {
       const emit = (event: string, data: object) => {
         sending = sending.then(() => stream.writeSSE({ event, data: JSON.stringify(data) })).catch(() => {});
       };
+      // A slow answer and a dead line look the same from a phone. This is how it tells them apart.
+      const beat = setInterval(() => emit('beat', {}), config.beatMs);
       await turn(emit).catch(error => {
         if (error instanceof DomainError) return emit('error', error.toJSON());
         report('Genie', error);
@@ -440,6 +477,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
           message: 'Something went wrong on our side. Nothing was ordered by this message.',
         });
       });
+      clearInterval(beat);
       await sending;
     });
   });
@@ -473,14 +511,17 @@ export function createApi(ctx: Ctx, genie: Genie) {
 
   /* ---------- live updates ---------- */
   /**
-   * One stream for the whole page: the cart (which friends or another assistant may change), the group, and every
-   * stage of every running order. `first` marks what was already true when the page opened.
+   * One stream for the whole page: the cart (which friends or another assistant may change), the group, the newest
+   * answer in the chat, and every stage and minute of every running order. `first` marks what was already true when the
+   * page opened. Between changes an order needs no database: where it is follows from when it was placed.
    */
   api.get('/live', c => {
     const userId = me(c);
+    limits.lines(userId);
     return streamSSE(c, async stream => {
       const sent = new Map<string, string>();
-      let first = true;
+      let first = true,
+        placed: Placed[] = [];
       const push = async (event: string, key: string, value: string, data: object) => {
         if (sent.get(key) !== value) {
           sent.set(key, value);
@@ -490,19 +531,26 @@ export function createApi(ctx: Ctx, genie: Genie) {
       await follow(ctx, stream, userId, async changed => {
         if (changed) {
           if (!(await stillIn(c))) return false;
-          const [cart, group, profile] = await Promise.all([
+          const [cart, group, profile, turn_id, orders] = await Promise.all([
             viewCart(ctx, userId),
             groups.currentGroup(ctx, userId),
             accounts.getProfile(ctx, userId),
+            genie.newest(userId),
+            recentOrders(ctx, userId),
           ]);
+          placed = orders.reverse();
+          await push('chat', 'chat', `${turn_id}`, { turn_id });
           await push('profile', 'profile', JSON.stringify(profile), profile);
           await push('cart', 'cart', JSON.stringify(cart), cart);
           await push('group', 'group', JSON.stringify(group), { group });
         }
-        const orders = await recentOrders(ctx, userId);
-        for (const order of orders.reverse()) await push('order', order.order_id, order.status, { order, first });
+        const now = ctx.now(),
+          waits = placed.map(o => nextNewsIn(o, now)).filter(ms => ms !== null);
+        for (const o of placed) {
+          const order = describe(ctx, o, now);
+          await push('order', o.id, `${order.status} ${order.minutes_left}`, { order, first });
+        }
         first = false;
-        const waits = orders.map(o => untilNextStage(o, ctx.now())).filter(ms => ms !== null);
         return waits.length ? Math.min(...waits) + 20 : null;
       });
     });
@@ -511,16 +559,19 @@ export function createApi(ctx: Ctx, genie: Genie) {
   /** Pushes each status as it happens, then closes when the order is finished. */
   api.get('/orders/:id/events', async c => {
     const userId = me(c),
-      first = await getOrder(ctx, userId, c.req.param('id'));
+      { order_id } = await getOrder(ctx, userId, c.req.param('id'));
+    limits.lines(userId);
     return streamSSE(c, async stream => {
       let sent = '';
       await follow(ctx, stream, userId, async changed => {
         if (changed && !(await stillIn(c))) return false;
-        const order = await getOrder(ctx, userId, first.order_id);
+        const now = ctx.now(),
+          [placed] = await readOrder(ctx, userId, order_id),
+          order = describe(ctx, placed!, now);
         if (order.status !== sent)
           await stream.writeSSE({ event: 'status', id: order.status, data: JSON.stringify(order) });
         sent = order.status;
-        const next = untilNextStage(order, ctx.now());
+        const next = nextNewsIn(placed!, now);
         return next === null ? false : next + 20;
       });
     });

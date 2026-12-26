@@ -97,14 +97,19 @@ If none can answer, `plain.ts` takes over with ordinary code: search, quantities
 
 ## Live updates
 
-The page keeps one server-sent event stream, `/api/live`. It carries the cart, the group and each order stage. If a friend or another assistant changes the cart, the tiffin on screen changes too, and order stages appear in the chat. Order status is not stored. It is worked out from the time the order was placed, so nothing has to run in the background and a restart loses nothing.
+The page keeps one server-sent event stream, `/api/live`. It carries the cart, the group, each order stage and the minutes left. If a friend or another assistant changes the cart, the tiffin on screen changes too, and order stages appear in the chat. A message answered in one tab shows up in the others. Order status is not stored. It is worked out from the time the order was placed, so nothing has to run in the background and a restart loses nothing.
 
-Phones lose the line, so both streams are built to be cut:
+Phones lose the line, so both streams are built to be cut. We tested them through a small program that sits between the browser and the server and freezes the line, cuts it, lets it work in one direction only, or answers like the sign-in page of a café's wifi.
 
-- **Tracking.** The page remembers the last stage it heard for each order. After a gap it tells whatever changed meanwhile, including "Delivered". Before we tested this by stopping the server mid-delivery, the page stayed on "Accepted" for good.
-- **Answers.** Genie finishes a turn even when nobody is listening. `GET /api/chat` says which message is still being answered, so the page waits for that answer instead of asking again. Asking again used to pack the dish twice.
+- **Tracking.** The page remembers the last stage it heard for each order. After a gap it tells whatever changed meanwhile, including "Delivered". Before we tested this by stopping the server mid-delivery, the page stayed on "Accepted" for good. The news of a conversation comes from the server, so it is still there after a reload, with the time each thing happened.
+- **A line that is dead but looks alive.** The worst case, because the browser reports nothing. The server sends a beat every 10 seconds on every stream. After 25 seconds without one, the page says there is no connection, hangs up and calls again. It also does so as soon as the phone wakes up.
+- **Answers.** Genie finishes a turn even when nobody is listening. `GET /api/chat` says which message is still being answered, so the page waits for that answer instead of asking again. Every message has an id made by the page. If the same id arrives twice, the second one gets the first one's answer, steps included. Asking again used to pack the dish twice.
+- **An order nobody heard about.** If the database fails between placing an order and answering, Genie asks once more with the same confirmation. That either gives the order or says it is already in, and can't make a second one. If it still can't tell, it says so. It used to say "Nothing was ordered", which was wrong when the order was in.
+- **The steps.** Each tool call is shown as it starts, and in plain words when it is done: "Checked: ₹272, about 18 minutes". A refusal says what was refused and why. A mistake of the model's, such as a missing field, is told as that and not as raw text.
 
-The stream belongs to a login. If the person logs out everywhere or switches off a key, open pages lose their stream at once. A page that sits idle costs the database nothing, because it is told about changes and doesn't ask for them.
+The stream belongs to a login. If the person logs out everywhere or switches off a key, open pages lose their stream at once. A page that sits idle costs the database nothing, because it is told about changes and doesn't ask for them. One person can hold 20 streams open. The next one closes the oldest.
+
+The listeners are kept in the memory of one server. With a second server they would need to be told through the database, for example with Postgres `NOTIFY`.
 
 ## Menus and running it
 
@@ -115,7 +120,13 @@ The stream belongs to a login. If the person logs out everywhere or switches off
 
 ## "Your usual"
 
-`pastFood` in `orders.ts` finds the dish ordered most and the last order that wasn't cancelled, and checks each dish against today's rules. If a new allergy, a closed kitchen or another city is in the way, Genie gets the reason and says it. "My usual" and "same as last time" are told apart in code (`stated.ts`), and the model is given one or the other. With both in front of it, it mixed them up.
+`habits` in `orders.ts` looks at whole orders, because a usual is a meal: two dosas and an idli, not "a dosa". An order counts for less the older it is, half after 60 days, and three times as much if it was made at this time of the day, so breakfast doesn't come up at dinner and last winter's favourite gives way to this month's. `pastFood` then checks each dish against today's rules. If a new allergy, a closed kitchen or another city is in the way, Genie packs what still fits and says what is missing and why.
+
+Hearing the word isn't enough. "Not my usual" and "I'm tired of my usual" offer something else, and "what's my usual?" gets an answer and packs nothing. "My usual" and "same as last time" are told apart in code (`stated.ts`), and the model is given one or the other. With both in front of it, it mixed them up.
+
+## Two orders at once
+
+Somebody who orders twice has to hear about both. Tracking tells each of them. "Cancel my order" asks which one while two can still be cancelled, because guessing would throw away somebody's dinner. The question names them by dish and kitchen, and by the time as well if those are the same: "the first one", "the masala dosa" and "the 12:46 one" all work. Before, it silently cancelled the latest.
 
 ## Group orders
 

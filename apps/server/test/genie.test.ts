@@ -1006,16 +1006,17 @@ test('between dishes ordered equally often, the usual is what they order more of
       ai.next(new DomainError('AI_BUSY', 'busy'));
       const { reply } = await say(u, 'my usual');
       const { items } = await u.must('view_cart');
-      await u.must('add_to_cart', { dish_id: items[0].dish_id, mode: 'set', quantity: 0 });
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      await say(u, 'empty my tiffin');
       assert.ok(reply.startsWith('Your usual: '), reply);
-      return items[0].dish_id;
+      return items.map((i: any) => `${i.quantity} ${i.dish_id}`);
     };
   await order([one, 1], [two, 2]);
-  assert.equal(await usual(), two);
+  assert.deepEqual((await usual()).sort(), [`1 ${one}`, `2 ${two}`].sort(), 'both, because that is what they had');
   await order([three, 2]);
-  assert.equal(await usual(), three, 'as many plates, and more recent');
+  assert.deepEqual(await usual(), [`2 ${three}`], 'as many plates, and more recent');
   await order([one, 1]);
-  assert.equal(await usual(), one, 'twice beats once');
+  assert.deepEqual(await usual(), [`1 ${one}`], 'twice beats once, and the other dish came with it only once');
 });
 
 test('without AI, "my usual" is honest about unknown kitchens, new allergies and what is only mentioned', async () => {
@@ -1131,7 +1132,7 @@ test('a sentence that can only mean one thing needs no AI, and one word more goe
   assert.deepEqual([two.steps[0].data.items[0].quantity, two.done.awaiting_yes, two.done.simple], [2, true, false]);
   assert.equal((await say(u, 'yes')).done.ordered, true);
   assert.match((await say(u, 'Where’s my order?')).reply, /placed/);
-  assert.match((await say(u, 'mera order kahan hai')).reply, /placed/);
+  assert.match((await say(u, 'mera order kahan hai')).reply, /^Order ho gaya hai, .* minute aur\.$/);
   assert.match((await say(u, 'cancel my order')).reply, /^Cancelled/);
   assert.equal(asked(), before, 'the AI was never called');
 
@@ -1296,7 +1297,7 @@ test('past orders are offered as the usual', async () => {
   );
   assert.match(
     ai.seen.at(-1)!.messages.at(-1)!.content!,
-    new RegExp(`Their usual is ${dish.name.replace(/[()]/g, '\\$&')} \\(${dish.dish_id}\\)`),
+    new RegExp(`Their usual is 2 of ${dish.name.replace(/[()]/g, '\\$&')} \\(${dish.dish_id}\\)`),
   );
 });
 
@@ -1318,7 +1319,7 @@ test('a page that lost the line can see what is still being answered, then the w
     answer = say(u, 'something nice'); // nobody reads this one: the phone is in a tunnel
   while (ai.seen.length === seen) await new Promise(done => setTimeout(done, 5));
   const during = await chatNow();
-  assert.equal(during.working, 'something nice');
+  assert.equal(during.working.text, 'something nice');
   assert.deepEqual(during.turns, []);
   assert.match(
     (await say(u, 'something nice')).error.message,

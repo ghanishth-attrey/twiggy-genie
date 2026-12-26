@@ -1,9 +1,9 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bar } from './Bar.tsx';
 import { ConfirmNote } from './Codes.tsx';
-import { count, day, firstName, HEAT, inr, leftOut, rulesIn, still, toYou } from './format.ts';
+import { clock, count, day, firstName, HEAT, inr, leftOut, rulesIn, still, toYou } from './format.ts';
 import { Badge, Bowl, fly, Mark } from './parts.tsx';
-import { ask, cardsOf, openMenu, pack, place, set, setQuantity, settleSaid, tune, useApp } from './store.ts';
+import { ask, cardsOf, openMenu, pack, place, retry, set, setQuantity, settleSaid, tune, useApp } from './store.ts';
 import type { Dish, Moment, Preview, Span, Step, Turn } from './types.ts';
 
 /** Genie acts on an allergy as soon as it hears one. This shows that it did, and lets the person decide what becomes of it. */
@@ -140,27 +140,34 @@ function Ideas({ moment }: { moment: Moment | null }) {
   return (
     <>
       <div className="ideas">
-        {moment.ideas.map(({ title, dish }) => (
-          <button
-            key={dish.dish_id}
-            onClick={e => {
-              const bowl = e.currentTarget.querySelector('.bowl');
-              void pack(dish).then(ok => {
-                if (ok) fly(bowl);
-              });
-            }}
-            aria-label={`${title}: pack ${dish.name} from ${dish.restaurant_name}, ${inr(dish.price)}`}
-          >
-            <Bowl dish={dish.name} />
-            <span>
-              <small>{title}</small>
-              <b>{short(dish.name)}</b>
-              <i>
-                {inr(dish.price)}, {dish.eta_minutes} min
-              </i>
-            </span>
-          </button>
-        ))}
+        {moment.ideas.map(({ title, dish, meal, price }) => {
+          const [main, ...along] = meal ?? [],
+            say = (name: (full: string) => string) =>
+              meal
+                ? meal.map(m => `${m.quantity > 1 ? `${m.quantity} ` : ''}${name(m.name)}`).join(' + ')
+                : name(dish.name);
+          return (
+            <button
+              key={dish.dish_id}
+              onClick={e => {
+                const bowl = e.currentTarget.querySelector('.bowl');
+                void pack(dish, main && { quantity: main.quantity, mode: 'set' }, along).then(ok => {
+                  if (ok) fly(bowl);
+                });
+              }}
+              aria-label={`${title}: pack ${say(full => full)} from ${dish.restaurant_name}, ${inr(price)}`}
+            >
+              <Bowl dish={dish.name} />
+              <span>
+                <small>{title}</small>
+                <b>{say(short)}</b>
+                <i>
+                  {inr(price)}, {dish.eta_minutes} min
+                </i>
+              </span>
+            </button>
+          );
+        })}
       </div>
       <Hints moment={moment} />
     </>
@@ -218,9 +225,11 @@ function Thinking({ turn }: { turn: Turn }) {
   }, []);
   return (
     <p className="thinking" role="status">
-      {turn.waiting
-        ? `The AI is catching its breath. Trying again in ${Math.ceil(turn.waiting)} seconds.`
-        : (step ?? (slow ? 'The free AI is slow right now. This can take half a minute' : 'Thinking'))}
+      {turn.offline
+        ? 'No connection right now. Your message is safe, and Genie answers when you are back'
+        : turn.waiting
+          ? `The AI is catching its breath. Trying again in ${Math.ceil(turn.waiting)} seconds.`
+          : (step ?? (slow ? 'The free AI is slow right now. This can take half a minute' : 'Thinking'))}
     </p>
   );
 }
@@ -246,7 +255,7 @@ function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: b
         <p className="reply problem">
           {turn.problem}{' '}
           {latest && (
-            <button className="link" onClick={() => void ask(turn.said)}>
+            <button className="link" onClick={() => void retry(turn)}>
               Try again
             </button>
           )}
@@ -298,14 +307,16 @@ function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: b
         </div>
       )}
       {turn.news.map(n => (
-        <p className="reply news" key={n}>
-          {n}
+        <p className="reply news" key={n.id}>
+          <time dateTime={new Date(n.at).toISOString()}>{clock(n.at)}</time> {n.text}
         </p>
       ))}
     </section>
   );
 }
 
+/** Rules that held. Everything else that didn't work out, like looking for an order that isn't there, is no refusal. */
+const HELD = /BLOCKED|CLOSED|OUT_OF_AREA|OVER_MAX_TOTAL|CART_CHANGED|CONFIRMATION_(?:INVALID|EXPIRED|USED)|TOO_LATE/;
 function Trace({ turn }: { turn: Turn }) {
   const done = turn.steps.filter(s => s.ok !== undefined),
     seconds = turn.stats && turn.stats.ms >= 100 && (turn.stats.ms / 1000).toFixed(1);
@@ -317,9 +328,9 @@ function Trace({ turn }: { turn: Turn }) {
       </summary>
       <ol>
         {done.map((s: Step) => (
-          <li key={s.id} className={s.ok ? undefined : 'guard'}>
+          <li key={s.id} className={s.ok || s.code === 'NOT_FOUND' ? undefined : 'guard'}>
             <span>
-              {s.ok ? '' : 'Refused: '}
+              {HELD.test(s.code ?? '') ? 'Refused: ' : ''}
               {toYou(s.say)}
             </span>
             <code>{s.tool}</code>
@@ -565,6 +576,7 @@ function Slider({
 function Peek() {
   const cart = useApp(s => s.cart),
     order = useApp(s => s.order),
+    cutOff = useApp(s => s.cutOff),
     preview = useApp(s => s.preview),
     up = useApp(s => s.tiffinUp),
     { name, email } = useApp(s => s.user),
@@ -593,7 +605,10 @@ function Peek() {
         </>
       ) : order ? (
         <>
-          <span>{stage[order.status]}</span>
+          <span>
+            {stage[order.status]}
+            {order.minutes_left !== null && (cutOff ? ', no connection' : `, ${order.minutes_left} min`)}
+          </span>
           <u>Track order</u>
         </>
       ) : (

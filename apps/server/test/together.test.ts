@@ -63,7 +63,7 @@ function browser() {
         const event = /^event: (.+)$/m.exec(b)?.[1];
         if (event) events.push({ event, data: JSON.parse(/^data: (.+)$/m.exec(b)![1]!) });
       }
-      if (!acted) {
+      if (!acted && events.length) {
         acted = true;
         doing = act();
       }
@@ -278,6 +278,12 @@ test('the open page hears about friends, other assistants and every stage of an 
       ['PLACED', false],
       ['PREPARING', false],
     ],
+  );
+  const [placed, cooking] = stages.filter(e => e.event === 'order').map(e => e.data.order);
+  assert.equal(placed.minutes_left, placed.eta_minutes);
+  assert.ok(
+    cooking.minutes_left > 0 && cooking.minutes_left < placed.minutes_left,
+    'and the time that is left goes down',
   );
 });
 async function owner(confirmation: string) {

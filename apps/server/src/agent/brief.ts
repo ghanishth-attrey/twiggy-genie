@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { Json } from '../domain/json.ts';
 import { inr } from '../domain/money.ts';
+import { clock } from '../domain/time.ts';
 import type { OperationName, operations } from '../operations.ts';
 
 /**
@@ -33,6 +34,10 @@ const cart = (c: Output<'view_cart'>) => [
 const order = (o: Output<'track_order'>) => [
   `Order ${o.order_id} from ${o.restaurant_name}: ${o.status}. ${o.message}`,
   `${items(o.items)}. Total ${inr(o.total)}. ${o.can_cancel ? 'Can still be cancelled.' : 'Can no longer be cancelled.'}`,
+  ...(o.also_running ?? []).map(
+    r =>
+      `Also on its way: order ${r.order_id} from ${r.restaurant_name}, ordered at ${clock(r.placed_at)}: ${r.food}. ${r.status}, about ${r.minutes_left} min to go. ${r.can_cancel ? 'Can still be cancelled.' : 'Can no longer be cancelled.'}`,
+  ),
 ];
 
 const BRIEFS: { [N in ToolName]: (r: Output<N>) => string[] } = {
@@ -96,6 +101,13 @@ const STARTING: Record<OperationName, (input: Record<string, unknown>) => string
   track_order: () => 'Finding your order',
   cancel_order: () => 'Cancelling your order',
 };
+/** Why a step did not work, for the person reading along. A mistake in how the AI called a tool is of no use to them. */
+export const failed = (code: string, text: string) =>
+  code === 'INTERNAL'
+    ? 'That did not work on our side'
+    : code === 'INVALID_INPUT' && /: (?:Invalid|Expected|Too (?:big|small)|Unrecognized|Required)|valid JSON/.test(text)
+      ? 'That was asked in the wrong way, so it did nothing'
+      : text.split('\n')[0]!.replace(/^[A-Z_]+: /, '');
 export const starting = (name: string, input: Record<string, unknown>) =>
   STARTING[name as OperationName]?.(input) ?? 'Thinking';
 export function finished(name: OperationName, r: Json): string {

@@ -1650,6 +1650,12 @@ a.go {
 .news {
   font-weight: 600;
 }
+.news time {
+  margin-right: 6px;
+  color: var(--soft);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
 .past .news {
   font-weight: 500;
 }

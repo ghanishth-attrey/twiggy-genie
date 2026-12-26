@@ -33,8 +33,9 @@ To work on it, run `npm run dev` and `npm run dev:web` in two terminals and open
 - **An allergy said in chat holds for a day.** It stays on screen, so you can keep it for good or take it off. Only you can take it off. Genie and other assistants can't.
 - **Order with friends.** Share a link. Friends add their own dishes with their own allergies, without an account.
 - **Ideas for right now**, from the time of day, the real weather in your city (from Open-Meteo, or MET Norway when that is busy) and what you ordered before.
-- **"My usual", "same as last time", "wahi jo hamesha".** Genie remembers what you order, amounts included, and says so if a favourite no longer fits your rules.
-- **Follow the order** in the chat as it is accepted, cooked and delivered. A delivery takes five minutes here instead of thirty.
+- **"My usual", "same as last time", "wahi jo hamesha".** Genie remembers whole meals with their amounts, knows your breakfast from your dinner, and says so if a favourite no longer fits your rules.
+- **Follow the order** in the chat as it is accepted, cooked and delivered, with the minutes left, also in the browser tab. Two orders at once are told apart. A delivery takes five minutes here instead of thirty.
+- **Lose your connection.** A message sent in a tunnel is safe, is answered when you are back, and never orders twice.
 - **Use your own assistant.** Give Claude, ChatGPT or Cursor our address and say yes on our page. There is no key to copy, and you can switch any assistant off again.
 
 ## Give Genie an AI key
@@ -141,7 +142,7 @@ We fixed bugs with most of these sentences, so the fair numbers are the ones for
 - **C13 to C20, first time: 7 of 8.** It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both.
 - **C21 to C34, first time: 12 of 14.** For "order me a good lunch" (C23) it asked what kind, which is fair, but our scripted person had no answer to that. Asked what three vada pavs cost (C30), it gave the price of one. Our grader let that through, and we only found it by reading the replies.
 
-The table is from the morning of 26 December. Since then an allergy said in chat holds for a day, a yes that comes too late gets an answer, and limits are read in more ways. All of that is ordinary code with its own tests, but the 74 conversations have not been run again with the AI.
+The table is from the morning of 26 December. Since then an allergy said in chat holds for a day, a yes that comes too late gets an answer, limits are read in more ways, and Genie knows whole meals and more than one order at a time. All of that is ordinary code with its own tests, but the 74 conversations have not been run again with the AI.
 
 Times include the free plan's queues and a home connection.
 
@@ -191,10 +192,10 @@ A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-1
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 145 ms / 329 ms | 135 ms / 254 ms |
+| Time to a full answer, p50 / p95 | 121 ms / 281 ms | 107 ms / 183 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T1614-no-ai.json](evals/results/2026-12-26T1614-no-ai.json).
+Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T1925-no-ai.json](evals/results/2026-12-26T1925-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.
@@ -211,7 +212,7 @@ npm run lint
 
 `traps` is our copy of the hidden tests: 15 ordering traps against the MCP server, with no AI involved. To run the tests on a real Postgres, set `TEST_DATABASE_URL` to an empty database and use `npm run test:postgres`. That is the only way to really exercise the double-order protection, because the built-in database runs one transaction at a time. `npm run format` tidies the code.
 
-Do the tests notice when something breaks? We broke 66 rules in the code one at a time, such as "closed kitchens take orders" or "the grader lets an order without a yes pass", and ran the tests each time. They noticed 61, two of those only on a real Postgres. Nothing noticed the other five: delivering from another city, cancelling food that is already being cooked, and three rules about what friends may do in a group order. The code was right in all five, and each has a test now.
+Do the tests notice when something breaks? We broke 120 rules in the code one at a time, such as "closed kitchens take orders" or "the grader lets an order without a yes pass", and ran the tests each time. They noticed 112, two of those only on a real Postgres. Nothing noticed the other eight: delivering from another city, cancelling food that is already being cooked, three rules about what friends may do in a group order, and three about how an assistant hears of two orders with the same dish. The code was right in all eight, and each has a test now.
 GitHub runs all of this on every push, and only what passes goes live.
 
 ## Deploy it

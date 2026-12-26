@@ -9,20 +9,31 @@ import { DomainError } from '../domain/errors.ts';
 import { latin } from '../domain/hindi.ts';
 import type { Json } from '../domain/json.ts';
 import { inr, inventedIn, rupeesIn } from '../domain/money.ts';
-import { type PastFood, pastFood } from '../domain/orders.ts';
+import { describe, type Meal, type PastFood, pastFood, recentOrders } from '../domain/orders.ts';
 import { understand } from '../domain/query.ts';
 import { list, words } from '../domain/safety.ts';
 import { vocabularyOf } from '../domain/search.ts';
-import { LAST_ORDER, limitIn, rulesIn, USUAL } from '../domain/stated.ts';
+import { ASKS_USUAL, LAST_ORDER, limitIn, NOT_USUAL, rulesIn, USUAL } from '../domain/stated.ts';
+import { report } from '../log.ts';
 import type { OperationName } from '../operations.ts';
 import { limiter } from '../routes/limit.ts';
 import { aloud } from './aloud.ts';
-import { brief, finished, starting, type ToolName } from './brief.ts';
+import { brief, failed, finished, starting, type ToolName } from './brief.ts';
 import { consent, soundsHinglish, speaksHinglish } from './consent.ts';
 import type { Message, Model, ToolDefinition } from './model.ts';
-import { isCommand, notHere, type Offered, ordersByName, PROPOSES, plain, refusal } from './plain.ts';
+import {
+  isCommand,
+  notHere,
+  OFFERS_USUAL,
+  type Offered,
+  ordersByName,
+  PROPOSES,
+  plain,
+  progress,
+  refusal,
+  saysWhich,
+} from './plain.ts';
 import { PROMPT, situation } from './prompt.ts';
-import { toYou } from './spoken.ts';
 
 /**
  * Genie is an ordinary MCP client that signs in to /mcp with the user's own token. It has no private way in.
@@ -36,6 +47,8 @@ export interface Step {
   tool: string;
   say: string;
   ok: boolean;
+  /** Why it was refused. */
+  code?: string;
   data?: unknown;
 }
 export interface Stats {
@@ -59,6 +72,8 @@ interface Pending {
 }
 type Result = { ok: true; data: Json } | { ok: false; code: string; text: string };
 export interface TurnInput {
+  /** The sender's own name for this message. Sent twice, it is answered twice and done once. */
+  id?: string;
   userId: string;
   token: string;
   message: string;
@@ -101,10 +116,16 @@ const shown = (tool: OperationName, data: Json) =>
   tool === 'get_menu' ? undefined : tool === 'search_restaurants' ? { ...data, restaurants: undefined } : data;
 
 export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Response>, model: Model) {
-  const busy = new Map<string, { message: string; until: number }>();
+  interface Working {
+    id: string;
+    text: string;
+    steps: Step[];
+    until: number;
+  }
+  const busy = new Map<string, Working>();
   const working = (userId: string) => {
     const turn = busy.get(userId);
-    return turn && turn.until > Date.now() ? turn.message : null;
+    return turn && turn.until > Date.now() ? turn : null;
   };
   let toolList: Promise<ToolDefinition[]> | undefined;
   /** The saved messages are counted too, so a restart doesn't start the day again. But those go when a chat is cleared. */
@@ -119,7 +140,14 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
       }),
     );
     const call = async (name: string, input: Record<string, unknown>): Promise<Result> => {
-      const result = await client.callTool({ name, arguments: input });
+      const result = await client.callTool({ name, arguments: input }).catch(error => {
+        report(`Genie, calling ${name}`, error);
+        return {
+          isError: true,
+          structuredContent: undefined,
+          content: [{ type: 'text', text: 'INTERNAL: Something went wrong on our side.' }],
+        };
+      });
       if (!result.isError) return { ok: true, data: result.structuredContent };
       const text = (result.content[0] as { text?: string } | undefined)?.text ?? 'INTERNAL: Something went wrong.';
       return { ok: false, code: /^([A-Z_]+):/.exec(text)?.[1] ?? 'INVALID_INPUT', text };
@@ -174,7 +202,39 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         .limit(count)
     ).reverse();
 
-  async function run({ userId, token, message, confirmationId }: TurnInput, emit: Emit) {
+  /** The answer this message got, if it was answered already. Then the sender never heard it. */
+  async function savedTurn(userId: string, id: string) {
+    const [found] = await ctx.db
+      .select({ turn: s.turns, owner: s.conversations.userId, pending: s.conversations.pending })
+      .from(s.turns)
+      .innerJoin(s.conversations, eq(s.conversations.id, s.turns.conversationId))
+      .where(eq(s.turns.id, id));
+    if (found && found.owner !== userId) throw new DomainError('CONFLICT', 'Send this message again.');
+    return found;
+  }
+  function replay({ turn, pending }: NonNullable<Awaited<ReturnType<typeof savedTurn>>>, emit: Emit) {
+    const steps = turn.steps as Step[];
+    for (const step of steps) {
+      emit('step', { id: step.id, tool: step.tool, say: step.say });
+      emit('step_done', step);
+    }
+    emit('text', { delta: turn.reply });
+    emit('done', {
+      turn_id: turn.id,
+      at: turn.createdAt.toISOString(),
+      reply: turn.reply,
+      ordered: steps.some(step => step.tool === 'place_order' && step.ok),
+      awaiting_yes: !!(pending as Pending | null)?.armed,
+      simple: false,
+      stats: turn.stats,
+    });
+  }
+
+  async function run(
+    { userId, token, message, confirmationId }: TurnInput,
+    { id: turnId, steps }: Working,
+    emit: Emit,
+  ) {
     const began = performance.now(),
       conversation = await openConversation(userId),
       past = await lastTurns(conversation.id, config.genie.historyTurns);
@@ -185,8 +245,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
       freshPreview = false,
       looked = false,
       simple = false;
-    const steps: Step[] = [],
-      stats: Stats = { model: null, model_calls: 0, tool_calls: 0, ms: 0, tokens_in: 0, tokens_out: 0, usd: null },
+    const stats: Stats = { model: null, model_calls: 0, tool_calls: 0, ms: 0, tokens_in: 0, tokens_out: 0, usd: null },
       notes: string[] = [];
 
     // A rule the user states holds from this moment, whether or not the model notices it.
@@ -212,8 +271,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           id,
           tool,
           ok: result.ok,
-          say: result.ok ? finished(tool, result.data) : result.text.split('\n')[0]!.replace(/^[A-Z_]+: /, ''),
-          ...(result.ok && { data: shown(tool, result.data) }),
+          say: result.ok ? finished(tool, result.data) : failed(result.code, result.text),
+          ...(result.ok ? { data: shown(tool, result.data) } : { code: result.code }),
         };
         steps.push(step);
         stats.tool_calls++;
@@ -241,27 +300,50 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         emit('text', { delta: add });
       };
 
+      const orderIsIn = async () => {
+        const result = await use('track_order', {});
+        speak(hinglish ? `${ORDER_IS_IN[1]}, ab kuch nahi karna.` : `${ORDER_IS_IN[0]}, there is nothing more to do.`);
+        if (result.ok) speak(progress(result.data, (en: string, hi: string) => (hinglish ? hi : en)));
+      };
+
       /* ---------- a clear yes to the preview on screen ---------- */
       const answer = consent(message);
       // The button on screen carries the id of the preview it was drawn for. The server still checks that id.
       if (confirmationId && confirmationId !== pending?.confirmationId)
         pending = { confirmationId, total: 0, armed: true };
       if (pending && (confirmationId || answer === 'place' || (answer === 'yes' && pending.armed))) {
-        const { confirmationId: id, highValueToken } = pending;
-        const result = await use('place_order', {
-          confirmation_id: id,
-          ...(highValueToken && { high_value_token: highValueToken }),
-        });
+        const { confirmationId: id, highValueToken } = pending,
+          order = () =>
+            use('place_order', { confirmation_id: id, ...(highValueToken && { high_value_token: highValueToken }) });
+        let result = await order();
+        // Our answer got lost after the order was asked for. An id works once, so asking again can't order twice, and it tells.
+        const lost = !result.ok && result.code === 'INTERNAL';
+        if (lost) result = await order();
         if (result.ok) {
           pending = null;
           limit = null;
           ordered = true;
-          emit('cart', await viewCart(ctx, userId));
           const { restaurant_name: from, eta_minutes: eta } = result.data;
           speak(
             hinglish
               ? `Ho gaya! ${from} se aapka khana lagbhag ${eta} minute mein aa jayega. Jab tak pakna shuru nahi hota, aap cancel kar sakte hain.`
               : `Done! ${from} has your order, about ${eta} minutes away. You can cancel until they start cooking.`,
+          );
+          // The food is ordered. Nothing after this may turn that into an error; the live page brings the empty tiffin too.
+          await viewCart(ctx, userId).then(
+            cart => emit('cart', cart),
+            error => report('Genie, after an order', error),
+          );
+        } else if (result.code === 'CONFIRMATION_USED') {
+          pending = null;
+          ordered = lost;
+          await orderIsIn();
+        } else if (result.code === 'INTERNAL') {
+          // The preview stays, so the next yes tries again.
+          speak(
+            hinglish
+              ? 'Hamari taraf kuch gadbad hai, isliye pakka nahi pata ki order hua ya nahi. Thodi der mein phir "haan" bolein: ek hi order do baar kabhi nahi hota.'
+              : "Something went wrong on our side, so I can't tell yet whether that went through. Say yes again in a moment: the same order is never placed twice.",
           );
         } else if (result.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED') {
           const total = Number(/"total":(\d+)/.exec(result.text)?.[1] ?? pending.total);
@@ -306,9 +388,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         }
       } else if (answer && justOrdered(past.at(-1))) {
         // A second, impatient yes, or "ok thanks". A model once answered it with "on its way" for food nobody had started to cook.
-        const result = await use('track_order', {});
-        speak(hinglish ? `${ORDER_IS_IN[1]}, ab kuch nahi karna.` : `${ORDER_IS_IN[0]}, there is nothing more to do.`);
-        if (result.ok) speak(toYou(result.data.message));
+        await orderIsIn();
       }
       if (reply) messages.push({ role: 'user', content: message }, { role: 'assistant', content: reply });
 
@@ -335,20 +415,32 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         const heard = latin(message).text.toLowerCase(),
           repeats = LAST_ORDER.test(heard);
         let before: PastFood | undefined;
-        if (!past.length || repeats || USUAL.test(heard) || PAST.test(heard)) {
+        const last = past.at(-1)?.reply ?? '';
+        if (!past.length || repeats || USUAL.test(heard) || PAST.test(heard) || OFFERS_USUAL.test(last)) {
           before = await pastFood(ctx, userId);
-          const name = ({ dish, restaurant, why }: PastFood['last'][number] | PastFood['favourites'][number]) =>
-              `${dish.name} (${dish.id}) from ${restaurant.name}${why ? ` (not possible now because ${why}: say so)` : ''}`,
+          const all = (meal: Meal) =>
+              meal
+                .map(
+                  ({ dish, restaurant, quantity, why }) =>
+                    `${quantity} of ${dish.name} (${dish.id}) from ${restaurant.name}${why ? ` (not possible now because ${why}: say so)` : ''}`,
+                )
+                .join(' and '),
             [usual, ...others] = before.favourites;
           // One or the other: with both in front of it, the model mixes them up.
           if (repeats && before.last.length)
             notes.push(
-              `Their last order was ${before.last.map(l => `${l.quantity} of ${name(l)}`).join(' and ')}. If they want it again, add exactly that and preview it.`,
+              `Their last order was ${all(before.last)}. If they want it again, add exactly that and preview it.`,
             );
-          else if (usual)
+          else if (usual) {
+            const less = others.length ? ` Less often they order ${others.map(all).join('; or ')}.` : '';
             notes.push(
-              `Their usual is ${name(usual)}.${others.length ? ` Less often they order ${others.map(name).join(' and ')}.` : ''} "My usual" means the ${usual.dish.name}: add one of it and preview it without asking which, unless they name another place. If any of these fits another request, offer it first.`,
+              NOT_USUAL.test(heard)
+                ? `Their usual is ${all(usual)}. Today they want something else, so don't add or offer that.`
+                : ASKS_USUAL.test(heard)
+                  ? `Their usual is ${all(usual)}.${less} They ask what it is: tell them, and ask whether they would like it. Add nothing yet.`
+                  : `Their usual is ${all(usual)}.${less} "My usual" means exactly that, every dish in those amounts: add it and preview it without asking which, unless they name another place, dish or number. If any of these fits another request, offer it first.`,
             );
+          }
         }
         messages.push({
           role: 'user',
@@ -379,7 +471,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           ]);
         let sentBack = false,
           dropped = false;
-        const command = isCommand(message, cart, !!pending?.armed);
+        const command = isCommand(message, cart, !!pending?.armed) || saysWhich(message, last, ctx.catalogue);
         if (command) speak(await inPlainCode());
 
         for (let round = 1; !command; round++) {
@@ -576,25 +668,41 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
       }
 
       stats.ms = Math.round(performance.now() - began);
-      const now = ctx.now(),
-        turnId = crypto.randomUUID();
-      await ctx.db.transaction(async tx => {
-        await tx.insert(s.turns).values({
-          id: turnId,
-          conversationId: conversation.id,
-          text: message,
-          reply,
-          steps,
-          messages,
-          stats,
-          createdAt: now,
+      const now = ctx.now();
+      const save = () =>
+        ctx.db.transaction(async tx => {
+          await tx.insert(s.turns).values({
+            id: turnId,
+            conversationId: conversation.id,
+            text: message,
+            reply,
+            steps,
+            messages,
+            stats,
+            createdAt: now,
+          });
+          await tx
+            .update(s.conversations)
+            .set({ pending, spendLimit: limit, updatedAt: now })
+            .where(eq(s.conversations.id, conversation.id));
         });
-        await tx
-          .update(s.conversations)
-          .set({ pending, spendLimit: limit, updatedAt: now })
-          .where(eq(s.conversations.id, conversation.id));
+      // A database that dropped its connections is back a moment later.
+      await save()
+        .catch(() => new Promise(done => setTimeout(done, 400)).then(save))
+        .catch(error => {
+          if (!ordered) throw error;
+          report('Genie, saving the chat after an order', error); // the order itself is safe, so nobody hears "nothing was ordered"
+        });
+      ctx.live.changed(userId);
+      emit('done', {
+        turn_id: turnId,
+        at: now.toISOString(),
+        reply,
+        ordered,
+        awaiting_yes: !!pending?.armed,
+        simple,
+        stats,
       });
-      emit('done', { turn_id: turnId, reply, ordered, awaiting_yes: !!pending?.armed, simple, stats });
     } finally {
       await link.close();
     }
@@ -604,11 +712,17 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
     ready: model.ready,
     /** Checks everything that can fail before the reply starts streaming, then hands back the turn to run. */
     async begin(input: TurnInput) {
-      const { userId } = input,
+      const { userId, id = crypto.randomUUID() } = input,
         since = new Date(ctx.now().getTime() - 86_400_000);
-      if (working(userId) !== null) throw new DomainError('CONFLICT', 'Genie is still working on your last message.');
-      busy.set(userId, { message: input.message, until: Date.now() + BUSY_FOR_MS });
+      if (working(userId)) throw new DomainError('CONFLICT', 'Genie is still working on your last message.');
+      const turn: Working = { id, text: input.message, steps: [], until: Date.now() + BUSY_FOR_MS };
+      busy.set(userId, turn);
       try {
+        const answered = input.id && (await savedTurn(userId, id));
+        if (answered) {
+          busy.delete(userId);
+          return async (emit: Emit) => replay(answered, emit);
+        }
         const [row] = await ctx.db
           .select({ count: sql<number>`count(*)::int` })
           .from(s.turns)
@@ -618,11 +732,11 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         today(userId, ctx.now().getTime());
       } catch (error) {
         busy.delete(userId);
-        throw error instanceof DomainError
+        throw error instanceof DomainError && error.code === 'RATE_LIMITED'
           ? new DomainError(error.code, 'That is all the messages for today. You can still browse and order yourself.')
           : error;
       }
-      return (emit: Emit) => run(input, emit).finally(() => busy.delete(userId));
+      return (emit: Emit) => run(input, turn, emit).finally(() => busy.delete(userId));
     },
     /** The website showed a preview made with a button. From now on a "yes" means that order. */
     async previewed(userId: string, preview: { confirmation_id: string; total: number }) {
@@ -633,28 +747,52 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         .set({ pending, updatedAt: ctx.now() })
         .where(eq(s.conversations.id, conversation.id));
     },
-    /** The current conversation, for a page that reloads or lost the line. `working` is the message still being answered, read first so a turn can't fall between the two. */
+    /** The newest answer, so an open page can tell that another one of this person's pages has been talking. */
+    async newest(userId: string): Promise<string | null> {
+      const conversation = await currentConversation(userId);
+      if (!conversation) return null;
+      const [last] = await ctx.db
+        .select({ id: s.turns.id })
+        .from(s.turns)
+        .where(eq(s.turns.conversationId, conversation.id))
+        .orderBy(desc(s.turns.createdAt))
+        .limit(1);
+      return last?.id ?? null;
+    },
+    /**
+     * The current conversation, for a page that reloads or lost the line. `working` is the message still being answered,
+     * read first so a turn can't fall between the two. `orders` are those placed since it began, for their news in the chat.
+     */
     async history(userId: string) {
-      const unanswered = working(userId),
+      const now = working(userId),
+        unanswered = now && { id: now.id, text: now.text, steps: [...now.steps] },
         conversation = await currentConversation(userId),
+        turns = conversation ? await lastTurns(conversation.id, 50) : [],
         pending = conversation?.pending as Pending | null | undefined;
       return {
         working: unanswered,
+        orders: conversation
+          ? (await recentOrders(ctx, userId, conversation.createdAt)).reverse().map(o => describe(ctx, o))
+          : [],
         awaiting_yes: !!pending?.armed,
         confirmation_id: pending?.confirmationId ?? null,
-        turns: !conversation
-          ? []
-          : (await lastTurns(conversation.id, 50)).map(t => ({
-              id: t.id,
-              text: t.text,
-              reply: t.reply,
-              steps: t.steps as Step[],
-              at: t.createdAt.toISOString(),
-            })),
+        /** The first of two yeses above the high-value line was given. */
+        asked_twice: !!pending?.highValueToken,
+        turns: turns.map(t => ({
+          id: t.id,
+          text: t.text,
+          reply: t.reply,
+          steps: t.steps as Step[],
+          stats: { ms: (t.stats as Stats).ms },
+          at: t.createdAt.toISOString(),
+        })),
       };
     },
     /** Deletes the chat for good. Orders are kept. */
-    forget: (userId: string) => ctx.db.delete(s.conversations).where(eq(s.conversations.userId, userId)),
+    async forget(userId: string) {
+      await ctx.db.delete(s.conversations).where(eq(s.conversations.userId, userId));
+      ctx.live.changed(userId);
+    },
   };
 }
 export type Genie = ReturnType<typeof createGenie>;

@@ -16,6 +16,7 @@ export const ALLERGENS = {
 } as const;
 export const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'] as const;
 export const day = (date: string) => new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' });
+export const clock = (at: number) => new Date(at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
 /** What goes on the tiffin: one short name, as people have it engraved. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
 export const HEAT = ['No heat', 'Mild', 'Gentle heat', 'Medium hot', 'Hot', 'Very hot'];

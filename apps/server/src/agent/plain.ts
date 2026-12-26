@@ -3,11 +3,12 @@ import type { Catalogue, Dish } from '../domain/catalogue.ts';
 import { latin } from '../domain/hindi.ts';
 import type { Json } from '../domain/json.ts';
 import { inr } from '../domain/money.ts';
-import type { PastFood } from '../domain/orders.ts';
+import { apart, type Meal, type OrderView, type PastFood } from '../domain/orders.ts';
 import { tokens, understand } from '../domain/query.ts';
 import { words as allergenWords, list } from '../domain/safety.ts';
 import { type DishCard, isRich, partsOf, vocabularyOf } from '../domain/search.ts';
-import { LAST_ORDER, USUAL } from '../domain/stated.ts';
+import { ASKS_USUAL, LAST_ORDER, NOT_USUAL, USUAL } from '../domain/stated.ts';
+import { clock } from '../domain/time.ts';
 import type { OperationName } from '../operations.ts';
 import { consent } from './consent.ts';
 import { COUNT, howMany, toNumber } from './count.ts';
@@ -55,6 +56,14 @@ const WANTS =
 const ALSO = /^ (?:and|also|plus|aur),? |\b(?:too|also|as well|bhi)\b/,
   A_QUESTION =
     /\?|^ (?:(?:and|also|plus|aur|ok|so),? )*(?:is|are|does|has|have you|do (?:you|they)|what|which|how|any|tell|kya)\b|\b(?:see|show|look)\b|\b(?:kya|milta|milti|milega|available) $/;
+const ON_TOP = /\b(?:add|another|more|extra|also|too|as well|bhi|aur)\b/;
+/** "Order 12 dosas" with one packed means 12 in all, and "order a dosa" means that one. "Add" or "another" goes on top. */
+const amount = ({ mine, text }: Talk, dish_id: string, wanted?: number) => {
+  const there = mine.find(i => i.dish_id === dish_id)?.quantity;
+  return there && !ON_TOP.test(text)
+    ? { mode: 'set', quantity: wanted ?? there, already: (wanted ?? there) === there }
+    : { mode: 'add', quantity: wanted ?? 1, already: false };
+};
 const REMOVE = /\b(remove|take out|drop|delete|hata|hatao)\b/i;
 const SWAP =
   /\b(swap|replace|change|instead|less spicy|milder|spicier|cheaper|aur sasta|(?<!not )too (?:spicy|hot|expensive|costly)|badal|badlo|nahi,? (?:koi |kuch )?(?:aur|dusr[ai]|doosr[ai]))\b/;
@@ -72,7 +81,7 @@ const simplify = (said: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 const WHERE =
-  /^((ok|hey|hi|so) )?(where('s| is) my (order|food)|(please )?track (my |the )?order|order status|(mera |meri )?(order|khana) kaha+n? hai)( now| right now| please)?$/;
+  /^((ok|hey|hi|so) )?(where('s| is| are) (my|both|the|both my) (orders?|food)|(please )?track (my |the )?orders?|order status|(mera |meri )?(order|khana) kaha+n? hai)( now| right now| please)?$/;
 const CANCEL = /^(please )?(cancel (my |the |that |this )?order|(mera )?order cancel kar (do|dijiye))( please| now)?$/;
 const MAKE_IT = new RegExp(
   `^((ok|actually|please) )?(make (it|that|them) ${COUNT}|${COUNT} kar ?(do|dijiye))( please| instead| now)?$`,
@@ -134,6 +143,7 @@ const STEPS: ((t: Talk) => Promise<Answer> | Answer)[] = [
   mixedGroup,
   otherThings,
   facts,
+  aboutUsual,
   chosen,
   compared,
   howManyOfIt,
@@ -153,29 +163,175 @@ export async function plain(said: string, tools: Tools): Promise<string> {
 }
 
 /* ---------- the order that was placed, and the rules ---------- */
-async function existingOrder({ text, mine, cart, use, say }: Talk): Promise<Answer> {
-  if (/\bcancel\b/.test(text) && (!mine.length || LAST_ORDER.test(text))) {
-    const r = await use('cancel_order', {});
-    return r.ok ? say('Cancelled. You will not be charged.', 'Order cancel ho gaya.') : refusal(r);
-  }
+async function existingOrder(t: Talk): Promise<Answer> {
+  const { text, mine, cart, use, say } = t;
+  if (
+    saysWhich(t.said, t.asked, t.catalogue) ||
+    (/\bcancel\b/.test(text) &&
+      (!mine.length ||
+        LAST_ORDER.test(text) ||
+        // "Cancel the pav bhaji order" while something else is being packed.
+        (/\border\b/.test(text) &&
+          t.u.words.length > 0 &&
+          !t.u.words.every(w => mine.some(i => tokens(i.name).includes(w))))))
+  )
+    return cancelled(t);
   if (mine.length && cart.eta_minutes && /\b(kitna (?:time|samay|waqt)|how long|how much time)\b/.test(text))
     return say(
       `About ${cart.eta_minutes} minutes, once it is ordered.`,
       `Order ke baad lagbhag ${cart.eta_minutes} minute.`,
     );
   if (
-    /\b(where('s| is)|track|status|(?<!deliver\w* |kahan )kahan(?! (?:kahan|deliver))|kitna (?:time|samay|waqt)|how long|how much time)\b/.test(
+    /\b(where(?:'s| is| are (?:my|the|both))|track|status|(?<!deliver\w* |kahan )kahan(?! (?:kahan|deliver))|kitn[ai] (?:time|samay|waqt|der)|how (?:long|far|much (?:time|longer))|when (?:will|does|is) (?:it|my|the)\b.* (?:come|coming|arrive|arriving|reach|here|deliver\w*|get here)|kab (?:tak )?(?:aa?y?ega|aa?yegi|pahunch\w*|milega)|(?:has|have|did|is) (?:it|they|my (?:order|food)|the (?:order|food)|the (?:kitchen|restaurant)) (?:\w+ )?(?:left|started?|arrived?|delivered|dispatched|cooking|coming|on (?:the|its) way|out for delivery|accepted|ready))\b/.test(
       text,
     )
   ) {
-    const r = await use('track_order', {}),
-      told = r.ok ? toYou(r.data.message) : refusal(r);
-    return /^You have not ordered/.test(told) ? say(told, 'Abhi tak koi order nahi hua.') : told;
+    const r = await use('track_order', {});
+    if (!r.ok) {
+      const none = refusal(r);
+      return /^You have not ordered/.test(none) ? say(none, 'Abhi tak koi order nahi hua.') : none;
+    }
+    // "Where is the pav bhaji?" when two orders are on their way: the one they named, or both.
+    const all = everyOrder(r.data as Tracked),
+      named = all.filter(o => isAbout(t, o));
+    const name = apart(callIt, all);
+    return (all.length > 1 && named.length ? named : all)
+      .map(o => progress(o, say, all.length > 1 ? name(o) : undefined))
+      .join(' ');
   }
   if (mine.length && /\b(clear|empty|start over|cancel)\b/.test(text)) {
     for (const i of mine) await use('add_to_cart', { dish_id: i.dish_id, mode: 'set', quantity: 0 });
     return say('Your tiffin is empty again.', 'Tiffin khaali kar diya.');
   }
+}
+
+type Tracked = Omit<Running, 'food'> &
+  Pick<OrderView, 'items'> & {
+    also_running?: Running[];
+  };
+type Running = Pick<
+  OrderView,
+  'order_id' | 'status' | 'minutes_left' | 'restaurant_name' | 'can_cancel' | 'placed_at'
+> & {
+  food: string;
+};
+const everyOrder = (o: Tracked): Running[] => [
+  { ...o, food: o.items.map(i => `${i.quantity} × ${i.name}`).join(', ') },
+  ...(o.also_running ?? []),
+];
+const isAbout = ({ u, catalogue }: Pick<Talk, 'u' | 'catalogue'>, o: Running) =>
+  u.words.length || u.restaurantIds
+    ? u.words.every(w => tokens(o.food).includes(w)) &&
+      (!u.restaurantIds || u.restaurantIds.some(id => catalogue.restaurant(id)?.name === o.restaurant_name))
+    : false;
+const callIt = (o: Running) => `${o.food.replace(/\b1 × /g, '').replaceAll(' ×', '')} from ${o.restaurant_name}`;
+const PROGRESS: Record<OrderView['status'], [en: string, hi: string]> = {
+  PLACED: [
+    'The order is placed and waiting for the restaurant.',
+    'Order ho gaya hai, restaurant ke jawab ka intezaar hai.',
+  ],
+  ACCEPTED: ['The restaurant accepted the order.', 'Restaurant ne order le liya hai.'],
+  PREPARING: [
+    'The food is being cooked. It can no longer be cancelled.',
+    'Khana ban raha hai, ab cancel nahi ho sakta.',
+  ],
+  OUT_FOR_DELIVERY: ['The order is on the way.', 'Order raste mein hai.'],
+  DELIVERED: ['The order was delivered.', 'Order pahunch gaya hai.'],
+  CANCELLED: ['The order was cancelled.', 'Order cancel ho gaya tha.'],
+};
+/** Where an order is, with its name in front when there is more than one. */
+export function progress(o: Pick<OrderView, 'status' | 'minutes_left'>, say: Talk['say'], name?: string) {
+  const n = o.minutes_left,
+    [en, hi] = PROGRESS[o.status],
+    left = n === null ? '' : say(` About ${n} ${n === 1 ? 'minute' : 'minutes'} to go.`, ` Lagbhag ${n} minute aur.`);
+  return `${name ? `${name}: ` : ''}${say(en, hi)}${left}`;
+}
+
+const WHICH_ORDER = /(?:Which one should I cancel|Kaunsa cancel karoon)\?$/,
+  EACH_ONE = /\b(?:both|all|dono|sab|everything)\b/,
+  NTH = [
+    /\b(?:first|1st|older|oldest|earlier|pehl[aei]|puran[aei])\b/,
+    /\b(?:second|2nd|other|doosr[aei]|dusr[aei])\b/,
+    /\b(?:third|3rd|teesr[aei])\b/,
+    /\b(?:last|latest|newer|newest|later|aa?khri|nay[aei])\b/,
+  ],
+  AT = /\b(\d{1,2})[:.](\d{2})\b/,
+  NEITHER = /^ ?(?:no|nope|nah|nahi|nahin|neither|none|leave|never ?mind|keep|don't|dont|rehne|mat|koi nahi)\b/;
+/** "The pav bhaji one", "both": an answer to that question, which plain code can act on at once. */
+export const saysWhich = (said: string, asked: string | undefined, catalogue: Catalogue) => {
+  const text = simplify(said);
+  return (
+    WHICH_ORDER.test(asked ?? '') &&
+    (NEITHER.test(text) ||
+      EACH_ONE.test(text) ||
+      AT.test(said) ||
+      NTH.some(n => n.test(text)) ||
+      (!WANTS.test(text) && namesDish(said, catalogue)))
+  );
+};
+/** "Cancel my order" with two on their way asks which. Cancelling the wrong one would throw away somebody's dinner. */
+async function cancelled(t: Talk): Promise<Answer> {
+  const { text, u, use, say } = t,
+    named = u.words.length > 0 || !!u.restaurantIds,
+    each = EACH_ONE.test(text),
+    nth = NTH.findIndex(n => n.test(text)),
+    [, hour, minute] = AT.exec(t.said) ?? [];
+  let name = callIt;
+  const done = (it: Running[], left: number) => {
+    const more = left > 0;
+    return say(
+      `Cancelled${more || it.length > 1 ? `: ${list(it.map(name), 'and')}` : ''}. You will not be charged.${more ? ` Your other ${left === 1 ? 'order is' : 'orders are'} still coming.` : ''}`,
+      `${it.length > 1 || more ? `${list(it.map(name), 'aur')} cancel` : 'Order cancel'} ho gaya.${more ? ' Baaki aa raha hai.' : ''}`,
+    );
+  };
+  if (WHICH_ORDER.test(t.asked ?? '') && NEITHER.test(text))
+    return say(
+      'All right, nothing is cancelled. Your orders are still coming.',
+      'Theek hai, kuch cancel nahi kiya. Aapke order aa rahe hain.',
+    );
+  // Nearly always there is one order, and one call does it.
+  if (!named && !each && nth < 0 && !WHICH_ORDER.test(t.asked ?? '')) {
+    const r = await use('cancel_order', {});
+    if (r.ok) {
+      const [it, ...others] = everyOrder(r.data as Tracked);
+      name = apart(callIt, [it!, ...others]);
+      return done([it!], others.length);
+    }
+    if (r.code !== 'WHICH_ORDER') return refusal(r);
+  }
+  const now = await use('track_order', {});
+  if (!now.ok) return refusal(now);
+  // The first ordered comes first, in the question as well, so "the first one" can only mean one thing.
+  const all = everyOrder(now.data as Tracked).sort((a, b) => a.placed_at.localeCompare(b.placed_at)),
+    can = all.filter(o => o.can_cancel),
+    chosen = hour
+      ? all.filter(o => clock(o.placed_at).startsWith(`${Number(hour) % 12 || 12}:${minute}`))
+      : named
+        ? all.filter(o => isAbout(t, o))
+        : each
+          ? can
+          : can.slice(...(nth === 3 ? [-1] : [nth, nth + 1]));
+  name = apart(callIt, all);
+  if (named && !chosen.length)
+    return say(
+      `You have no such order. What you have: ${list(all.map(name), 'and')}.`,
+      `Aisa koi order nahi hai. Aapka order: ${list(all.map(name), 'aur')}.`,
+    );
+  if (!chosen.length || (chosen.length > 1 && !each))
+    return can.length
+      ? say(
+          `${can.length} orders can still be cancelled: ${list(can.map(name), 'and')}. Which one should I cancel?`,
+          `${can.length} order cancel ho sakte hain: ${list(can.map(name), 'aur')}. Kaunsa cancel karoon?`,
+        )
+      : refusal(await use('cancel_order', {}));
+  const gone: Running[] = [],
+    said: string[] = [];
+  for (const o of chosen) {
+    const r = await use('cancel_order', { order_id: o.order_id });
+    if (r.ok) gone.push(o);
+    else said.push(`${name(o)}: ${refusal(r)}`);
+  }
+  return [...(gone.length ? [done(gone, all.length - gone.length)] : []), ...said].join(' ');
 }
 
 const SWITCH_OFF =
@@ -346,8 +502,12 @@ async function chosen(t: Talk): Promise<Answer> {
   if (!dish) return;
   const blocked = elsewhere(t, dish.restaurant_id, dish.name, dish.restaurant_name);
   if (blocked) return blocked;
-  const quantity = howMany(text.replace(/\bones?\b/g, '')) ?? last.quantity ?? howMany(latin(last.said).text) ?? 1,
-    r = await use('add_to_cart', { dish_id: dish.dish_id, quantity, ...(shut(t) && { replace_cart: true }) });
+  const { mode, quantity } = amount(
+      t,
+      dish.dish_id,
+      howMany(text.replace(/\bones?\b/g, '')) ?? last.quantity ?? howMany(latin(last.said).text),
+    ),
+    r = await use('add_to_cart', { dish_id: dish.dish_id, mode, quantity, ...(shut(t) && { replace_cart: true }) });
   return r.ok
     ? checked(
         say(
@@ -546,12 +706,71 @@ async function sameAgain(t: Talk): Promise<Answer> {
   return checked(lost ? `${lost} ${packed}` : packed);
 }
 
+const together = (meal: Meal, { say }: Pick<Talk, 'say'>, times = 1) =>
+  list(
+    meal.map(m => `${meal[1] || m.quantity * times > 1 ? `${m.quantity * times} ` : ''}${m.dish.name}`),
+    say('and', 'aur'),
+  );
+const costOf = (meal: Meal) => inr(meal.reduce((n, m) => n + m.dish.price * m.quantity, 0));
+/** Ends the answer to "what's my usual?". A yes to it packs all of it. */
+export const OFFERS_USUAL = /^(?:Your usual is|Aapka usual hai) .*(?:Would you like it|Chahiye)\?$/;
+async function aboutUsual(t: Talk): Promise<Answer> {
+  const { text, before, say } = t,
+    yes = OFFERS_USUAL.test(t.asked ?? '') && !!consent(t.said);
+  if (yes) return packUsual(t, before?.favourites[0] ?? []);
+  if (!USUAL.test(text) && !ASKS_USUAL.test(text)) return;
+  const [main, ...rest] = before?.favourites[0] ?? [];
+  if (!main) return;
+  // "Something different from my usual": anything but that.
+  if (NOT_USUAL.test(text)) {
+    const other = t.message.replace(new RegExp(NOT_USUAL, 'i'), ' ').replace(/\s+/g, ' ').trim(),
+      plain = main.dish.name.replace(/ \(.*/, '');
+    const wish = readAs(other, t.catalogue),
+      something = wish.spans.some(s => s.kind !== 'sort') || wish.unknown.length > 0;
+    return search(listen(`${something ? other : 'food'} but not ${plain}`, t), { choose: !something });
+  }
+  if (!ASKS_USUAL.test(text)) return;
+  const meal = [main, ...rest];
+  return say(
+    `Your usual is ${together(meal, t)} from ${main.restaurant.name}, ${costOf(meal)}.${main.why ? ` It is not possible now, because ${toYou(main.why)}. What else would you like?` : ' Would you like it?'}`,
+    `Aapka usual hai ${main.restaurant.name} se ${together(meal, t)}, ${costOf(meal)}.${main.why ? ` Abhi nahi ho sakta: ${toYou(main.why)}. Aur kya chahiye?` : ' Chahiye?'}`,
+  );
+}
+/** Everything in it that is possible today, in the amounts they always have. */
+async function packUsual(t: Talk, meal: Meal, { times = 1, sorry = '' } = {}): Promise<Answer> {
+  const { use, say, checked } = t,
+    can = meal.filter(m => !m.why),
+    [main] = can;
+  if (!main) return;
+  const blocked = elsewhere(t, main.restaurant.id, together(can, t, times), main.restaurant.name);
+  if (blocked) return blocked;
+  for (const m of can) {
+    // "Set", so asking for the usual twice doesn't pack it twice.
+    const r = await use('add_to_cart', { dish_id: m.dish.id, mode: 'set', quantity: m.quantity * times });
+    if (!r.ok) return refusal(r);
+  }
+  const what = together(can, t, times),
+    { name: from } = main.restaurant,
+    without = meal
+      .filter(m => m.why)
+      .map(m =>
+        say(` Without the ${m.dish.name}, because ${toYou(m.why!)}.`, ` ${m.dish.name} ke bina: ${toYou(m.why!)}.`),
+      )
+      .join('');
+  return checked(
+    (sorry
+      ? `${sorry}${say(`You also like ${what} from ${from}, so I picked that.`, `${from} se ${what} bhi aapko pasand hai, wahi chuna hai.`)}`
+      : say(`Your usual: ${what} from ${from}.`, `Aapka usual: ${from} se ${what}.`)) + without,
+  );
+}
+
 /** "My usual", "the usual from Spice Point 50": past orders come first in every search. */
 async function myUsual(t: Talk): Promise<Answer> {
-  const { text, message, u, before, use, say, checked } = t;
+  const { text, message, u, before, use, say } = t;
   if (!USUAL.test(text)) return;
-  const top = before?.favourites.find(f => !f.why),
-    out = before?.favourites[0]?.why ? before.favourites[0] : undefined;
+  const [top] = before?.favourites.find(([main]) => !main!.why) ?? [],
+    [first] = before?.favourites[0] ?? [],
+    out = first?.why ? first : undefined;
   // One stray word must not hide a clear request, but a place or a dish they named still counts.
   const stray =
     u.unknown.length && !u.words.length && !u.cuisine && !u.missingRestaurant && !u.unknownPlace
@@ -569,19 +788,24 @@ async function myUsual(t: Talk): Promise<Answer> {
         )
       : '';
   if (best) {
-    const { name, restaurant_name: from } = best,
-      blocked = elsewhere(t, best.restaurant_id, name, from);
-    if (blocked) return blocked;
-    const added = await use('add_to_cart', { dish_id: best.dish_id, quantity: 1 });
-    if (!added.ok) return refusal(added);
-    return checked(
-      sorry
-        ? `${sorry}${say(`You also like ${name} from ${from}, so I picked that.`, `${from} se ${name} bhi aapko pasand hai, wahi chuna hai.`)}`
-        : say(`Your usual: ${name} from ${from}.`, `Aapka usual: ${from} se ${name}.`),
-    );
+    const meal = before?.mealWith(best.dish_id) ?? [],
+      // "Make my usual two" ends in a number. "Mera usual do" ends in "give".
+      asked =
+        howMany(`${text.replace(/[.,!?]|\bdo $/g, ' ').trim()} plates`) ?? (/\bdouble\b/.test(text) ? 2 : undefined);
+    // "Two of my usual" is two plates of the one dish, or the whole meal twice.
+    if (asked && meal.length === 1) return packUsual(t, [{ ...meal[0]!, quantity: asked }], { sorry });
+    return packUsual(t, meal, { times: asked, sorry });
   }
   // They named a kitchen or a dish they never had, or one we don't have at all.
   if (top) {
+    const { name, price } = top.dish,
+      // "My usual under 100", "my usual but not spicy": it is the limit that rules it out, and not that they never had it.
+      limit = !u.words.length && !u.cuisine && !u.restaurantIds && !u.missingRestaurant && !u.unknownPlace;
+    if (limit && picks.length)
+      return say(
+        `Your usual, ${name} from ${top.restaurant.name} for ${inr(price)}, doesn't fit that. Here is what does. Which one would you like?`,
+        `Aapka usual, ${top.restaurant.name} se ${name} ${inr(price)} mein, isme nahi aata. Ye options hain. Kaunsa chahiye?`,
+      );
     const instead = picks.length
       ? say("You haven't had that before, but here is what fits.", 'Ye pehle kabhi nahi mangaya, par ye options hain.')
       : toYou(r.data.message);
@@ -710,7 +934,8 @@ async function search(
   if (together && !anotherKitchen && (wants || quantity)) {
     const counts = parts.map(p => howMany(p.text) ?? 1);
     for (const [i, p] of picks.entries()) {
-      const r = await use('add_to_cart', { dish_id: p.dish_id, quantity: counts[i] });
+      const { mode, quantity } = amount(t, p.dish_id, counts[i]),
+        r = await use('add_to_cart', { dish_id: p.dish_id, mode, quantity });
       if (!r.ok) return refusal(r);
     }
     const what = list(
@@ -743,12 +968,11 @@ async function search(
     );
   if (!wants || parts.length > 1 || anotherKitchen)
     return say('Here is what fits. Which one would you like?', 'Ye options mile hain. Kaunsa chahiye?');
-  const added = await use('add_to_cart', {
-    dish_id: best.dish_id,
-    quantity: quantity ?? 1,
-    ...(shut(t) && { replace_cart: true }),
-  });
+  const { already, ...put } = amount(t, best.dish_id, quantity),
+    added = await use('add_to_cart', { dish_id: best.dish_id, ...put, ...(shut(t) && { replace_cart: true }) });
   if (!added.ok) return refusal(added);
+  if (already)
+    return checked(say(`${best.name} is in your tiffin already.`, `${best.name} pehle se aapke tiffin mein hai.`));
   return checked(
     say(
       `I picked ${best.name} from ${best.restaurant_name}${picks.length > 1 ? `: ${best.label.toLowerCase()}` : ''}.`,

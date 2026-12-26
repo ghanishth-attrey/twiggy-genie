@@ -133,7 +133,15 @@ export async function view(ctx: Ctx, group: Group, guest?: GuestRow) {
         ),
       ),
     ],
-    order: order ? { status: order.status, message: order.message, eta_minutes: order.eta_minutes } : null,
+    order: order
+      ? {
+          status: order.status,
+          message: order.message,
+          eta_minutes: order.eta_minutes,
+          minutes_left: order.minutes_left,
+          placed_at: order.placed_at,
+        }
+      : null,
   };
 }
 export type GroupView = Awaited<ReturnType<typeof view>>;

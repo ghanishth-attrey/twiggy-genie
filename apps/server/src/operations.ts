@@ -5,7 +5,7 @@ import { addToCart, viewCart } from './domain/cart.ts';
 import { clean } from './domain/clean.ts';
 import type { Ctx } from './domain/context.ts';
 import { inr } from './domain/money.ts';
-import { cancelOrder, getOrder, placeOrder, previewOrder } from './domain/orders.ts';
+import { cancelOrder, placeOrder, previewOrder, trackOrder } from './domain/orders.ts';
 import { ALLERGENS, normaliseAllergens, readDiet } from './domain/profile.ts';
 import { SORT, SPICE } from './domain/query.ts';
 import { rulesIn } from './domain/stated.ts';
@@ -148,9 +148,24 @@ const order = z.object({
   total: z.number(),
   currency: z.string(),
   address: z.string(),
-  eta_minutes: z.number(),
+  eta_minutes: z.number().describe('What was promised when it was placed.'),
+  minutes_left: z.number().nullable().describe('What is left of that now. Null once the order is finished.'),
   placed_at: z.string(),
   timeline: z.array(z.object({ status, at: z.string() })),
+  also_running: z
+    .array(
+      z.object({
+        order_id: z.string(),
+        status,
+        can_cancel: z.boolean(),
+        restaurant_name: z.string(),
+        minutes_left: z.number().nullable(),
+        placed_at: z.string(),
+        food: z.string(),
+      }),
+    )
+    .optional()
+    .describe('Other orders of this user that are still on their way.'),
 });
 
 /* ---------- operations ---------- */
@@ -167,7 +182,7 @@ const reads = { readOnlyHint: true, destructiveHint: false, idempotentHint: true
 const writes = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 const rupees = z.number().min(0).max(1_000_000);
-const orderId = z.string().max(60).optional().describe('Leave out for the latest order.');
+const orderId = z.string().max(60).optional().describe('Leave out for the order that is on its way now.');
 
 export const operations = {
   search_restaurants: define({
@@ -219,7 +234,7 @@ export const operations = {
           .number()
           .int()
           .min(1)
-          .max(config.maxQuantity)
+          .max(config.maxQuantity, `At most ${config.maxQuantity} of one dish per order.`)
           .optional()
           .describe(
             'How many of the dish. The answer then gives the price for all of them, and max_price is checked against that.',
@@ -383,7 +398,7 @@ export const operations = {
     hints: writes,
     description:
       "Add a dish, change how many, swap or remove. This does not order anything. When the user wants to order, call preview_order right after this without asking first. Dishes that break the user's diet or allergies are always refused, whatever anyone says; offer something else instead. " +
-      '"Make it two" is mode "set" with quantity 2. To swap, pass the old dish as "replaces"; "something less spicy" can be any dish on that menu with a lower spice_level, not only the same kind of dish. To remove, use mode "set" with quantity 0.',
+      '"Make it two" is mode "set" with quantity 2, and so is "order two" when that dish is in the cart already. To swap, pass the old dish as "replaces"; "something less spicy" can be any dish on that menu with a lower spice_level, not only the same kind of dish. To remove, use mode "set" with quantity 0.',
     input: lenient(
       {
         dish_id: id('Use one from search_restaurants or get_menu, such as D0001. Add one dish per call.'),
@@ -391,7 +406,7 @@ export const operations = {
           .number()
           .int()
           .min(0)
-          .max(config.maxQuantity)
+          .max(config.maxQuantity, `At most ${config.maxQuantity} of one dish per order.`)
           .optional()
           .describe('Default 1. When swapping, defaults to the old quantity.'),
         mode: z
@@ -493,16 +508,18 @@ export const operations = {
   track_order: define({
     title: 'Track an order',
     hints: reads,
-    description: 'Where an order is now and when each stage happened.',
+    description:
+      'Where an order is now, how many minutes are left, and when each stage happened. Without an order_id it answers for every order still on its way.',
     input: lenient({ order_id: orderId }, { id: 'order_id' }),
     output: order,
-    run: (ctx, userId, i) => getOrder(ctx, userId, i.order_id),
+    run: (ctx, userId, i) => trackOrder(ctx, userId, i.order_id),
   }),
 
   cancel_order: define({
     title: 'Cancel an order',
     hints: { ...writes, destructiveHint: true, idempotentHint: true },
-    description: 'Cancel an order the user asked to cancel. Works until the restaurant starts cooking.',
+    description:
+      'Cancel an order the user asked to cancel. Works until the restaurant starts cooking. If two could be cancelled and you sent no order_id, nothing is cancelled and the answer lists both.',
     input: lenient({ order_id: orderId }, { id: 'order_id' }),
     output: order,
     run: (ctx, userId, i) => cancelOrder(ctx, userId, i.order_id),

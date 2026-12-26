@@ -1,7 +1,9 @@
 /** Tool messages are written for assistants, about "the user". This turns one round to speak to the person. Shared with the website. */
 export const toYou = (text: string) =>
   text
-    .replace(/ \((?:R|D)\d+\)/g, '')
+    .replace(/^[a-z_]+: /, '')
+    .replace(/ \((?:R|D)\d+\)| \(ORD-\w+\)/g, '')
+    .replace(/ Ask the user which one, then call .*$/, ' Which one?')
     .replace(/ Safe alternatives are listed.*$/, '')
     .replace(/, but none within every limit/, ', but none fits')
     .replace(/ Tell them before ordering\./, '')

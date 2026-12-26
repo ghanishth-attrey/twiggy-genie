@@ -1,6 +1,7 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, Refused } from './api.ts';
-import { HEAT, inr, toYou } from './format.ts';
+import { count, HEAT, inr, toYou } from './format.ts';
+import { openLine } from './live.ts';
 import { Bowl, Mark, type Rules, RulesFields } from './parts.tsx';
 import { People } from './Sheets.tsx';
 import { toast } from './store.ts';
@@ -20,17 +21,38 @@ export function Join({ code }: { code: string }) {
     [problem, setProblem] = useState(''),
     path = `/join/${encodeURIComponent(code)}`;
   const [joined, setJoined] = useState(0),
+    [cutOff, setCutOff] = useState(false),
+    have = useRef(false),
     load = () =>
-      api<GuestPage>(path)
-        .then(setPage)
-        .catch(error => setProblem((error as Error).message));
+      api<GuestPage>(path).then(
+        next => {
+          have.current = true;
+          setPage(next);
+          setProblem('');
+        },
+        (error: Refused) => {
+          // A lost connection is no reason to take away the page they are choosing from.
+          if (!have.current || error.status) setProblem(error.message);
+        },
+      );
   useEffect(() => {
     void load();
-    const live = new EventSource(`/api${path}/live`);
-    live.addEventListener('group', e =>
-      setPage(p => p && { ...p, group: JSON.parse((e as MessageEvent<string>).data) as Group }),
+    const live = openLine(
+      `/api${path}/live`,
+      {
+        group: (group: Group) => (have.current ? setPage(p => p && { ...p, group }) : void load()),
+      },
+      // A link that leads nowhere stays that way. After anything else it is worth knocking again.
+      {
+        lost: setCutOff,
+        refused: () =>
+          api(path).then(
+            () => true,
+            (error: Refused) => ![400, 404, 409].includes(error.status),
+          ),
+      },
     );
-    return () => live.close();
+    return live.close;
   }, [code, joined]); // after joining, the live connection starts again, this time as you
   if (problem)
     return (
@@ -49,7 +71,7 @@ export function Join({ code }: { code: string }) {
     );
   const { group, dishes } = page,
     me = group.people.find(p => p.you),
-    count = (id: string) => me?.items.find(i => i.dish_id === id)?.quantity ?? 0;
+    packed = (id: string) => me?.items.find(i => i.dish_id === id)?.quantity ?? 0;
   const change = async (dish_id: string, quantity: number) => {
     try {
       const next = await api<Group>(`${path}/items`, { method: 'PUT', body: { dish_id, quantity } });
@@ -67,13 +89,18 @@ export function Join({ code }: { code: string }) {
       <div className="log">
         <h2 className="said">
           {group.order
-            ? `${NOW[group.order.status]}.`
+            ? `${NOW[group.order.status]}.${group.order.minutes_left === null ? '' : ` About ${count(group.order.minutes_left, 'minute')} to go.`}`
             : group.open
               ? me
                 ? `What would you like, ${me.name}?`
                 : `${group.host} is ordering from ${group.restaurant_name}`
               : `${group.host} has stopped taking dishes`}
         </h2>
+        {cutOff && (
+          <p className="hint" role="status">
+            No connection. This catches up when you are back.
+          </p>
+        )}
         {me && (
           <>
             <People people={group.people} />
@@ -96,7 +123,7 @@ export function Join({ code }: { code: string }) {
           <>
             <ul className="menu">
               {yes.map(d => {
-                const n = count(d.dish_id);
+                const n = packed(d.dish_id);
                 return (
                   <li key={d.dish_id}>
                     <Bowl dish={d.name} />

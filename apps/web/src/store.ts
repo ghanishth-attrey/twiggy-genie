@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import { api, DROPPED, DROPPED_CODE, type Json, Refused, stream } from './api.ts';
-import { clink, firstName, list, still, toYou } from './format.ts';
+import { api, DROPPED, type Json, Refused, stream, UNSURE } from './api.ts';
+import { clink, clock, firstName, list, still, toYou } from './format.ts';
+import { type Line, openLine } from './live.ts';
 import type {
   Cart,
   Dish,
@@ -30,6 +31,10 @@ export interface State {
   cart: Cart;
   preview: (Preview & { signature: string; secondLatch?: boolean }) | null;
   order: Order | null;
+  /** Every order still on its way. */
+  coming: Order[];
+  /** The live line is gone, so what the page shows may be out of date. */
+  cutOff: boolean;
   group: Group | null;
   turns: Turn[];
   busy: boolean;
@@ -68,6 +73,8 @@ const NOBODY = {
   cart: EMPTY,
   preview: null,
   order: null,
+  coming: [],
+  cutOff: false,
   group: null,
   turns: [],
   busy: false,
@@ -144,6 +151,11 @@ function setPreview(p: Preview) {
   clink(state.sound, 1300);
 }
 
+/** After a lost answer nobody knows what happened, so the page also asks for everything as it is now. */
+function failed(error: Refused) {
+  toast(toYou(error.message));
+  if (error.code === UNSURE) live?.again();
+}
 /** Runs an action, and turns a refusal into a sentence on the page. */
 async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
   try {
@@ -151,19 +163,22 @@ async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     if (error.status === 401) signedOut(true);
-    else toast(toYou(error.message));
+    else failed(error);
     return undefined;
   }
 }
 
 /* ---------- arriving and leaving ---------- */
 interface Chat {
-  working: string | null;
+  working: { id: string; text: string; steps: Step[] } | null;
   confirmation_id: string | null;
-  turns: { id: string; text: string; reply: string; steps: Step[]; at: string }[];
+  awaiting_yes: boolean;
+  asked_twice: boolean;
+  orders: Order[];
+  turns: { id: string; text: string; reply: string; steps: Step[]; stats: { ms: number }; at: string }[];
 }
-/** The newest answer this page has from the server. Anything after it was missed. */
-let newest: string | undefined;
+/** The newest answer this page has from the server. */
+let newest: string | null = null;
 /** The latest preview, if it can still be ordered. People often ask something else before they say yes. */
 function openPreview(chat: Chat, cart: Cart): State['preview'] {
   const kept = chat.turns.flatMap(t => t.steps).findLast(s => s.tool === 'preview_order' && s.ok)?.data as
@@ -174,31 +189,79 @@ function openPreview(chat: Chat, cart: Cart): State['preview'] {
     Date.parse(kept.expires_at) > Date.now() &&
     kept.address === state.profile.address &&
     signature(kept) === signature(cart)
-    ? { ...kept, signature: signature(kept) }
+    ? { ...kept, signature: signature(kept), secondLatch: chat.asked_twice }
     : null;
 }
-const pause = (ms: number) => new Promise<void>(done => window.setTimeout(done, ms));
-/** Genie finishes its work even when the line drops. So the answer is fetched, never asked for twice: that could pack a dish twice. */
-async function pickUp(id: string, message: string): Promise<string | undefined> {
-  const mine = visit;
-  for (const until = Date.now() + 90_000; Date.now() < until; await pause(1500)) {
-    const chat = await api<Chat>('/chat').catch(() => undefined),
-      last = chat?.turns.at(-1);
-    if (mine !== visit) return undefined;
-    if (last && last.id !== newest && last.text === message) {
-      const cart = await api<Cart>('/cart').catch(() => undefined);
-      newest = last.id;
-      patchTurn(id, () => ({ reply: last.reply, steps: last.steps }));
-      if (cart) {
-        setCart(cart);
-        set({ preview: openPreview(chat!, cart) });
-      }
-      return last.reply;
-    }
-    if (chat && chat.working === null) return undefined; // it never arrived, or the server restarted
-  }
+/** Puts the answers the server has on the page, beside what only this page knows: a message that failed, a question of its own. */
+function showChat(chat: Chat, cart: Cart) {
+  const last = chat.turns.at(-1),
+    turns = chat.turns.map(({ id, text, reply, steps, stats, at }) => {
+      const { spans, tuned, news, asks, simple } = state.turns.find(t => t.id === id) ?? newTurn('');
+      return newTurn(text, {
+        ...{ id, reply, steps, stats, at: Date.parse(at), spans, tuned, news, asks, simple },
+        wantsYes: id === last?.id && chat.awaiting_yes && /\?\s*$/.test(reply),
+      });
+    });
+  state.turns.forEach((t, i) => {
+    if (turns.some(x => x.id === t.id) || !(t.problem || t.working || !t.said)) return;
+    turns.splice(turns.findIndex(x => x.id === state.turns[i - 1]?.id) + 1, 0, t);
+  });
+  newest = last?.id ?? null;
+  setCart(cart);
+  set({ turns, preview: openPreview(chat, cart) });
+  for (const o of chat.orders) if (!orders.has(o.order_id)) orders.set(o.order_id, o);
+  for (const o of chat.orders) tell(o, false);
 }
-let live: EventSource | undefined;
+const load = () => Promise.all([api<Chat>('/chat'), api<Cart>('/cart')]);
+/** Another tab, or the same person's phone, went on with this chat or deleted it. */
+async function catchUp(turn_id: string | null) {
+  if (state.busy || (turn_id ? state.turns.some(t => t.id === turn_id) : !newest)) return;
+  const mine = visit,
+    [chat, cart] = await load().catch(() => []);
+  if (!chat || !cart || mine !== visit || state.busy) return;
+  if (chat.turns.length) return showChat(chat, cart);
+  newest = null;
+  set({ turns: [], preview: null });
+  void refreshMoment();
+}
+const pause = (ms: number) => new Promise<void>(done => window.setTimeout(done, ms));
+/**
+ * Genie finishes its work even when the line drops, so the answer is fetched by the message's own id. `missing` means the
+ * message never got there. Without any connection it goes on trying for a while, because lifts and tunnels end.
+ */
+async function pickUp(id: string): Promise<{ reply?: string; missing?: boolean }> {
+  const mine = visit;
+  for (let until = Date.now() + 90_000; Date.now() < until; await pause(1500)) {
+    try {
+      const [chat, cart] = await load();
+      if (mine !== visit) return {};
+      if (chat.turns.some(t => t.id === id)) {
+        showChat(chat, cart);
+        return { reply: state.turns.find(t => t.id === id)!.reply };
+      }
+      const { working } = chat;
+      if (working?.id !== id) return { missing: true };
+      patchTurn(id, () => ({ steps: working.steps, offline: false }));
+      until = Date.now() + 90_000;
+    } catch (error) {
+      if (mine !== visit) return {};
+      if (error instanceof Refused && error.status === 401) {
+        signedOut(true);
+        return {};
+      }
+      patchTurn(id, () => ({ offline: true }));
+    }
+  }
+  return {};
+}
+/** What to say when an answer never came. "Try again" sends the same id, and Genie never does one message twice. */
+const unanswered = (id: string, missing?: boolean) =>
+  !missing
+    ? 'There is still no connection. Try again when it is back. If Genie did get this, you will see that answer.'
+    : state.turns.find(t => t.id === id)?.steps.length
+      ? 'Genie was interrupted. Your tiffin shows what was done so far.'
+      : "That didn't get through to Genie.";
+let live: Line | undefined;
 export async function arrive() {
   try {
     // Also needed by somebody who is not logged in, and that is what the next line may find out.
@@ -208,22 +271,23 @@ export async function arrive() {
     const { user, profile } = await api<{ user: User; profile: Profile }>('/me');
     if (user.email) localStorage.setItem(MEMBER, 'yes');
     set({ user, profile });
-    const [cart, chat] = await Promise.all([api<Cart>('/cart'), api<Chat>('/chat')]);
-    const turns = chat.turns.map(t =>
-      newTurn(t.text, { id: t.id, reply: t.reply, steps: t.steps, at: Date.parse(t.at) }),
-    );
-    newest = turns.at(-1)?.id;
-    set({ stage: 'in', turns, cart, preview: openPreview(chat, cart) });
+    const [chat, cart] = await load();
+    showChat(chat, cart);
+    set({ stage: 'in' });
     follow();
     void refreshMoment();
-    if (chat.working !== null && !state.busy) {
+    if (chat.working && !state.busy) {
       // the page was reloaded in the middle of an answer
-      const turn = newTurn(chat.working, { working: true });
-      set({ turns: [...turns, turn], busy: true });
-      const mine = visit;
-      void pickUp(turn.id, chat.working).then(reply => {
+      const { id, text, steps } = chat.working,
+        mine = visit;
+      set({ turns: [...state.turns, newTurn(text, { id, steps, working: true })], busy: true });
+      void pickUp(id).then(({ reply, missing }) => {
         if (mine !== visit) return;
-        patchTurn(turn.id, () => ({ working: false, ...(reply === undefined && { problem: DROPPED }) }));
+        patchTurn(id, () => ({
+          working: false,
+          offline: false,
+          ...(reply === undefined && { problem: unanswered(id, missing) }),
+        }));
         set({ busy: false });
       });
     }
@@ -240,7 +304,9 @@ let visit = 0;
 function putAway(stage: State['stage']) {
   visit++;
   live?.close();
-  heard.clear();
+  orders.clear();
+  told.clear();
+  newest = null;
   voice.quiet();
   set({ ...NOBODY, stage });
 }
@@ -326,90 +392,138 @@ export const refreshMoment = async () => {
 };
 
 /* ---------- live: friends, other assistants and every stage of an order ---------- */
-const NEWS: Record<string, (o: Order) => string> = {
+const NEWS: Partial<Record<Order['status'], (o: Order) => string>> = {
   ACCEPTED: o => `${o.restaurant_name} accepted your order.`,
-  PREPARING: () => "They're cooking now, so it can't be cancelled any more.",
+  PREPARING: () => "The kitchen started cooking, so it can't be cancelled any more.",
   OUT_FOR_DELIVERY: () => 'Your food is on the way.',
   DELIVERED: () => 'Delivered. Enjoy your meal.',
   CANCELLED: () => 'Your order was cancelled.',
 };
-/** The last stage heard for each order. A phone can sleep through a few, so whatever differs from this is news. */
-const heard = new Map<string, Order['status']>();
-const over = (status: Order['status']) => status === 'DELIVERED' || status === 'CANCELLED';
+/** The latest that is known of each order, and every stage the chat already told. */
+const orders = new Map<string, Order>(),
+  told = new Set<string>();
+/**
+ * Adds to the chat what it has not told about an order yet, each under the message that was the latest when it happened.
+ * A reload, or a phone that slept through three stages, gets the same story as a page that watched. `now`: it just happened.
+ */
+function tell(order: Order, now: boolean): string[] {
+  const lines: string[] = [];
+  for (const { status, at } of order.timeline) {
+    const id = `${order.order_id} ${status}`,
+      when = Date.parse(at),
+      say = NEWS[status]?.(order);
+    if (!say || told.has(id)) continue;
+    told.add(id);
+    const others = [...orders.values()].filter(
+        o =>
+          o.order_id !== order.order_id &&
+          Date.parse(o.placed_at) <= when &&
+          !(finished(o) && Date.parse(o.timeline.at(-1)!.at) <= when),
+      ),
+      name = nameApart(order, others),
+      text = others.length && !say.startsWith(name) ? `${name}: ${say}` : say,
+      news = { id, text, at: when },
+      turn = now ? state.turns.at(-1) : state.turns.findLast(t => t.at <= when);
+    if (turn) patchTurn(turn.id, t => ({ news: [...t.news, news].sort((a, b) => a.at - b.at) }));
+    else if (now) set({ turns: [newTurn('', { news: [news], at: when })] });
+    else continue;
+    lines.push(text);
+  }
+  return lines;
+}
+/** What to call an order when others are on their way: its kitchen, or the time it was placed if they share that. */
+export const nameApart = (order: Order, others: Order[]) =>
+  others.some(o => o.restaurant_name === order.restaurant_name)
+    ? `The ${clock(Date.parse(order.placed_at))} order`
+    : order.restaurant_name;
+/** Answers can overtake each other, so an older view of an order never replaces a newer one. */
+function seeOrder(order: Order) {
+  const known = orders.get(order.order_id),
+    stages = order.timeline.length - (known?.timeline.length ?? 0);
+  if (known && (stages < 0 || (!stages && (order.minutes_left ?? 0) > (known.minutes_left ?? 0)))) return;
+  orders.set(order.order_id, order);
+  const shown = state.order,
+    same = shown?.order_id === order.order_id,
+    // With two on their way the page shows the newer one, until the person picks the other.
+    takes = !finished(order) && (finished(shown) || (!known && order.placed_at >= shown!.placed_at));
+  set({
+    coming: [...orders.values()].filter(o => !finished(o)),
+    ...((same || takes) && { order }),
+    ...(takes && !known && { preview: null }),
+  });
+}
+/** A turn the live line told of while this page was busy with its own. */
+let missed: string | null = null;
 function follow() {
   live?.close();
-  live = new EventSource('/api/live');
-  const on = (event: string, use: (data: Json) => void) =>
-    live!.addEventListener(event, e => use(JSON.parse((e as MessageEvent<string>).data)));
-  on('cart', (cart: Cart) => {
-    const more =
-      cart.version > state.cart.version &&
-      state.cart.items.length &&
-      cart.item_count > state.cart.item_count &&
-      cart.items.find(
-        i =>
-          i.for && !state.cart.items.some(j => j.dish_id === i.dish_id && j.for === i.for && j.quantity >= i.quantity),
-      );
-    setCart(cart);
-    if (more) {
-      toast(`${more.for} added ${more.name}.`);
-      clink(state.sound);
-    }
-  });
-  on('profile', (profile: Profile) => set({ profile })); // saved in another tab
-  on('group', ({ group }: { group: Group | null }) => set({ group }));
-  on('order', ({ order, first }: { order: Order; first: boolean }) => {
-    const shown = state.order,
-      known = shown?.order_id === order.order_id,
-      before = heard.get(order.order_id) ?? (known ? shown.status : undefined),
-      fresh = before ? before !== order.status : !first;
-    heard.set(order.order_id, order.status);
-    if (!fresh && over(order.status)) return;
-    // With two orders on the way the page shows the newer one, and the chat tells about both.
-    if (known || finished(shown) || order.placed_at >= shown!.placed_at)
-      set({ order, ...(!known && { preview: null }) });
-    const text = fresh && NEWS[order.status]?.(order),
-      last = state.turns.at(-1);
-    if (!text) return;
-    const several = [...heard].some(([id, status]) => id !== order.order_id && !over(status)),
-      line = several && !text.startsWith(order.restaurant_name) ? `${order.restaurant_name}: ${text}` : text;
-    clink(state.sound, 1700, 0.06);
-    if (last) patchTurn(last.id, t => ({ news: [...t.news, line] }));
-    else set({ turns: [newTurn('', { news: [line] })] });
-    if (state.aloud && voiceFree()) voice.say(line);
-  });
-  live.onerror = () => {
-    if (live?.readyState === EventSource.CLOSED) window.setTimeout(rejoin, 3000);
-  };
-}
-/** The browser reconnects by itself unless the server turns it away, as it does for a moment during an update. Then we knock again and leave the chat as it is. */
-async function rejoin() {
-  if (state.stage !== 'in' || live?.readyState !== EventSource.CLOSED) return;
-  try {
-    await api('/me');
-    if (state.stage === 'in') follow();
-  } catch (error) {
-    if (error instanceof Refused && error.status === 401) signedOut(true);
-    else window.setTimeout(rejoin, 5000);
-  }
+  live = openLine(
+    '/api/live',
+    {
+      cart(cart: Cart) {
+        const more =
+          cart.version > state.cart.version &&
+          state.cart.items.length &&
+          cart.item_count > state.cart.item_count &&
+          cart.items.find(
+            i =>
+              i.for &&
+              !state.cart.items.some(j => j.dish_id === i.dish_id && j.for === i.for && j.quantity >= i.quantity),
+          );
+        setCart(cart);
+        if (more) {
+          toast(`${more.for} added ${more.name}.`);
+          clink(state.sound);
+        }
+      },
+      profile: (profile: Profile) => set({ profile }), // saved in another tab
+      group: ({ group }: { group: Group | null }) => set({ group }),
+      chat({ turn_id }: { turn_id: string | null }) {
+        if (state.busy) missed = turn_id;
+        else void catchUp(turn_id);
+      },
+      order({ order, first }: { order: Order; first: boolean }) {
+        seeOrder(order);
+        const lines = tell(order, !first);
+        if (first || !lines.length) return;
+        clink(state.sound, 1700, 0.06);
+        if (state.aloud && voiceFree()) voice.say(lines.at(-1)!);
+      },
+    },
+    {
+      lost: cutOff => set({ cutOff }),
+      async refused() {
+        const signedIn = await api('/me').then(
+          () => true,
+          error => !(error instanceof Refused && error.status === 401),
+        );
+        if (state.stage !== 'in') return false;
+        if (!signedIn) signedOut(true);
+        return signedIn;
+      },
+    },
+  );
 }
 const voiceFree = () =>
   !state.busy &&
   !document.querySelector('.bar[data-phase=listening], .bar[data-phase=heard], .bar[data-phase=speaking]');
 
 /* ---------- talking to Genie ---------- */
-export async function ask(text: string, options: { aloud?: boolean; confirmationId?: string } = {}) {
+export async function ask(text: string, options: { aloud?: boolean; confirmationId?: string; id?: string } = {}) {
   const message = text.trim();
   if (!message || state.busy) return;
   voice.quiet(); // a tapped button answers for you, so the microphone closes
-  const turn = newTurn(message, { working: true }),
+  const turn = newTurn(message, {
+      working: true,
+      yesTo: options.confirmationId,
+      ...(options.id && { id: options.id }),
+    }),
     mine = visit,
     first = !state.turns.length;
   set({ busy: true }); // at once, or a second Enter would send the first message twice
   const begin = () => {
     if (mine === visit)
       set({
-        turns: [...state.turns, turn],
+        turns: [...state.turns.filter(t => t.id !== turn.id), turn],
         aloud: !!options.aloud,
         draft: '',
         tiffinUp: false,
@@ -430,67 +544,92 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
   const change = (use: (t: Turn) => Partial<Turn>) => patchTurn(turn.id, use);
   let reply = '',
     expects = false;
-  try {
-    await stream(
-      '/chat',
-      { message, ...(options.confirmationId && { confirmation_id: options.confirmationId }) },
-      (event, data) => {
-        if (mine !== visit) return;
-        switch (event) {
-          case 'step':
-            change(t => ({ steps: [...t.steps, data], waiting: undefined }));
-            break;
-          case 'step_done':
-            change(t => ({ steps: t.steps.map(s => (s.id === data.id ? data : s)) }));
-            if (data.ok && data.tool === 'preview_order') setPreview(data.data);
-            if (data.tool === 'place_order') {
-              // Above the high-value line the first yes closes one latch and the server asks again.
-              if (data.ok) {
-                set({ order: data.data, preview: null });
-                clink(state.sound, 1500);
-              } else
-                set({
-                  preview:
-                    state.preview && /^Not ordered yet/.test(data.say) ? { ...state.preview, secondLatch: true } : null,
-                });
-            }
-            break;
-          case 'cart':
-            setCart(data);
-            break;
-          case 'text':
-            reply += data.delta;
-            change(t => ({ reply: t.reply + data.delta, waiting: undefined }));
-            break;
-          case 'waiting':
-            change(() => ({ waiting: data.seconds }));
-            break;
-          case 'done':
-            newest = data.turn_id;
-            expects = data.awaiting_yes || /\?\s*$/.test(data.reply);
-            change(() => ({ reply: data.reply, simple: data.simple, stats: data.stats, wantsYes: data.awaiting_yes }));
-            break;
-          case 'error':
-            reply = data.message;
-            change(() => ({ problem: data.message }));
-            break;
-        }
-      },
-    );
-  } catch (error) {
-    if (!(error instanceof Refused)) throw error;
+  const hear = (event: string, data: Json) => {
     if (mine !== visit) return;
-    if (error.status === 401) return signedOut(true);
-    const kept = error.code === DROPPED_CODE ? await pickUp(turn.id, message) : undefined;
-    if (kept === undefined) change(() => ({ problem: error.message }));
-    else {
-      reply = kept;
-      expects = /\?\s*$/.test(kept);
+    switch (event) {
+      case 'step':
+        change(t => ({ steps: [...t.steps, data], waiting: undefined }));
+        break;
+      case 'step_done':
+        change(t => ({ steps: t.steps.map(s => (s.id === data.id ? data : s)) }));
+        if (data.ok && data.tool === 'preview_order') setPreview(data.data);
+        if (data.tool === 'place_order') {
+          if (data.ok) {
+            seeOrder(data.data);
+            set({ preview: null });
+            clink(state.sound, 1500);
+          } else if (data.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED')
+            // Above the high-value line the first yes closes one latch and the server asks again.
+            set({ preview: state.preview && { ...state.preview, secondLatch: true } });
+          else if (data.code !== 'INTERNAL') set({ preview: null });
+        }
+        break;
+      case 'cart':
+        setCart(data);
+        break;
+      case 'text':
+        reply += data.delta;
+        change(t => ({ reply: t.reply + data.delta, waiting: undefined }));
+        break;
+      case 'waiting':
+        change(() => ({ waiting: data.seconds }));
+        break;
+      case 'done':
+        newest = data.turn_id;
+        expects = data.awaiting_yes || /\?\s*$/.test(data.reply);
+        change(() => ({
+          reply: data.reply,
+          simple: data.simple,
+          stats: data.stats,
+          wantsYes: data.awaiting_yes,
+          at: Date.parse(data.at),
+        }));
+        break;
+      case 'error':
+        reply = data.message;
+        change(() => ({ problem: data.message }));
+        break;
+    }
+  };
+  const send = () =>
+    stream(
+      '/chat',
+      { id: turn.id, message, ...(options.confirmationId && { confirmation_id: options.confirmationId }) },
+      hear,
+    );
+  try {
+    for (let sent = 1; ; sent++) {
+      try {
+        await send();
+        break;
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        if (mine !== visit) return;
+        if (error.status === 401) return signedOut(true);
+        // Busy with this very message: it did arrive, and only the line to it was lost.
+        const found = [DROPPED, 'CONFLICT'].includes(error.code) ? await pickUp(turn.id) : undefined;
+        if (mine !== visit) return;
+        if (found?.reply !== undefined) {
+          reply = found.reply;
+          expects = /\?\s*$/.test(reply);
+          break;
+        }
+        // It never got there, so it goes out once more. The id makes sure it is done once.
+        const { steps } = state.turns.find(t => t.id === turn.id) ?? turn;
+        if (error.code === DROPPED && found?.missing && sent < 2 && !steps.length) {
+          change(() => ({ offline: false }));
+          continue;
+        }
+        change(() => ({ problem: error.code === DROPPED ? unanswered(turn.id, found?.missing) : error.message }));
+        break;
+      }
     }
   } finally {
     if (mine === visit) {
-      change(() => ({ working: false, waiting: undefined }));
+      change(() => ({ working: false, waiting: undefined, offline: false }));
       set({ busy: false });
+      if (missed) void catchUp(missed);
+      missed = null;
     }
   }
   if (mine !== visit) return;
@@ -503,8 +642,11 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
 /** The button and a spoken yes take the same road: Genie's code checks the id on the button and orders. */
 export const place = () =>
   state.preview && ask('Yes, place the order', { confirmationId: state.preview.confirmation_id });
+/** Sends a message that failed once more, in its old place and under its old id. */
+export const retry = (turn: Turn) => ask(turn.said, { id: turn.id, confirmationId: turn.yesTo });
 export async function forget() {
-  await attempt(() => api('/chat', { method: 'DELETE' }));
+  if (!(await attempt(() => api('/chat', { method: 'DELETE' })))) return;
+  newest = null;
   set({ turns: [], dialog: null });
   void refreshMoment();
 }
@@ -534,17 +676,20 @@ type AddOptions = { quantity?: number; mode?: 'add' | 'set'; replace_cart?: bool
 export async function pack(
   dish: Pick<Dish, 'dish_id' | 'name' | 'restaurant_name'>,
   options: AddOptions = {},
+  /** What belongs with it: the rest of somebody's usual. */
+  along: { dish_id: string; quantity: number }[] = [],
 ): Promise<boolean> {
   try {
     const cart = await api<Cart>('/cart/items', { body: { dish_id: dish.dish_id, ...options } });
     if (finished(state.order)) set({ order: null });
     setCart(cart);
+    for (const more of along) setCart(await api<Cart>('/cart/items', { body: { ...more, mode: 'set' } }));
     clink(state.sound, options.mode === 'set' ? 2300 : 1900);
     return true;
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     if (error.code !== 'DIFFERENT_RESTAURANT' || state.group) {
-      toast(toYou(error.message));
+      failed(error);
       return false;
     }
     const ask = {
@@ -555,7 +700,7 @@ export async function pack(
             dish: dish.name,
             run: () => {
               clearAsks();
-              void pack(dish, { ...options, replace_cart: true });
+              void pack(dish, { ...options, replace_cart: true }, along);
             },
           },
           { label: 'Keep my tiffin', run: clearAsks },
@@ -583,7 +728,7 @@ export async function empty() {
 export async function cancel() {
   const order =
     state.order && (await attempt(() => api<Order>(`/orders/${state.order!.order_id}/cancel`, { method: 'POST' })));
-  if (order) set({ order });
+  if (order) seeOrder(order);
 }
 export const clearOrder = () => {
   set({ order: null });

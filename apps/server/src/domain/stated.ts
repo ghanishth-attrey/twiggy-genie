@@ -98,7 +98,14 @@ export function rulesIn(text: string): Stated {
 
 /** "My usual", "what I always get", "wahi jo hamesha": the dish they order most, not the name of one. */
 export const USUAL =
-  /\b(usual|(?:my|our|mera|meri|apna|apni) fav\w*|regular order|my regular(?=[^a-z]*$| please| from)|(?:what|whatever|one|thing|dish|that|same) (?:that )?(?:i|we) (?:always|usually|normally)|hamesha|(?:wahi|vahi) (?:wala|wali|vala|vali|jo))\b/;
+  /\b(usual|(?:my|our|mera|meri|apna|apni) fav\w*|regular order|my regular(?=[^a-z]*$| please| from)|(?:what|whatever|one|thing|dish|that|same) (?:that |do )?(?:i|we) (?:always|usually|normally)|hamesha|(?:wahi|vahi) (?:wala|wali|vala|vali|jo))\b/;
+/** "Not my usual", "something different from my usual", "aaj usual nahi": the one dish they don't want today. */
+export const NOT_USUAL =
+  /(?:n't|\bdont|\b(?:not|no|skip|avoid|besides|except|(?:instead|bored|tired|sick) of|other than|rather than|anything but|but|different (?:from|than|to)|change from)) (?:(?:want|like|have|having|get|order|feel like|eat) )*(?:(?:my|our|the|mera|meri) )?(?:usual|regular|fav\w*)|\b(?:usual|regular|hamesha (?:wala|wali|jaisa)) (?:\w+ ){0,2}?(?:nahi+n?|mat|chhod\w*|ke alava|ke alawa|ke bajaye?)\b/;
+/** "What's my usual?", "do I have a usual?": a question about it, not an order for it. */
+export const ASKS_USUAL =
+  /\b(?:what(?:'?s| is| was| are)|which (?:one )?is|do i have|do you (?:know|remember)|tell me|show(?: me)?|remind me) (?:\w+ ){0,3}?(?:usual|regular|fav\w*)|\b(?:usual|regular|fav\w*|hamesha)\b(?: \w+){0,3}? (?:kya (?:hai|tha|hota)|batao|bataiye|yaad hai)\b|\bwhat do (?:i|we) (?:usually|normally|always)\b/;
+
 /** "Repeat my last order", "same as last time", "pichhli baar wala": everything in the latest order. */
 export const LAST_ORDER =
   /\b(same as (?:last|before)|(?:same|like|as|what|whatever|one)\b.* last time|last time wala|last order|previous order|order (?:it |that |the same )?again|same again|re-?order|repeat (?:it|my order|the order|that order)|pic+h+a?l[aie] (?:baar|bar|time|order)|(?:phir se|dobara) (?:wahi|vahi|same))\b/;

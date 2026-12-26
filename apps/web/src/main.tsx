@@ -4,6 +4,7 @@ import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import './app.css';
 import { Connect, connecting } from './Connect.tsx';
+import { STAGES } from './format.ts';
 import { Join } from './Join.tsx';
 import { Sheets } from './Sheets.tsx';
 import { arrive, set, useApp } from './store.ts';
@@ -16,7 +17,19 @@ const code = /^\/j\/([\w-]{4,20})\/?$/.exec(location.pathname)?.[1];
 function App() {
   const stage = useApp(s => s.stage),
     toast = useApp(s => s.toast),
-    dialog = useApp(s => s.dialog);
+    dialog = useApp(s => s.dialog),
+    order = useApp(s => s.order),
+    // People switch to another tab while they wait. Then the tab itself tells how far the food is.
+    title = !order
+      ? ''
+      : order.minutes_left !== null
+        ? `${STAGES[order.status as keyof typeof STAGES]}, ${order.minutes_left} min`
+        : order.status === 'DELIVERED'
+          ? STAGES.DELIVERED
+          : '';
+  useEffect(() => {
+    if (!code) document.title = `${title && `${title} · `}Twiggy Genie`;
+  }, [title]);
   useEffect(() => {
     if (!code) void arrive();
     const onKey = (e: KeyboardEvent) => {

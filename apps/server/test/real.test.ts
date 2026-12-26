@@ -201,7 +201,7 @@ test('a page left open asks the database nothing, and still hears about an order
     const m = await member(),
       page = await listen(m.auth),
       asked = mock.method(t.ctx.db, 'select');
-    const beats = () => page.text.split('still here').length;
+    const beats = () => page.text.split('event: beat').length;
     const from = beats();
     await until(() => beats() > from + 10);
     assert.equal(asked.mock.callCount(), 0);

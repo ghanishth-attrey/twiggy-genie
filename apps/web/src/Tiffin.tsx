@@ -6,6 +6,7 @@ import {
   cancel,
   check,
   clearOrder,
+  nameApart,
   openMenu,
   place,
   reopen,
@@ -361,6 +362,8 @@ function Left({ until, bar }: { until: string; bar?: boolean }) {
 
 function Route() {
   const order = useApp(s => s.order)!,
+    others = useApp(s => s.coming).filter(o => o.order_id !== order.order_id),
+    cutOff = useApp(s => s.cutOff),
     guest = useApp(s => !s.user.email),
     stages = Object.keys(STAGES),
     at = stages.indexOf(order.status);
@@ -388,9 +391,24 @@ function Route() {
           </li>
         ))}
       </ol>
+      {order.minutes_left !== null && (
+        <p className="fine first">
+          {cutOff ? (
+            <b>No connection. The kitchen goes on, and this catches up when you are back.</b>
+          ) : (
+            <b>About {count(order.minutes_left, 'minute')} to go</b>
+          )}
+        </p>
+      )}
       <p className="fine">
         <b>{inr(order.total)}</b> from {order.restaurant_name} to {order.address}. Sped up for this demo.
       </p>
+      {others.map(o => (
+        <button className="quiet" key={o.order_id} onClick={() => set({ order: o })}>
+          Also coming: {nameApart(o, [order]).replace(/^The/, 'the')},{' '}
+          {STAGES[o.status as keyof typeof STAGES].toLowerCase()}
+        </button>
+      ))}
       {guest && (
         <button className="quiet" onClick={() => set({ dialog: 'keep' })}>
           Sign up, and Genie remembers this one

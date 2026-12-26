@@ -34,7 +34,16 @@ export interface Step {
   tool: string;
   say: string;
   ok?: boolean;
+  /** Why it was refused. */
+  code?: string;
   data?: unknown;
+}
+/** One stage of an order, told in the chat. */
+export interface News {
+  /** The order and the stage, so nothing is told twice. */
+  id: string;
+  text: string;
+  at: number;
 }
 export interface Turn {
   id: string;
@@ -46,11 +55,15 @@ export interface Turn {
   /** Cards after the person drags a number in their own sentence. Replaces what the search step found. */
   tuned?: { note: string; dishes: Dish[]; more: Dish[] };
   /** Order news that arrived while this was the latest turn. */
-  news: string[];
+  news: News[];
   waiting?: number;
+  /** The line is gone. Genie may be working on it all the same. */
+  offline?: boolean;
+  /** The order that was on the button, for when the message has to be sent again. */
+  yesTo?: string;
   working?: boolean;
   simple?: boolean;
-  stats?: { ms: number; model: string | null; tool_calls: number };
+  stats?: { ms: number };
   problem?: string;
   /** Genie asked to place the order, and a yes would do it. */
   wantsYes?: boolean;

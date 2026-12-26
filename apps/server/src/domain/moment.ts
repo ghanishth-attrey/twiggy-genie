@@ -1,9 +1,10 @@
 import { loadCart } from './cart.ts';
 import type { Ctx } from './context.ts';
 import type { Json } from './json.ts';
-import { orderHistory } from './orders.ts';
+import { type Meal, pastFood } from './orders.ts';
 import { CITY_CENTRE, type City } from './profile.ts';
-import { type DishCard, type SearchInput, search } from './search.ts';
+import { card, type DishCard, type SearchInput, search } from './search.ts';
+import { type Slot, slotAt } from './time.ts';
 
 /** Suggestions for right now: the hour, the weather in the user's city, and what they liked before. */
 export interface Weather {
@@ -84,19 +85,6 @@ export function weatherFrom(request: typeof fetch = fetch, now = Date.now): Ctx[
   };
 }
 
-const hourInIndia = (now: Date) =>
-  Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: 'numeric', hourCycle: 'h23' }).format(now));
-export type Slot = 'breakfast' | 'lunch' | 'snack' | 'dinner' | 'late';
-export const slotAt = (hour: number): Slot =>
-  hour >= 6 && hour < 11
-    ? 'breakfast'
-    : hour >= 11 && hour < 16
-      ? 'lunch'
-      : hour >= 16 && hour < 19
-        ? 'snack'
-        : hour >= 19 && hour < 23
-          ? 'dinner'
-          : 'late';
 const GREETING: Record<Slot, string> = {
   breakfast: 'Good morning',
   lunch: 'Good afternoon',
@@ -154,16 +142,29 @@ const ALWAYS: Idea[] = [
 ];
 
 export async function moment(ctx: Ctx, userId: string) {
-  const [cart, history] = await Promise.all([loadCart(ctx, ctx.db, userId), orderHistory(ctx, userId)]),
-    slot = slotAt(hourInIndia(ctx.now())),
+  const [cart, { favourites, times }] = await Promise.all([loadCart(ctx, ctx.db, userId), pastFood(ctx, userId)]),
+    slot = slotAt(ctx.now()),
     weather = await ctx.weather(cart.profile.city);
-  const ideas: { title: string; dish: DishCard }[] = [],
+  /** `meal` is there when the usual is more than one plate: everything a tap should pack. */
+  const ideas: {
+      title: string;
+      dish: DishCard;
+      meal?: { dish_id: string; name: string; quantity: number }[];
+      price: number;
+    }[] = [],
     used = new Set<string>(),
     base = (name: string) => name.replace(/ \(.*\)$/, '');
-  const offer = (title: string, dish: DishCard | undefined) => {
+  const offer = (title: string, dish: DishCard | undefined, usual: Meal = []) => {
     if (dish && ideas.length < 4 && !used.has(base(dish.name))) {
       used.add(base(dish.name));
-      ideas.push({ title, dish });
+      const meal = usual.map(m => ({ dish_id: m.dish.id, name: m.dish.name, quantity: m.quantity })),
+        plates = usual.reduce((n, m) => n + m.quantity, 0);
+      ideas.push({
+        title,
+        dish,
+        price: plates > 1 ? usual.reduce((n, m) => n + m.dish.price * m.quantity, 0) : dish.price,
+        ...(plates > 1 && { meal }),
+      });
       return true;
     }
     return false;
@@ -171,19 +172,21 @@ export async function moment(ctx: Ctx, userId: string) {
   // Every idea goes through the same search as everything else, so none can break this user's rules.
   // An idea that names a winner ("soonest", "best rated") offers only the winner, so its title is always true.
   const find = (input: SearchInput): DishCard[] => {
-    const r = search(ctx.catalogue, cart.profile, cart.extra, input, history);
+    const r = search(ctx.catalogue, cart.profile, cart.extra, input, times);
     return input.sort ? r.restaurants.slice(0, 1).flatMap(x => x.dishes.slice(0, 1)) : r.picks;
   };
   // Search shows dearer dishes when nothing fits the usual budget. That is an answer to a question, not an idea.
   const { budget } = cart.profile,
     fits = (dish: DishCard) => budget === null || dish.price <= budget;
 
-  const [favourite] = [...history],
-    usual = favourite && ctx.catalogue.dish(favourite[0]);
-  if (usual)
+  // The usual kitchen may be closed. Then the next thing they like, under a title that is still true.
+  const n = favourites.findIndex(([main]) => main && !main.why),
+    [main, ...rest] = favourites[n] ?? [];
+  if (main)
     offer(
-      'Your usual',
-      find({ query: usual.name.replace(/[()]/g, '') }).find(d => d.dish_id === usual.id),
+      n ? 'You like this too' : 'Your usual',
+      card(main.dish, main.restaurant, cart.profile, times.get(main.dish.id)),
+      [main, ...rest.filter(m => !m.why)],
     );
   for (const [title, ...options] of [...(weather ? BY_WEATHER[weather.sky] : []), ...BY_HOUR[slot], ...ALWAYS])
     for (const option of options) if (find(option).some(d => fits(d) && offer(title, d))) break;

@@ -11,27 +11,50 @@ export class Refused extends Error {
     this.code = code;
   }
 }
-const OFFLINE = 'You seem to be offline. Nothing was changed.';
-export const DROPPED = 'The connection dropped before Genie finished.',
-  DROPPED_CODE = 'DROPPED';
+const OFFLINE = 'You seem to be offline. Nothing was changed.',
+  PATIENCE_MS = 20_000,
+  /** Genie's line carries a beat every 10 seconds, so a longer silence is a dead line and not a slow answer. */
+  QUIET_MS = 25_000;
+/** The request may have arrived and only its answer got lost. */
+export const UNSURE = 'UNSURE',
+  DROPPED = 'DROPPED';
 
 export async function api<T>(
   path: string,
   options: { method?: string; body?: object; signal?: AbortSignal } = {},
 ): Promise<T> {
-  let res: Response;
+  const method = options.method ?? (options.body ? 'POST' : 'GET'),
+    wasOnline = navigator.onLine;
+  const lost = () =>
+    wasOnline
+      ? new Refused(
+          0,
+          UNSURE,
+          method === 'GET'
+            ? 'No answer came back. Check your connection and try again.'
+            : 'The connection dropped, so this may not have gone through. Look before you try again.',
+        )
+      : new Refused(0, 'OFFLINE', OFFLINE);
+  let res: Response, text: string;
   try {
     res = await fetch(`/api${path}`, {
-      method: options.method ?? (options.body ? 'POST' : 'GET'),
+      method,
       headers: { 'content-type': 'application/json' },
       body: options.body && JSON.stringify(options.body),
-      signal: options.signal,
+      signal: options.signal ?? AbortSignal.timeout(PATIENCE_MS),
     });
+    text = await res.text();
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error;
-    throw new Refused(0, 'OFFLINE', OFFLINE);
+    throw lost();
   }
-  const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+  let data: { error?: string; message?: string } = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // The sign-in page of a café's wifi answers everything with "200, here is some HTML". That is not our server.
+    if (res.ok) throw lost();
+  }
   if (!res.ok)
     throw new Refused(
       res.status,
@@ -43,17 +66,28 @@ export async function api<T>(
 
 /** Sends one message to Genie and hands back each event as it arrives. */
 export async function stream(path: string, body: object, on: (event: string, data: Json) => void) {
-  let res: Response;
+  const line = new AbortController(),
+    dropped = () => new Refused(0, DROPPED, 'The connection dropped before Genie finished.');
+  let res: Response,
+    quiet = 0;
+  const wait = () => {
+    clearTimeout(quiet);
+    quiet = window.setTimeout(() => line.abort(), QUIET_MS);
+  };
+  wait();
   try {
     res = await fetch(`/api${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      signal: line.signal,
     });
   } catch {
-    throw new Refused(0, 'OFFLINE', OFFLINE);
+    clearTimeout(quiet);
+    throw dropped();
   }
   if (!res.ok || !res.body) {
+    clearTimeout(quiet);
     const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
     throw new Refused(
       res.status,
@@ -68,6 +102,7 @@ export async function stream(path: string, body: object, on: (event: string, dat
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      wait();
       text += value;
       const blocks = text.split('\n\n');
       text = blocks.pop()!;
@@ -83,5 +118,6 @@ export async function stream(path: string, body: object, on: (event: string, dat
   } catch {
     /* handled below: the connection dropped */
   }
-  if (!ended) throw new Refused(0, DROPPED_CODE, DROPPED);
+  clearTimeout(quiet);
+  if (!ended) throw dropped();
 }
