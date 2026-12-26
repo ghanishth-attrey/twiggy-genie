@@ -17,7 +17,7 @@ import { LAST_ORDER, limitIn, rulesIn, USUAL } from '../domain/stated.ts';
 import type { OperationName } from '../operations.ts';
 import { aloud } from './aloud.ts';
 import { brief, finished, starting, type ToolName } from './brief.ts';
-import { consent, speaksHinglish } from './consent.ts';
+import { consent, soundsHinglish, speaksHinglish } from './consent.ts';
 import type { Message, Model, ToolDefinition } from './model.ts';
 import { isCommand, notHere, type Offered, ordersByName, PROPOSES, plain, refusal } from './plain.ts';
 import { PROMPT, situation } from './prompt.ts';
@@ -174,7 +174,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
     const began = performance.now(),
       conversation = await openConversation(userId),
       past = await lastTurns(conversation.id, config.genie.historyTurns);
-    const hinglish = speaksHinglish([message, ...past.map(t => t.text).reverse()]);
+    let hinglish = speaksHinglish([message, ...past.map(t => t.text).reverse()]);
     let pending = conversation.pending as Pending | null,
       limit = limitIn(message) ?? conversation.spendLimit,
       ordered = false,
@@ -336,7 +336,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             });
         let sentBack = false,
           dropped = false;
-        const command = isCommand(message, cart);
+        const command = isCommand(message, cart, !!pending?.armed);
         if (command) speak(await inPlainCode());
 
         for (let round = 1; !command; round++) {
@@ -344,7 +344,9 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             unchanged = false;
           const voice = aloud(text => {
             if (sentBack) return;
-            const add = !spoken && reply && !/\s$/.test(reply) ? ` ${text}` : text;
+            // The question after a preview is "Shall I place it?". A second one beside it would leave a yes with two meanings.
+            if (freshPreview && /\?\s*$/.test(text) && !ASKS_TO_PLACE.test(text)) return;
+            const add = spoken ? text : `${reply && !/\s$/.test(reply) ? ' ' : ''}${text.trimStart()}`;
             spoken += text;
             reply += add;
             emit('text', { delta: add });
@@ -448,6 +450,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             messages.push({ role: 'tool', tool_call_id: call.id, name, content });
           }
         }
+
+        if (reply) hinglish = soundsHinglish(reply, hinglish);
 
         // "That place isn't here, but I can find you something else" helps nobody until it names a dish. Finding one needs no AI.
         if (missingRestaurant && !steps.length) {

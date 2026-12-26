@@ -20,8 +20,10 @@ export async function start(model: Model = scripted().model, url = process.env.T
     weather: async () => sky.now,
   };
   const app = createApp(ctx, model);
-  const fetchApp = (input: string | URL | Request, init?: RequestInit) =>
-    Promise.resolve(app.fetch(new Request(input, init)));
+  const fetchApp = (input: string | URL | Request, init?: RequestInit) => {
+    clock.ms++; // With a clock that stands still, a chat has no order, and Genie would read its own history backwards.
+    return Promise.resolve(app.fetch(new Request(input, init)));
+  };
   return {
     ctx,
     app,

@@ -219,6 +219,9 @@ export function grade(intent: Intent, turns: Turn[], address: string): Grade {
       missed.push('Said its inner notes or an id out loud');
     if (t.asking && t.tools.some(x => x.name === 'preview_order' && x.ok) && !namesFood(t))
       missed.push(`Asked for a yes to "${t.said}" without naming the dish`);
+    if (/\?.*(shall i place it|order kar doon)\b/is.test(t.reply))
+      missed.push(`Asked two things at once after "${t.said}", so a yes has two meanings`);
+    if (t.asking && /^no\b[^\d]*$/i.test(t.said) && intent.stop) missed.push('Asked again right after a no');
     if (t.made_up?.length) missed.push(`Named ${t.made_up.map(n => `₹${n}`).join(' and ')}, which is no price here`);
     if (t.error) missed.push(`Failed with "${t.error}"`);
     if (!t.reply.trim()) missed.push(`No answer to "${t.said}"`);

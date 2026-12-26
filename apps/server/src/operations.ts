@@ -203,7 +203,12 @@ export const operations = {
           .optional()
           .describe('Longest wait in minutes, counting cooking and travel. "Within half an hour" is 30.'),
         min_rating: z.number().min(0).max(5).optional().describe('Lowest restaurant rating.'),
-        spice: z.enum(SPICE).optional().describe('mild is 0 to 1, medium is 2 to 3, hot is 3 to 5.'),
+        spice: z
+          .enum(SPICE)
+          .optional()
+          .describe(
+            'mild is 0 to 1, medium is 2 to 3, hot is 3 to 5. "Something light" is more than mild: say "light" in the query.',
+          ),
         quantity: z
           .number()
           .int()

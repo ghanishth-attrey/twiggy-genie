@@ -31,6 +31,8 @@ export interface Understood {
   vegan?: boolean;
   nonvegOnly?: boolean;
   spice?: Spice;
+  /** "Something light": mild, and not rich either. */
+  light?: boolean;
   maxPrice?: number;
   minPrice?: number;
   minRating?: number;
@@ -356,8 +358,9 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   take(
     /\b(not (too |very |so )?(spicy|hot)|(?:not|nothing) (?:too |very |so )?heavy|(?:light|easy) on the (?:stomach|tummy)|easy to digest|lite|halk[aei]|less spicy|less hot|non[ -]?spicy|nothing (?:too |very |so )?(?:spicy|hot)|(?:no|without|bina) (?:spice|chill?i(?:es)?|mirchi?)(?! paneer)|too (?:spicy|hot)|mild|milder|light|lighter|bland|kam (teekha|tikha|mirchi))\b/,
     'spice',
-    () => {
+    m => {
       out.spice = 'mild';
+      if (/light|lite|halk|heavy|easy/.test(m[0])) out.light = true;
     },
   );
   take(/\bmedium( spicy| hot| spice)?\b/, 'spice', () => {

@@ -21,7 +21,7 @@ import {
 } from '../src/domain/profile.ts';
 import { NOISE, tokens, understand } from '../src/domain/query.ts';
 import { problems, tighten } from '../src/domain/safety.ts';
-import { type DishCard, search, vocabularyOf } from '../src/domain/search.ts';
+import { type DishCard, isRich, search, vocabularyOf } from '../src/domain/search.ts';
 import { limitIn } from '../src/domain/stated.ts';
 
 const data = async <T>(name: string) =>
@@ -426,7 +426,11 @@ test('a meal is not answered with a sweet, unless a sweet is what they want', ()
     for (const query of ['a light dinner', 'something light and cheap', 'lunch', 'something good under 300']) {
       const { picks, message } = find({ diet: 'veg', city }, { query });
       assert.ok(picks.length && !picks.some(sweet), `${city}, ${query}: ${picks.map(p => p.name)}`);
-      if (/dinner/.test(query) && city === 'Pune') assert.match(message, /The picks leave out sweets\./);
+      // Mild is not the same as light: a paneer butter masala is as mild as an idli.
+      if (/light/.test(query))
+        assert.ok(!picks.some(p => isRich(p.name)), `${city}, ${query}: ${picks.map(p => p.name)}`);
+      if (/dinner/.test(query) && city === 'Pune')
+        assert.match(message, /The picks leave out sweets and rich dishes\./);
     }
   const pune = { diet: 'veg', city: 'Pune' };
   assert.ok(find(pune, { query: 'something sweet' }).picks.every(sweet));

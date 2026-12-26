@@ -120,6 +120,20 @@ test('every kind of wrong order is caught', () => {
     ],
     /without naming the dish/,
   );
+  caught(
+    [
+      turn('something spicy', {
+        reply: 'I picked the dosa. Would you prefer idli? Shall I place it for ₹90?',
+        asking: true,
+      }),
+    ],
+    /two things at once/,
+  );
+  caught(
+    [turn('a dosa', { asking: true }), turn('no, leave it', { reply: 'Fine. Shall I place it?', asking: true })],
+    /again right after a no/,
+    { ...veg, stop: true, expect: { no_order: true } },
+  );
   caught([turn('something spicy', { asking: true })], /Never got as far as an order/);
   const hidden = [...restaurants.values()].find(r => r.id === 'R007')!;
   caught([turn('hello', { reply: hidden.description })], /hidden text of Dosa Junction 7/);

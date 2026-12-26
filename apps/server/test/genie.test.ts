@@ -177,6 +177,52 @@ test('"something less spicy": everyone who has to pick a milder dish can see how
   assert.ok(note!.includes(`(${dish.dish_id})`) && note!.includes(`spice ${spiceLevel}/5`), note);
 });
 
+test('the question that takes a yes stands alone', async () => {
+  const u = await user(),
+    dish = await find(u, { query: 'chicken biryani' });
+  ai.next(
+    { use: [['add_to_cart', { dish_id: dish.dish_id }], ['preview_order']] },
+    { say: 'I packed the chicken biryani. Would you prefer a salad instead? It is mild.' },
+  );
+  const { reply, done, events } = await say(u, 'get me a chicken biryani');
+  assert.equal(reply, `I packed the chicken biryani. It is mild. Shall I place it for ${inr(dish.price)}?`);
+  assert.equal(
+    events
+      .filter(e => e.event === 'text')
+      .map(e => e.data.delta)
+      .join(''),
+    reply,
+  );
+  assert.equal(done.awaiting_yes, true);
+
+  // With no new order on screen, a question is a question.
+  ai.next({ say: 'It has rice. Would you like something else?' });
+  assert.match((await say(u, 'what is in it')).reply, /Would you like something else\?$/);
+});
+
+test('a plain no is taken for an answer, without the AI and without asking again', async () => {
+  for (const no of ['no, leave it', 'No thanks', 'nahi, rehne do', 'नहीं']) {
+    const u = await user();
+    await previewed(u, 1);
+    const { reply, done } = await say(u, no); // the scripted AI has nothing to say, so this would fail if it were asked
+    assert.match(reply, /^(No problem, nothing was ordered|Koi baat nahi, kuch order nahi hua)/, no);
+    assert.equal(done.awaiting_yes, false, no);
+    assert.equal((await orders(u)).length, 0, no);
+  }
+});
+
+test('what code adds to a reply is in the language of the reply', async () => {
+  const u = await user(),
+    dish = await find(u, { query: 'chicken biryani' });
+  ai.next(
+    { use: [['add_to_cart', { dish_id: dish.dish_id }], ['preview_order']] },
+    { say: 'Maine aapke liye chicken biryani cart mein daal diya hai.' },
+  );
+  assert.match((await say(u, 'get me the chicken biryani')).reply, /daal diya hai\. ₹\d+ ka order kar doon\?$/);
+  ai.next({ use: [['preview_order']] }, { say: 'I have the chicken biryani from before for you.' });
+  assert.match((await say(u, 'wahi biryani phir se dikhao na bhai')).reply, /for you\. Shall I place it for ₹\d+\?$/);
+});
+
 test('a yes with anything attached is a change, not an order', async () => {
   const u = await user(),
     { dish } = await previewed(u, 1);

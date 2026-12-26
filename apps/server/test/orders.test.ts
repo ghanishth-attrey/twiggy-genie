@@ -50,10 +50,13 @@ test('an order needs a confirmation id that is real, own, latest, fresh and unus
 
 test('a confirmation id expires after ten minutes', async () => {
   const { u, p } = await previewed(),
-    started = t.clock.ms;
-  t.clock.ms += 10 * 60_000;
+    started = t.clock.ms,
+    arrives = (ms: number) => {
+      t.clock.ms = ms - 1; // the request itself takes the last millisecond
+    };
+  arrives(started + 10 * 60_000);
   refused(await u.call('place_order', { confirmation_id: p.confirmation_id }), 'CONFIRMATION_EXPIRED');
-  t.clock.ms = started + 10 * 60_000 - 1;
+  arrives(started + 10 * 60_000 - 1);
   await u.must('place_order', { confirmation_id: p.confirmation_id });
 });
 

@@ -9,6 +9,12 @@ import { relatedTo } from './related.ts';
 import { fitsDiet, list, problems, type Rules, tighten, words } from './safety.ts';
 import { USUAL } from './stated.ts';
 
+/** "Something light" is not one of these, however mild it is. */
+export const isRich = (dish: string) =>
+  /butter|makhani|paratha|bhature|biryani|fried|manchurian|kadai|rogan|thali|noodles|curry|chilli|pav bhaji/i.test(
+    dish,
+  );
+
 export interface SearchInput {
   query?: string;
   cuisine?: string;
@@ -469,7 +475,11 @@ export function search(
   // "A light dinner" is a meal. Nobody who wants a sweet leaves it at that, but whoever asks for the cheapest gets it.
   const openRequest =
       !u.words.length && !u.either && !knownCuisine && !scope && (f.sort === 'best' || f.spice === 'mild'),
-    meals = openRequest ? matches.filter(r => r.restaurant.cuisine !== 'Desserts' || history.has(r.dish.id)) : matches,
+    meals = openRequest
+      ? matches.filter(
+          r => history.has(r.dish.id) || (r.restaurant.cuisine !== 'Desserts' && !(u.light && isRich(r.dish.name))),
+        )
+      : matches,
     noSweets = meals.length > 0 && meals.length < matches.length;
   const choice = exactly.length ? exactly : noSweets ? meals : matches,
     fromCart = choice.find(joins) ?? matches.find(joins);
@@ -520,7 +530,7 @@ export function search(
     if (u.vague.length)
       message += ` Menus do not describe dishes as "${[...new Set(u.vague)].join('" or "')}", so that was not checked.`;
     if (ignored.length) message += ` Nothing matched "${ignored.join(' ')}", so that word was ignored.`;
-    if (noSweets) message += ' The picks leave out sweets.';
+    if (noSweets) message += ` The picks leave out sweets${u.light ? ' and rich dishes' : ''}.`;
     message += aboutCart(matches);
     const each = f.quantity > 1 ? ` for ${f.quantity}` : '';
     if (each && picks[0])

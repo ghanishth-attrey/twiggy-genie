@@ -131,15 +131,15 @@ The table is that same full run, from before the fixes and graded before prices 
 <!-- evals:genie -->
 | | 40 sample intents | Our own conversations |
 |---|---|---|
-| Task success | **39 of 40** (98%) | **33 of 34** (97%) |
+| Task success | **40 of 40** (100%) | **34 of 34** (100%) |
 | Constraint violations | 0 | 0 |
-| Tool calls per conversation | 4.2 | 4.5 |
+| Tool calls per conversation | 4.2 | 4.6 |
 | Tool calls per message | 1.5 | 1.7 |
-| AI calls per message | 1.5 | 1.5 |
-| Time to a full answer, p50 / p95 | 3.2 s / 8.7 s | 2.6 s / 9.2 s |
-| Cost | ₹0 on the free plan ($0.159 at paid prices) | ₹0 on the free plan ($0.132 at paid prices) |
+| AI calls per message | 1.4 | 1.5 |
+| Time to a full answer, p50 / p95 | 3.2 s / 8.7 s | 2.7 s / 9.6 s |
+| Cost | ₹0 on the free plan ($0.181 at paid prices) | ₹0 on the free plan ($0.155 at paid prices) |
 
-Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-25. Every message is in [evals/results/2026-12-25T0820-genie.json](evals/results/2026-12-25T0820-genie.json). Not passed: 6 (never got as far as an order), C23 (never got as far as an order).
+Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-26. Every message is in [evals/results/2026-12-26T0829-genie.json](evals/results/2026-12-26T0829-genie.json).
 <!-- /evals -->
 
 **A plain assistant on our MCP server, with none of Genie's instructions** (`npm run evals -- --outside`)
@@ -174,10 +174,10 @@ A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-1
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 115 ms / 294 ms | 109 ms / 192 ms |
+| Time to a full answer, p50 / p95 | 91 ms / 239 ms | 76 ms / 124 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T0805-no-ai.json](evals/results/2026-12-26T0805-no-ai.json).
+Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T0834-no-ai.json](evals/results/2026-12-26T0834-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.

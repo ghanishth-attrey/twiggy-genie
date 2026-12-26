@@ -33,9 +33,15 @@ export const isHinglish = (text: string) =>
   (text
     .toLowerCase()
     .match(
-      /\b(mujhe|muje|chahiye|chaiye|kuch|kuchh|hai|hain|kya|nahi|nahin|mat|bhej|bhejo|mangwa|manga|mangao|karo|kar|do|dijiye|haan|acha|accha|wala|wali|aur|thoda|zyada|jaldi|bhai|yaar|khana|bhook|mera|mere|ke|ka|ki|se|andar|kam|theek|abhi|aaj)\b/g,
+      /\b(mujhe|muje|chahiye|chaiye|kuch|kuchh|hai|hain|kya|nahi|nahin|mat|bhej|bhejo|mangwa|manga|mangao|karo|kar|do|dijiye|haan|acha|accha|wala|wali|aur|thoda|zyada|jaldi|bhai|yaar|khana|bhook|mera|mere|ke|ka|ki|se|andar|kam|theek|abhi|aaj|mein|maine|aap|aapke|liye|diya|diye|gaya|jayega|yeh)\b/g,
     )
     ?.filter(w => !['do', 'mat', 'se'].includes(w)).length ?? 0) >= 2;
+
+/** The language Genie's own words are in, so that what code adds to them matches. Short replies keep the language of the chat. */
+export const soundsHinglish = (reply: string, before: boolean) =>
+  isHinglish(reply) ||
+  (before &&
+    (reply.toLowerCase().match(/\b(the|your|you|i|have|added|from|would|is|for|and|to|with)\b/g)?.length ?? 0) < 3);
 
 /** Which language to answer in. Newest message first: a short or neutral one, such as "yes", keeps the language of the one before. */
 export function speaksHinglish(messages: string[]): boolean {

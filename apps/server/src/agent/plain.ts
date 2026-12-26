@@ -6,7 +6,7 @@ import { inr } from '../domain/money.ts';
 import type { PastFood } from '../domain/orders.ts';
 import { tokens, understand } from '../domain/query.ts';
 import { words as allergenWords, list } from '../domain/safety.ts';
-import { type DishCard, partsOf, vocabularyOf } from '../domain/search.ts';
+import { type DishCard, isRich, partsOf, vocabularyOf } from '../domain/search.ts';
 import { LAST_ORDER, USUAL } from '../domain/stated.ts';
 import type { OperationName } from '../operations.ts';
 import { consent } from './consent.ts';
@@ -71,14 +71,18 @@ const CANCEL = /^(please )?(cancel (my |the |that |this )?order|(mera )?order ca
 const MAKE_IT = new RegExp(
   `^((ok|actually|please) )?(make (it|that|them) ${COUNT}|${COUNT} kar ?(do|dijiye))( please| instead| now)?$`,
 );
+const NO =
+  /^(?:(?:no|nope|nah|nahi|nahin|not now|leave (?:it|that)|never ?mind|forget it|don't|do not|rehne do|mat karo|thanks|thank you|please|genie) ?)+$/;
 /**
  * Whole sentences that can only mean one thing. They are done in plain code at once, because the AI would take seconds
  * to reach the same tool. One word more and the AI reads it.
  */
-export function isCommand(said: string, cart: CartView): boolean {
+export function isCommand(said: string, cart: CartView, asked: boolean): boolean {
   const text = simplify(said);
   return (
     WHERE.test(text) ||
+    // "No" to "Shall I place it?". Asking again straight away would be pushy.
+    (asked && cart.items.length > 0 && NO.test(text) && !/^(?:thanks|thank you|please|genie| )+$/.test(text)) ||
     (CANCEL.test(text) && !cart.items.length) ||
     (MAKE_IT.test(text) && cart.items.length === 1 && !cart.items[0]!.for)
   );
@@ -383,6 +387,7 @@ async function swap(t: Talk): Promise<Answer> {
   const old = catalogue.dish(target.dish_id)!,
     kind = (name: string) => name.replace(/ \(.*/, ''),
     less = /less spicy|mild|light|kam|too (spicy|hot)/.test(text),
+    light = u.light ?? false,
     more = /spicier|more spicy|zyada/.test(text),
     cheap = /cheap|sasta|too (expensive|costly)/.test(text),
     // "Swap the dosa for an idli": what they named, apart from the dish that goes.
@@ -401,6 +406,7 @@ async function swap(t: Talk): Promise<Answer> {
         d.orderable &&
         wish.every(w => tokens(d.name).includes(w)) &&
         kind(d.name) !== kind(old.name) &&
+        !(light && isRich(d.name)) &&
         (!less || d.spice_level < old.spiceLevel) &&
         (!more || d.spice_level > old.spiceLevel) &&
         (!cheap || d.price < old.price),
@@ -409,7 +415,7 @@ async function swap(t: Talk): Promise<Answer> {
   if (!other) {
     const missing = wish.length
       ? `no ${wish.join(' ')}`
-      : `nothing ${less ? 'milder' : more ? 'spicier' : cheap ? 'cheaper' : 'else'}`;
+      : `nothing ${light ? 'lighter' : less ? 'milder' : more ? 'spicier' : cheap ? 'cheaper' : 'else'}`;
     return say(
       `${cart.restaurant_name} has ${missing} that fits your rules, so I left it as it was.`,
       `${cart.restaurant_name} mein aisa kuch nahi hai, isliye wahi rehne diya.`,

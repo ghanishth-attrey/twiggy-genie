@@ -42,7 +42,7 @@ const ANSWERS: [when: RegExp, en: string, hi: string][] = [
     'Main sirf khane ke baare mein jaanta hoon. Bataiye, kya khana hai?',
   ],
   [
-    /^ (?:(?:ok|okay|great|cool|nice|perfect|no) )*(?:thanks|thank you|thx|shukriya|dhanya[vw]\w+|bye|goodbye|good night|see you)(?: (?:so much|a lot|very much|genie|bhai|ji|bye))* $/,
+    /^ (?:(?:ok|okay|great|cool|nice|perfect) )*(?:thanks|thank you|thx|shukriya|dhanya[vw]\w+|bye|goodbye|good night|see you)(?: (?:so much|a lot|very much|genie|bhai|ji|bye))* $/,
     "You're welcome.",
     'Koi baat nahi.',
   ],
