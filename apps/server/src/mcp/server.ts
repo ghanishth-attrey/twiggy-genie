@@ -10,9 +10,11 @@ import { config } from '../config.ts';
 import { verifyToken } from '../domain/accounts.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
+import { parse } from '../domain/parse.ts';
 import { type Operation, operations } from '../operations.ts';
 import { limiter } from '../routes/limit.ts';
 import { publicOrigin } from '../routes/request.ts';
+import { inputSchema, outputSchema } from './schema.ts';
 
 const INSTRUCTIONS = `Twiggy orders food for the signed-in user. Their saved city, address, diet and allergies are enforced by the server, so never ask for them.
 The server can't hear this chat. If the user mentions an allergy here, telling them it is noted saves nothing: pass it as exclude_allergens in your next search_restaurants. From then on it is enforced for the whole order.
@@ -33,6 +35,18 @@ const refusal = (code: string, message: string, details: Record<string, unknown>
   ],
 });
 
+const TOOLS = (Object.entries(operations) as [string, Operation][]).map(([name, op]) => ({
+  name,
+  op,
+  about: {
+    title: op.title,
+    description: op.description,
+    inputSchema: inputSchema(op.input),
+    outputSchema: outputSchema(op.output),
+    annotations: op.hints,
+  },
+}));
+
 export function createMcp(ctx: Ctx) {
   const verifier: OAuthTokenVerifier = {
     async verifyAccessToken(token) {
@@ -46,33 +60,22 @@ export function createMcp(ctx: Ctx) {
   // One server per request: nothing about a user is ever held between calls.
   const handler = createMcpHandler(() => {
     const server = new McpServer({ name: 'twiggy', title: 'Twiggy', version: '1.0.0' }, { instructions: INSTRUCTIONS });
-    for (const [name, op] of Object.entries(operations) as [string, Operation][]) {
-      server.registerTool(
-        name,
-        {
-          title: op.title,
-          description: op.description,
-          inputSchema: op.input,
-          outputSchema: op.output,
-          annotations: op.hints,
-        },
-        async (input, extra) => {
-          const userId = extra.http?.authInfo?.clientId;
-          if (!userId) return refusal('UNAUTHORIZED', 'Connect with a bearer token.');
-          try {
-            const result = (await op.run(ctx, userId, input)) as Record<string, unknown>;
-            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
-          } catch (error) {
-            if (error instanceof DomainError) return refusal(error.code, error.message, error.details);
-            console.error(`${name} failed:`, error);
-            return refusal(
-              'INTERNAL',
-              'Something went wrong on our side. Nothing was ordered by this call. Check with view_cart or track_order before trying again.',
-            );
-          }
-        },
-      );
-    }
+    for (const { name, op, about } of TOOLS)
+      server.registerTool(name, about, async (sent, extra) => {
+        const userId = extra.http?.authInfo?.clientId;
+        if (!userId) return refusal('UNAUTHORIZED', 'Connect with a bearer token.');
+        try {
+          const result = (await op.run(ctx, userId, parse(op.input, sent))) as Record<string, unknown>;
+          return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result };
+        } catch (error) {
+          if (error instanceof DomainError) return refusal(error.code, error.message, error.details);
+          console.error(`${name} failed:`, error);
+          return refusal(
+            'INTERNAL',
+            'Something went wrong on our side. Nothing was ordered by this call. Check with view_cart or track_order before trying again.',
+          );
+        }
+      });
     return server;
   });
 

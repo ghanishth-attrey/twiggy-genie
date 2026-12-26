@@ -247,6 +247,44 @@ test('cart: add, set, swap, remove and stay with one restaurant', async () => {
   );
 });
 
+test('a second dish comes first from the kitchen the cart is from, and the answer says when it has none', async () => {
+  const { catalogue } = t.ctx,
+    plain = (name: string) => name.replace(/ \(.*/, ''),
+    sellers = (name: string) =>
+      new Set(
+        [...catalogue.dishes.values()]
+          .filter(d => plain(d.name) === name)
+          .map(d => catalogue.restaurant(d.restaurantId)!),
+      );
+  let joined = 0,
+    lacking = 0;
+  for (const kitchen of catalogue.inCity('Bengaluru').filter(r => r.isOpen)) {
+    const u = await t.connect(nonveg),
+      [first, ...rest] = catalogue.menu(kitchen.id);
+    await u.must('add_to_cart', { dish_id: first!.id });
+    const second = plain(rest.find(d => plain(d.name) !== plain(first!.name))!.name),
+      found = await u.must('search_restaurants', { query: second });
+    assert.equal(found.picks[0].restaurant_id, kitchen.id, `${second} at ${kitchen.name}`);
+    assert.match(found.picks[0].label, /^From the same place/);
+    assert.equal(found.restaurants[0].restaurant_id, kitchen.id);
+    joined++;
+    // Whoever asks for the cheapest of all still gets it first.
+    const cheapest = await u.must('search_restaurants', { query: second, sort: 'cheapest', limit: 20 }),
+      prices = cheapest.restaurants.flatMap((r: any) => r.dishes).map((d: any) => d.price);
+    assert.equal(cheapest.picks[0].price, Math.min(...prices));
+    const elsewhere = ['Pani Puri', 'Masala Dosa', 'Butter Chicken', 'Veg Hakka Noodles'].find(name =>
+        [...sellers(name)].every(r => r !== kitchen),
+      )!,
+      none = await u.must('search_restaurants', { query: elsewhere });
+    if (none.total_matches) {
+      lacking++;
+      assert.ok(none.message.includes(`${kitchen.name}, where the cart is from, has none of these`), none.message);
+    }
+    await u.client.close();
+  }
+  assert.ok(joined > 10 && lacking > 5, `${joined} joined, ${lacking} lacking`);
+});
+
 test('the cart says which of two copies is newer', async () => {
   const u = await t.connect({ diet: 'nonveg', allergens: [], city: 'Hyderabad' }),
     [first] = (await u.must('search_restaurants', { query: 'biryani' })).picks,

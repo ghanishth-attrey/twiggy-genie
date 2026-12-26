@@ -301,10 +301,12 @@ export const operations = {
       const narrow = searchDiet(i.diet),
         whole = i.whole_order_diet ? readDiet(i.whole_order_diet) : undefined,
         // An assistant may leave "no nuts" or "I'm vegetarian" in the words of the search and forget the arguments.
-        said = rulesIn(i.query ?? '');
+        said = rulesIn(i.query ?? ''),
+        // "Something vegan" is about this search. Only what a person says they can't have becomes a rule for the order.
+        toKeep = narrow.vegan ? narrow.allergens.filter(a => a !== 'dairy') : narrow.allergens;
       const { allergens, unverified } = normaliseAllergens([
         ...(i.exclude_allergens ?? []),
-        ...narrow.allergens,
+        ...toKeep,
         ...(whole?.allergens ?? []),
         ...said.allergens,
         ...said.unknown,
@@ -313,6 +315,7 @@ export const operations = {
         query: i.query,
         cuisine: i.cuisine,
         diet: narrow.diet,
+        vegan: narrow.vegan,
         orderDiet: whole?.diet ?? said.diet,
         maxPrice: i.max_price,
         maxEtaMinutes: i.max_eta_minutes,

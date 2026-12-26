@@ -6,7 +6,7 @@ export const toYou = (text: string) =>
     .replace(/, but none within every limit/, ', but none fits')
     .replace(/ Tell them before ordering\./, '')
     .replace(/ Ask the user to confirm a second time.*$/, ' It needs a second yes.')
-    .replace(/ Tell the user\./, '')
+    .replace(/ Tell the user\.| Ask the user first\./, '')
     .replace(/ or ask them\./, '.')
     .replace(/ Ask the user, then call again with replace_cart: true to start over with .*$/, '')
     .replace(/, so the user must confirm a second time/, ', so I will ask you twice')

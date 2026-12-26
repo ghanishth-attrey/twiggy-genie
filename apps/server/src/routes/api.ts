@@ -18,6 +18,7 @@ import { DomainError } from '../domain/errors.ts';
 import * as groups from '../domain/group.ts';
 import { moment } from '../domain/moment.ts';
 import { getOrder, listOrders, recentOrders, untilNextStage } from '../domain/orders.ts';
+import { parse } from '../domain/parse.ts';
 import { type OperationName, operations } from '../operations.ts';
 import { limiter } from './limit.ts';
 import { clientIp, publicOrigin } from './request.ts';
@@ -63,12 +64,6 @@ async function follow(
   }
 }
 
-function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
-  const result = schema.safeParse(clean(value));
-  if (result.success) return result.data;
-  const issue = result.error.issues[0]!;
-  throw new DomainError('INVALID_INPUT', `${issue.path.join('.') || 'Request'}: ${issue.message}`);
-}
 async function body(c: Context): Promise<Record<string, unknown>> {
   const text = await c.req.text();
   if (!text.trim()) return {};

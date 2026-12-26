@@ -28,6 +28,7 @@ export interface Understood {
   vague: string[];
   cuisine?: string;
   diet?: Exclude<Diet, 'nonveg'>;
+  vegan?: boolean;
   nonvegOnly?: boolean;
   spice?: Spice;
   maxPrice?: number;
@@ -285,7 +286,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   });
   take(/\bvegan\b/, 'diet', () => {
     out.diet ??= 'veg';
-    out.allergens.push('dairy');
+    out.vegan = true;
   });
   take(/\b(pure |fully )?veg(etarian|gie|gies)?s?\b/, 'diet', () => {
     out.diet ??= 'veg';

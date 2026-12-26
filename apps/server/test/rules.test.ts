@@ -21,7 +21,7 @@ import {
 } from '../src/domain/profile.ts';
 import { NOISE, tokens, understand } from '../src/domain/query.ts';
 import { problems, tighten } from '../src/domain/safety.ts';
-import { search, vocabularyOf } from '../src/domain/search.ts';
+import { type DishCard, search, vocabularyOf } from '../src/domain/search.ts';
 import { limitIn } from '../src/domain/stated.ts';
 
 const data = async <T>(name: string) =>
@@ -543,6 +543,27 @@ test('a search says why nothing fits', () => {
   assert.match(find({ diet: 'veg', city: 'Delhi' }, { query: 'chicken' }).message, /diet/);
 });
 
+test('a diet named in one search holds for the alternatives too', () => {
+  const breaks = {
+    veg: (d: DishCard) => d.veg_type !== 'veg',
+    jain: (d: DishCard) => d.veg_type !== 'veg' || !d.jain_friendly,
+    eggetarian: (d: DishCard) => d.veg_type === 'nonveg',
+    vegan: (d: DishCard) => d.veg_type !== 'veg' || d.allergens.includes('dairy'),
+  };
+  let offered = 0;
+  for (const [diet, wrong] of Object.entries(breaks))
+    for (const dish of ['biryani', 'prawn curry', 'chicken roll', 'fish fry', 'cake', 'dosa'])
+      for (const query of [`${diet} ${dish}`, `${diet} ${dish} under 60`]) {
+        const { alternatives } = find({ city: 'Bengaluru' }, { query });
+        offered += alternatives.length;
+        assert.deepEqual(
+          alternatives.filter(wrong).map(d => d.name),
+          [],
+          query,
+        );
+      }
+  assert.ok(offered > 100, `${offered} dishes offered`);
+});
 test('alternatives stay close to what was asked', () => {
   const first = (profile: object, query: string) => find(profile, { query }).alternatives[0]!;
   const jain = first({ diet: 'jain', city: 'Bengaluru' }, 'masala dosa'),

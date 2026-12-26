@@ -113,7 +113,7 @@ export function normaliseAllergens(input: unknown): { allergens: Allergen[]; unv
  * Reads a diet the way people write it: "vegetarian", "vegan", "veg, dairy-free".
  * The menus don't record vegan. Vegetarian without dairy is the closest rule we can enforce, so every caller must use the allergens too.
  */
-export function readDiet(input: unknown): { diet?: Diet; allergens: Allergen[] } {
+export function readDiet(input: unknown): { diet?: Diet; vegan?: boolean; allergens: Allergen[] } {
   const allergens = new Set<Allergen>();
   const rest = ` ${key(input)} `
     .replace(
@@ -133,8 +133,9 @@ export function readDiet(input: unknown): { diet?: Diet; allergens: Allergen[] }
       'INVALID_INPUT',
       `diet must be one of: ${DIETS.join(', ')}, vegan. Allergies go in the list of allergens.`,
     );
-  if (rest === 'vegan') allergens.add('dairy');
-  return { diet, allergens: [...allergens] };
+  const vegan = rest === 'vegan';
+  if (vegan) allergens.add('dairy');
+  return { diet, vegan, allergens: [...allergens] };
 }
 
 export function normaliseCity(input: unknown): City {

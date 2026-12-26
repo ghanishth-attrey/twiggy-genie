@@ -1,10 +1,14 @@
-import { loadCart, rememberRules } from './cart.ts';
+import { type CartState, loadCart, rememberRules } from './cart.ts';
 import type { Ctx } from './context.ts';
 import { DomainError } from './errors.ts';
 import { distanceKm } from './eta.ts';
 import { orderHistory } from './orders.ts';
 import { problems } from './safety.ts';
 import { card, finishWord, type SearchInput, search } from './search.ts';
+
+/** The one restaurant the next dish can come from, once something is packed or friends are adding from it. */
+const cartFrom = (ctx: Ctx, cart: CartState) =>
+  cart.group ? ctx.catalogue.restaurant(cart.group.restaurantId) : cart.lines.length ? cart.restaurant : undefined;
 
 export async function findDishes(ctx: Ctx, userId: string, input: SearchInput) {
   const [cart, history] = await Promise.all([loadCart(ctx, ctx.db, userId), orderHistory(ctx, userId)]);
@@ -13,7 +17,7 @@ export async function findDishes(ctx: Ctx, userId: string, input: SearchInput) {
     spans: _spans,
     stated,
     ...result
-  } = search(ctx.catalogue, cart.profile, cart.extra, input, history);
+  } = search(ctx.catalogue, cart.profile, cart.extra, input, history, cartFrom(ctx, cart));
   await rememberRules(ctx, userId, { diet: input.orderDiet, allergens: stated });
   return result;
 }
@@ -27,7 +31,7 @@ export async function look(ctx: Ctx, userId: string, text: string) {
     typed = text.slice(0, 300),
     low = typed.trim().toLowerCase();
   const finished = finishWord(ctx.catalogue, typed),
-    r = search(ctx.catalogue, cart.profile, cart.extra, { query: finished, limit: 6 }, history);
+    r = search(ctx.catalogue, cart.profile, cart.extra, { query: finished, limit: 6 }, history, cartFrom(ctx, cart));
   const spans = r.spans.filter(s => s.start < typed.length).map(s => ({ ...s, end: Math.min(s.end, typed.length) }));
   const places =
     low.length < 3

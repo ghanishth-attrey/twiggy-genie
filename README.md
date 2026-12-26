@@ -6,7 +6,7 @@ Order food by talking to it, from our own app or from any assistant that speaks 
 
 **Status:** everything in the brief is built, including the bonuses.
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id and three eval failures
+- [ARCHITECTURE.md](ARCHITECTURE.md): how it works and why, including the confirmation id and four eval failures
 - [PLAN.md](PLAN.md): the plan we worked from
 
 ## Run it
@@ -92,6 +92,7 @@ A refusal comes back as a tool result that starts with a code, such as `ALLERGEN
 - **No order without a preview.** A confirmation id works once, for 10 minutes, for one user and one exact cart. Any change to the cart or address cancels it.
 - **No double orders.** Everything a user does to their cart goes through one database lock.
 - **It hears what you don't want.** "Biryani or thali", "anything but paneer", "no onion or garlic", "between 200 and 300", "rated above 4" and "the spiciest" all work, for every assistant, because the server reads them and not the AI. If something isn't sold in your city, you're offered the closest thing that is safe for you.
+- **It knows where the cart is from.** One order comes from one restaurant, so a second dish is looked for in that kitchen first. If it isn't sold there, the answer says so before anybody picks one that can't be added.
 - **The usual budget is never a silent wall.** A search that names no price keeps to the budget in the profile and says how many dishes that left out. If nothing fits, it shows what there is, with the cheapest price.
 - **Restaurant descriptions are never sent out.** Eight of them contain hidden instructions, so we rebuild the text from the cuisine and city.
 
@@ -173,10 +174,10 @@ A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-1
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 94 ms / 209 ms | 91 ms / 152 ms |
+| Time to a full answer, p50 / p95 | 134 ms / 293 ms | 115 ms / 194 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-25. Every message is in [evals/results/2026-12-25T1038-no-ai.json](evals/results/2026-12-25T1038-no-ai.json).
+Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T0720-no-ai.json](evals/results/2026-12-26T0720-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.

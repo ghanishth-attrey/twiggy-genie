@@ -85,6 +85,8 @@ test('MCP: old and new clients both see eight typed tools', async () => {
     assert.equal(tool.inputSchema.type, 'object');
     assert.equal(tool.outputSchema?.type, 'object');
     assert.ok(tool.description!.length > 40);
+    // MCP Inspector warns about a list of types, and some clients drop such a field.
+    assert.doesNotMatch(JSON.stringify(tool), /"type":\[/, `${tool.name} gives each field one type`);
   }
   assert.match(old.client.getInstructions() ?? '', /preview_order/);
 
@@ -165,7 +167,8 @@ test('MCP: loose arguments are understood and bad ones explained', async () => {
     {},
   ]) {
     const reply = await u.call('add_to_cart', args);
-    assert.ok(!reply.ok && /quantity|dish_id: This is missing/.test(reply.text), JSON.stringify(reply));
+    assert.ok(!reply.ok && reply.code === 'INVALID_INPUT', JSON.stringify(reply));
+    assert.match(reply.text, /quantity|dish_id: This is missing/);
   }
   const missing = await u.call('add_to_cart', { dish_id: "D9999' OR 1=1 --" });
   assert.ok(!missing.ok && missing.code === 'NOT_FOUND');
@@ -243,7 +246,7 @@ test('text the database cannot store is cleaned, never an error', async () => {
   for (const [tool, args, code] of [
     ['place_order', { confirmation_id: 'TWG\0' }, 'CONFIRMATION_INVALID'],
     ['track_order', { order_id: '\0\0ORD' }, 'NOT_FOUND'],
-    ['add_to_cart', { dish_id: '\0' }, 'UNKNOWN'],
+    ['add_to_cart', { dish_id: '\0' }, 'INVALID_INPUT'],
   ] as const) {
     const reply = await user.call(tool, args);
     assert.ok(!reply.ok && reply.code === code, `${tool}: ${JSON.stringify(reply)}`);

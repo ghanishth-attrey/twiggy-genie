@@ -121,7 +121,14 @@ test('vegan keeps its "no dairy", for Genie and for any other assistant', async 
   const [step] = (await say(u, 'a vegan dinner')).steps,
     found = [...step!.data.picks, ...step!.data.alternatives];
   assert.ok(found.length && found.every(d => d.veg_type === 'veg' && !d.allergens.includes('dairy')));
-  for (const args of [{ diet: 'vegan' }, { whole_order_diet: 'vegan' }, { diet: 'veg, dairy-free' }]) {
+  // Asking for something vegan is about one search. Being vegan, or free of dairy, is about the whole order.
+  for (const [args, rule] of [
+    [{ diet: 'vegan' }, false],
+    [{ query: 'something vegan' }, false],
+    [{ query: "I'm vegan" }, true],
+    [{ whole_order_diet: 'vegan' }, true],
+    [{ diet: 'veg, dairy-free' }, true],
+  ] as const) {
     const other = await user(),
       r = await other.must('search_restaurants', { ...args, limit: 20 }),
       all = r.restaurants.flatMap((x: any) => x.dishes);
@@ -129,10 +136,11 @@ test('vegan keeps its "no dairy", for Genie and for any other assistant', async 
       all.length > 10 && all.every((d: any) => d.veg_type === 'veg' && !d.allergens.includes('dairy')),
       JSON.stringify(args),
     );
-    assert.match(
-      JSON.stringify(await other.call('add_to_cart', { dish_id: paneer.id })),
-      /contains dairy/,
-      'and it holds for the rest of the order',
+    const added = await other.call('add_to_cart', { dish_id: paneer.id });
+    assert.equal(
+      !added.ok && /contains dairy/.test(added.text),
+      rule,
+      `${JSON.stringify(args)} as a rule for the order`,
     );
   }
 });
@@ -359,7 +367,7 @@ test('without AI, "cheaper" and "yes" are about what was just offered', async ()
   );
   const cheaper = await down(u, 'hmm, anything cheaper?'),
     [first, ...others] = shelf(cheaper).picks;
-  assert.match(cheaper.reply, /^Here is what fits/);
+  assert.ok(cheaper.reply.startsWith(`The cheapest is ${first.name}`), cheaper.reply);
   assert.match(first.name, /Paneer/, 'still about paneer');
   assert.ok(others.every((d: any) => d.price >= first.price));
   const yes = await down(u, 'ok do it');
@@ -408,6 +416,42 @@ test('a number is only a number of plates when it is one', () => {
     ['₹90 or less', undefined],
   ] as const)
     assert.equal(howMany(said), plates, said);
+});
+
+test('without AI, "one more", "and an idli" and "which is the cheapest" do what they say', async () => {
+  const u = await user({ diet: 'veg', city: 'Chennai' }),
+    plainly = (message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(u, message);
+    },
+    cart = async () => (await u.must('view_cart')).items.map((i: any) => [i.name.replace(/ \(.*/, ''), i.quantity]);
+  await plainly('get me 2 masala dosas');
+  assert.match((await plainly('yes, but add one more')).reply, /3 Masala Dosa.*Shall I place it/);
+  await plainly('do aur');
+  assert.deepEqual(await cart(), [['Masala Dosa', 5]]);
+  await plainly('and an idli sambar');
+  assert.deepEqual(await cart(), [
+    ['Masala Dosa', 5],
+    ['Idli Sambar', 1],
+  ]);
+  const away = await plainly('also a butter chicken');
+  assert.equal((await cart()).length, 2);
+  assert.match(away.reply, /doesn't have that|fits (?:your|a vegetarian) diet/);
+  assert.equal((await orders(u)).length, 0);
+
+  const other = await user(),
+    ask = (message: string) => {
+      ai.next(new DomainError('AI_BUSY', 'busy'));
+      return say(other, message);
+    };
+  const { picks } = await other.must('search_restaurants', { query: 'biryani', sort: 'cheapest' });
+  const told = await ask('which biryani is the cheapest?');
+  assert.ok(
+    told.reply.startsWith(`The cheapest is ${picks[0].name}`) && told.reply.includes(inr(picks[0].price)),
+    told.reply,
+  );
+  await ask('ok get me that');
+  assert.equal((await other.must('view_cart')).items[0].dish_id, picks[0].dish_id);
 });
 
 test('without AI, "bhej do" and "do you have" are not an order for two', async () => {
