@@ -22,6 +22,7 @@ import { consent, soundsHinglish, speaksHinglish } from './consent.ts';
 import type { Message, Model, ToolDefinition } from './model.ts';
 import { isCommand, notHere, type Offered, ordersByName, PROPOSES, plain, refusal } from './plain.ts';
 import { PROMPT, situation } from './prompt.ts';
+import { toYou } from './spoken.ts';
 
 /**
  * Genie is an ordinary MCP client that signs in to /mcp with the user's own token. It has no private way in.
@@ -303,8 +304,13 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             );
           }
         }
-        if (reply) messages.push({ role: 'user', content: message }, { role: 'assistant', content: reply });
+      } else if (answer && justOrdered(past.at(-1))) {
+        // A second, impatient yes, or "ok thanks". A model once answered it with "on its way" for food nobody had started to cook.
+        const result = await use('track_order', {});
+        speak(hinglish ? `${ORDER_IS_IN[1]}, ab kuch nahi karna.` : `${ORDER_IS_IN[0]}, there is nothing more to do.`);
+        if (result.ok) speak(toYou(result.data.message));
       }
+      if (reply) messages.push({ role: 'user', content: message }, { role: 'assistant', content: reply });
 
       /* ---------- everything else is conversation ---------- */
       if (!reply) {
@@ -652,6 +658,12 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
   };
 }
 export type Genie = ReturnType<typeof createGenie>;
+
+const ORDER_IS_IN = ['Your order is in', 'Aapka order ho chuka hai'] as const;
+const justOrdered = (last: { reply: string; steps: unknown } | undefined) =>
+  !!last &&
+  ((last.steps as Step[]).some(step => step.tool === 'place_order' && step.ok) ||
+    ORDER_IS_IN.some(words => last.reply.startsWith(words)));
 
 /** The dishes shown last, unless one was packed. Turns that only talked leave them there. */
 function onTheTable(past: { text: string; reply: string; steps: unknown }[]) {

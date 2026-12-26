@@ -278,6 +278,18 @@ test('a yes with anything attached is a change, not an order', async () => {
   assert.equal((await say(u, 'haan kar do')).done.ordered, true);
 });
 
+test('a second yes after the order is placed orders nothing, and is not told the food is on its way', async () => {
+  const u = await user();
+  await previewed(u);
+  assert.equal((await say(u, 'yes')).done.ordered, true);
+  for (const text of ['yes', 'yes place it', 'ok thanks']) {
+    const { reply, done } = await say(u, text); // the model has nothing queued, so asking it would fail
+    assert.match(reply, /^Your order is in, there is nothing more to do\. The order is placed/, text);
+    assert.ok(!done.ordered);
+  }
+  assert.equal((await orders(u)).length, 1);
+});
+
 test('a bare yes answers the last question asked, so it cannot order by accident', async () => {
   const u = await user(),
     { turn } = await previewed(u),
