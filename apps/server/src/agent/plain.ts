@@ -326,9 +326,12 @@ const which = (t: Talk, ask: string, hindi: string) =>
 async function howManyOfIt(t: Talk): Promise<Answer> {
   const { text, mine, target, u, use, say, checked } = t,
     more = u.unknown.length || u.words.some(w => !mine.some(i => tokens(i.name).includes(w))) ? null : MORE.exec(text),
-    fewer = Math.min(toNumber(FEWER.exec(text)?.[1]) ?? 0, (target?.quantity ?? 1) - 1),
+    fewer = toNumber(FEWER.exec(text)?.[1]) ?? 0,
     extra = mine.length ? (more?.[2] ? 1 : (toNumber(more?.[1]) ?? -fewer)) : undefined,
-    count = extra ? (target?.quantity ?? 0) + extra : toNumber(SET_COUNT.exec(text)?.slice(1).find(Boolean));
+    // None left counts as no number here: `takeOut` is next and does that.
+    count = extra
+      ? Math.max(0, (target?.quantity ?? 0) + extra)
+      : toNumber(SET_COUNT.exec(text)?.slice(1).find(Boolean));
   if (!count) return;
   if (!mine.length)
     return say('Of what? Your tiffin is empty, so tell me a dish first.', 'Kaunsi dish? Tiffin abhi khaali hai.');
@@ -345,7 +348,9 @@ const lost = ({ say }: Talk) =>
   );
 async function takeOut(t: Talk): Promise<Answer> {
   const { text, message, mine, target, cart, catalogue, u, use, say, checked } = t;
-  if (!mine.length || !REMOVE.test(text)) return;
+  // "One less" of a single idli leaves none.
+  const none = target && (toNumber(FEWER.exec(text)?.[1]) ?? 0) >= target.quantity;
+  if (!mine.length || !(none || REMOVE.test(text))) return;
   if (!target) return which(t, 'Which one should I take out', 'Kaunsa hataoon');
   // "Delete my account" is not about the only dish in the tiffin.
   if (u.unknown.length && !u.words.length) return lost(t);

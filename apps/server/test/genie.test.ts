@@ -509,6 +509,8 @@ test('without AI, questions that are not about a dish get an answer, and change 
   await say(u, 'make it three'); // needs no AI in the first place
   await plainly('ek kam kar do');
   assert.deepEqual(await cart(), [['Masala Dosa', 2]]);
+  await plainly('two less');
+  assert.deepEqual(await cart(), []);
 
   // No request for food may land there.
   const intents = JSON.parse(await readFile(new URL('../../../data/intents.json', import.meta.url), 'utf8')) as {
