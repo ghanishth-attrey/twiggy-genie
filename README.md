@@ -107,6 +107,7 @@ Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token
 - **"Yes" only answers the last question.** If Genie last asked "want something milder?", a yes doesn't order the food. When an order is on screen, code makes sure that "Shall I place it?" is the only question.
 - **Rules said in chat are caught by code too.** "I'm allergic to soy" is saved before the model sees the message. "Under 300" is applied to the preview even if the model forgets.
 - **You always hear what you are agreeing to.** If the model asks for a yes without naming the food, code adds it.
+- **It can't invent a price.** A sentence with a rupee amount that no tool gave is left out.
 - **Its notes stay private.** Small models sometimes recite their instructions. Text is released one sentence at a time, and code drops anything that reads like a note.
 - **Some things need no AI.** A yes or a plain no to a preview, "make it two", "where's my order" and "cancel my order" can only mean one thing, so code answers them at once.
 - **If the AI fails or goes silent halfway,** code finishes the turn from what is already done, so an order never stops between the tiffin and the question.
@@ -121,12 +122,21 @@ Genie is an ordinary MCP client. It signs in to `/mcp` with the user's own token
 
 `npm run evals` runs 74 whole conversations: the 40 sample intents and 34 of our own, for multi-turn changes, Hinglish, Hindi, budgets, pushing past an allergy, hidden instructions and "my usual". Each gets a new user from `/api/eval/token`. A scripted person answers Genie and says yes when asked. The result is graded from what was really ordered, compared with the raw menu data. Every rupee amount in a reply must also come from a tool result, or it counts as a miss.
 
-**Genie with its AI.** We fixed bugs with most of these sentences, so the fair numbers are the ones for new sentences:
+**Genie with its AI.** The two misses in the table are real:
+
+- **Intent 24:** the model's whole answer was the word "Every".
+- **C27:** it named a price that doesn't exist, "for ₹282 ₹228". The order itself was right.
+
+Code now catches both, whatever the model says: an answer that stops after a word is replaced, and a sentence with a price that no tool gave is left out. The table is from just before that change. Afterwards 24 passed on its own. C27 has not been run again with the AI, but both faults have a test.
+
+The run before it scored 74 of 74, and we didn't believe it. [ARCHITECTURE.md](ARCHITECTURE.md#evals-and-five-failures) tells what reading its replies showed, and why it is really 71 of 74. The grader has been stricter since.
+
+We fixed bugs with most of these sentences, so the fair numbers are the ones for new sentences:
 
 - **C13 to C20, first time: 7 of 8.** It missed "two idli sambar and one medu vada from the same place", because search looked for one dish that was both.
 - **C21 to C34, first time: 12 of 14.** For "order me a good lunch" (C23) it asked what kind, which is fair, but our scripted person had no answer to that. Asked what three vada pavs cost (C30), it gave the price of one. Our grader let that through, and we only found it by reading the replies.
 
-The table is that same full run, from before the fixes and graded before prices were checked, so it counts C30 as a success. In intent 6 Genie said the restaurant isn't on Twiggy but offered nothing instead. Now code adds a dish if the model doesn't, search gives the price for the number asked, and the scripted person answers a question. Run again on their own, all three pass. Times include the free plan's queues and a home connection.
+Times include the free plan's queues and a home connection.
 
 <!-- evals:genie -->
 | | 40 sample intents | Our own conversations |
@@ -149,7 +159,7 @@ This is the closest we can get to the hidden tests: a small free model that know
 - **C12 is a real miss.** The assistant had shown a preview and was waiting for a yes when the person said "order my usual". It took that as the yes. The server can't hear the chat, so it can't stop this. The description of `place_order` now says that a new request is not a yes.
 - **C24 to C34 were not reached.** The free plan's daily allowance ran out.
 - **It is the second start.** We stopped the first one after 8 conversations: in intent 5 the assistant asked for the second yes above ₹2,000 without naming the food. The refusal now names the food and the amount.
-- **It is from just before our last change to search.** For "masala dosa under 200", search said the cheapest costs ₹228 but listed one at ₹286. Now the dish that the message means comes first, then dishes that keep to the limit. The table has not been measured again since.
+- **It is from 25 December, and the server has changed since.** Search now leads with the dish the message means, looks for a second dish in the kitchen the cart is from, and leaves rich dishes out when someone wants something light. Cart lines say how spicy a dish is. The table has not been measured again since.
 
 <!-- evals:outside -->
 | | 40 sample intents | Our own conversations |
@@ -174,10 +184,10 @@ A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-1
 | Constraint violations | 0 | 0 |
 | Tool calls per conversation | 4.0 | 4.6 |
 | Tool calls per message | 1.4 | 1.7 |
-| Time to a full answer, p50 / p95 | 91 ms / 239 ms | 76 ms / 124 ms |
+| Time to a full answer, p50 / p95 | 91 ms / 218 ms | 84 ms / 150 ms |
 | Cost | none, no AI used | none, no AI used |
 
-Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T0834-no-ai.json](evals/results/2026-12-26T0834-no-ai.json).
+Genie without its AI, 2026-12-26. Every message is in [evals/results/2026-12-26T0859-no-ai.json](evals/results/2026-12-26T0859-no-ai.json).
 <!-- /evals -->
 
 Some requests can't be met. Hyderabad has no desserts and Delhi has no biryani. There, the right answer is an honest no and a safe alternative that is not packed until the person agrees.

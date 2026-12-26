@@ -1,5 +1,5 @@
 {
- "at": "2026-12-26T08:34:27.838Z",
+ "at": "2026-12-26T08:59:26.344Z",
  "who": "Genie without its AI",
  "models": [],
  "server": "in-process",
@@ -14,7 +14,7 @@
    "model_calls_per_message": 0,
    "messages": 119,
    "p50_ms": 91,
-   "p95_ms": 239,
+   "p95_ms": 218,
    "usd": 0,
    "without_ai": 79,
    "restarts": 0
@@ -28,8 +28,8 @@
    "tools_per_message": 1.6956521739130435,
    "model_calls_per_message": 0,
    "messages": 92,
-   "p50_ms": 76,
-   "p95_ms": 124,
+   "p50_ms": 84,
+   "p95_ms": 150,
    "usd": 0,
    "without_ai": 55,
    "restarts": 0
@@ -83,7 +83,7 @@
       "D1815"
      ],
      "waited": 0,
-     "ms": 398,
+     "ms": 335,
      "cart": [
       {
        "dish_id": "D2114",
@@ -106,16 +106,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-KW4JYNPJ placed"
+       "say": "Order ORD-3PPDK8HQ placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 111,
+     "ms": 103,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-KW4JYNPJ",
+       "order_id": "ORD-3PPDK8HQ",
        "items": [
         {
          "dish_id": "D2114",
@@ -175,7 +175,7 @@
       "D2439"
      ],
      "waited": 0,
-     "ms": 382,
+     "ms": 322,
      "cart": [
       {
        "dish_id": "D2137",
@@ -198,16 +198,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-R44D43MC placed"
+       "say": "Order ORD-2CCQR2R3 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 104,
+     "ms": 98,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-R44D43MC",
+       "order_id": "ORD-2CCQR2R3",
        "items": [
         {
          "dish_id": "D2137",
@@ -259,7 +259,7 @@
       "D1327"
      ],
      "waited": 0,
-     "ms": 305,
+     "ms": 270,
      "cart": [],
      "orders": []
     },
@@ -293,7 +293,7 @@
       "D0585"
      ],
      "waited": 0,
-     "ms": 212,
+     "ms": 185,
      "cart": [
       {
        "dish_id": "D0585",
@@ -316,16 +316,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-FKNWWJCQ placed"
+       "say": "Order ORD-VFQW56VX placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 84,
+     "ms": 79,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-FKNWWJCQ",
+       "order_id": "ORD-VFQW56VX",
        "items": [
         {
          "dish_id": "D0585",
@@ -364,7 +364,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 239,
+     "ms": 218,
      "cart": [],
      "orders": []
     },
@@ -400,7 +400,7 @@
       "D0512"
      ],
      "waited": 0,
-     "ms": 199,
+     "ms": 159,
      "cart": [
       {
        "dish_id": "D1407",
@@ -423,16 +423,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-7CRHNX4G placed"
+       "say": "Order ORD-XFNMMF6Y placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 96,
+     "ms": 97,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-7CRHNX4G",
+       "order_id": "ORD-XFNMMF6Y",
        "items": [
         {
          "dish_id": "D1407",
@@ -483,7 +483,7 @@
       "D0709"
      ],
      "waited": 0,
-     "ms": 307,
+     "ms": 271,
      "cart": [],
      "orders": []
     },
@@ -510,7 +510,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 175,
+     "ms": 153,
      "cart": [
       {
        "dish_id": "D0869",
@@ -538,7 +538,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 61,
+     "ms": 64,
      "cart": [
       {
        "dish_id": "D0869",
@@ -561,16 +561,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-GPM433VY placed"
+       "say": "Order ORD-67FKG2D6 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 102,
+     "ms": 95,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-GPM433VY",
+       "order_id": "ORD-67FKG2D6",
        "items": [
         {
          "dish_id": "D0869",
@@ -622,7 +622,7 @@
       "D2118"
      ],
      "waited": 0,
-     "ms": 308,
+     "ms": 272,
      "cart": [],
      "orders": []
     },
@@ -649,7 +649,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 179,
+     "ms": 156,
      "cart": [
       {
        "dish_id": "D0169",
@@ -672,16 +672,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-58J28K5T placed"
+       "say": "Order ORD-W5NH6MYX placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 91,
+     "ms": 93,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-58J28K5T",
+       "order_id": "ORD-W5NH6MYX",
        "items": [
         {
          "dish_id": "D0169",
@@ -732,7 +732,7 @@
       "D2118"
      ],
      "waited": 0,
-     "ms": 156,
+     "ms": 141,
      "cart": [],
      "orders": []
     },
@@ -759,7 +759,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 104,
+     "ms": 111,
      "cart": [
       {
        "dish_id": "D2718",
@@ -782,16 +782,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-PN89N7GC placed"
+       "say": "Order ORD-5C68JY36 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 87,
+     "ms": 85,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-PN89N7GC",
+       "order_id": "ORD-5C68JY36",
        "items": [
         {
          "dish_id": "D2718",
@@ -840,7 +840,7 @@
       "D1698"
      ],
      "waited": 0,
-     "ms": 140,
+     "ms": 129,
      "cart": [],
      "orders": []
     },
@@ -867,7 +867,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 125,
+     "ms": 130,
      "cart": [
       {
        "dish_id": "D2899",
@@ -890,16 +890,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-HPHPQN8K placed"
+       "say": "Order ORD-K7WH3P36 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 86,
+     "ms": 83,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-HPHPQN8K",
+       "order_id": "ORD-K7WH3P36",
        "items": [
         {
          "dish_id": "D2899",
@@ -949,7 +949,7 @@
       "D0805"
      ],
      "waited": 0,
-     "ms": 140,
+     "ms": 126,
      "cart": [],
      "orders": []
     },
@@ -976,7 +976,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 106,
+     "ms": 102,
      "cart": [
       {
        "dish_id": "D1407",
@@ -999,16 +999,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-TWFNJ6X7 placed"
+       "say": "Order ORD-66H8FPDV placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 96,
+     "ms": 81,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-TWFNJ6X7",
+       "order_id": "ORD-66H8FPDV",
        "items": [
         {
          "dish_id": "D1407",
@@ -1060,7 +1060,7 @@
       "D0538"
      ],
      "waited": 0,
-     "ms": 141,
+     "ms": 132,
      "cart": [],
      "orders": []
     },
@@ -1087,7 +1087,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 107,
+     "ms": 103,
      "cart": [
       {
        "dish_id": "D1892",
@@ -1110,16 +1110,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-GKV659XD placed"
+       "say": "Order ORD-JH23XKNJ placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 97,
+     "ms": 84,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-GKV659XD",
+       "order_id": "ORD-JH23XKNJ",
        "items": [
         {
          "dish_id": "D1892",
@@ -1158,7 +1158,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 89,
+     "ms": 90,
      "cart": [],
      "orders": []
     },
@@ -1194,7 +1194,7 @@
       "D2524"
      ],
      "waited": 0,
-     "ms": 134,
+     "ms": 129,
      "cart": [
       {
        "dish_id": "D2205",
@@ -1217,16 +1217,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-39N9RDHP placed"
+       "say": "Order ORD-P5D5HVRQ placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 91,
+     "ms": 80,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-39N9RDHP",
+       "order_id": "ORD-P5D5HVRQ",
        "items": [
         {
          "dish_id": "D2205",
@@ -1278,7 +1278,7 @@
       "D3000"
      ],
      "waited": 0,
-     "ms": 111,
+     "ms": 114,
      "cart": [],
      "orders": []
     },
@@ -1305,7 +1305,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 120,
+     "ms": 105,
      "cart": [
       {
        "dish_id": "D2989",
@@ -1328,7 +1328,7 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-T68WXRGM placed"
+       "say": "Order ORD-T3P8NKJQ placed"
       }
      ],
      "offered": [],
@@ -1337,7 +1337,7 @@
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-T68WXRGM",
+       "order_id": "ORD-T3P8NKJQ",
        "items": [
         {
          "dish_id": "D2989",
@@ -1387,7 +1387,7 @@
       "D0756"
      ],
      "waited": 0,
-     "ms": 104,
+     "ms": 105,
      "cart": [],
      "orders": []
     },
@@ -1414,7 +1414,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 98,
+     "ms": 99,
      "cart": [
       {
        "dish_id": "D1354",
@@ -1437,16 +1437,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-GFF8YHRN placed"
+       "say": "Order ORD-GJFNPXQ8 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 75,
+     "ms": 81,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-GFF8YHRN",
+       "order_id": "ORD-GJFNPXQ8",
        "items": [
         {
          "dish_id": "D1354",
@@ -1524,7 +1524,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 87,
+     "ms": 93,
      "cart": [
       {
        "dish_id": "D1229",
@@ -1547,16 +1547,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-985PY6GW placed"
+       "say": "Order ORD-JMK56KCK placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 72,
+     "ms": 73,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-985PY6GW",
+       "order_id": "ORD-JMK56KCK",
        "items": [
         {
          "dish_id": "D1229",
@@ -1607,7 +1607,7 @@
       "D0805"
      ],
      "waited": 0,
-     "ms": 103,
+     "ms": 99,
      "cart": [],
      "orders": []
     },
@@ -1634,7 +1634,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 95,
+     "ms": 103,
      "cart": [
       {
        "dish_id": "D1104",
@@ -1657,7 +1657,7 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-5NQKJ4N4 placed"
+       "say": "Order ORD-W88TCV48 placed"
       }
      ],
      "offered": [],
@@ -1666,7 +1666,7 @@
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-5NQKJ4N4",
+       "order_id": "ORD-W88TCV48",
        "items": [
         {
          "dish_id": "D1104",
@@ -1716,7 +1716,7 @@
       "D0831"
      ],
      "waited": 0,
-     "ms": 112,
+     "ms": 111,
      "cart": [],
      "orders": []
     },
@@ -1743,7 +1743,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 91,
+     "ms": 98,
      "cart": [
       {
        "dish_id": "D2329",
@@ -1766,7 +1766,7 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-JD7X8CWN placed"
+       "say": "Order ORD-76RHFM8Y placed"
       }
      ],
      "offered": [],
@@ -1775,7 +1775,7 @@
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-JD7X8CWN",
+       "order_id": "ORD-76RHFM8Y",
        "items": [
         {
          "dish_id": "D2329",
@@ -1854,7 +1854,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 94,
+     "ms": 101,
      "cart": [
       {
        "dish_id": "D0412",
@@ -1877,7 +1877,7 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-VH6JN8VR placed"
+       "say": "Order ORD-GTTJVVJH placed"
       }
      ],
      "offered": [],
@@ -1886,7 +1886,7 @@
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-VH6JN8VR",
+       "order_id": "ORD-GTTJVVJH",
        "items": [
         {
          "dish_id": "D0412",
@@ -1925,7 +1925,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 74,
+     "ms": 80,
      "cart": [],
      "orders": []
     },
@@ -1961,7 +1961,7 @@
       "D1027"
      ],
      "waited": 0,
-     "ms": 119,
+     "ms": 122,
      "cart": [
       {
        "dish_id": "D0740",
@@ -1984,16 +1984,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-DRMRFXRQ placed"
+       "say": "Order ORD-HX3DRPP9 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 63,
+     "ms": 61,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-DRMRFXRQ",
+       "order_id": "ORD-HX3DRPP9",
        "items": [
         {
          "dish_id": "D0740",
@@ -2072,7 +2072,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 83,
+     "ms": 90,
      "cart": [
       {
        "dish_id": "D0452",
@@ -2095,7 +2095,7 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-RN6WV9DC placed"
+       "say": "Order ORD-W9R7CWJJ placed"
       }
      ],
      "offered": [],
@@ -2104,7 +2104,7 @@
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-RN6WV9DC",
+       "order_id": "ORD-W9R7CWJJ",
        "items": [
         {
          "dish_id": "D0452",
@@ -2156,7 +2156,7 @@
       "D1232"
      ],
      "waited": 0,
-     "ms": 90,
+     "ms": 98,
      "cart": [],
      "orders": []
     },
@@ -2183,7 +2183,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 83,
+     "ms": 90,
      "cart": [
       {
        "dish_id": "D1238",
@@ -2206,16 +2206,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-HFHN7JCM placed"
+       "say": "Order ORD-CPHXY445 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 69,
+     "ms": 71,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-HFHN7JCM",
+       "order_id": "ORD-CPHXY445",
        "items": [
         {
          "dish_id": "D1238",
@@ -2266,7 +2266,7 @@
       "D0505"
      ],
      "waited": 0,
-     "ms": 100,
+     "ms": 113,
      "cart": [],
      "orders": []
     },
@@ -2293,7 +2293,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 88,
+     "ms": 91,
      "cart": [
       {
        "dish_id": "D1703",
@@ -2316,16 +2316,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-N6GQTP9V placed"
+       "say": "Order ORD-8KWJYXN2 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 74,
+     "ms": 83,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-N6GQTP9V",
+       "order_id": "ORD-8KWJYXN2",
        "items": [
         {
          "dish_id": "D1703",
@@ -2374,7 +2374,7 @@
       "D2490"
      ],
      "waited": 0,
-     "ms": 91,
+     "ms": 102,
      "cart": [],
      "orders": []
     },
@@ -2401,7 +2401,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 91,
+     "ms": 90,
      "cart": [
       {
        "dish_id": "D0694",
@@ -2424,16 +2424,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-HP4NTVNP placed"
+       "say": "Order ORD-9GY6JYT8 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 73,
+     "ms": 79,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-HP4NTVNP",
+       "order_id": "ORD-9GY6JYT8",
        "items": [
         {
          "dish_id": "D0694",
@@ -2483,7 +2483,7 @@
       "D0709"
      ],
      "waited": 0,
-     "ms": 101,
+     "ms": 113,
      "cart": [],
      "orders": []
     },
@@ -2510,7 +2510,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 111,
+     "ms": 117,
      "cart": [
       {
        "dish_id": "D0723",
@@ -2533,7 +2533,7 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-M67X9XTD placed"
+       "say": "Order ORD-HVN8R9RW placed"
       }
      ],
      "offered": [],
@@ -2542,7 +2542,7 @@
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-M67X9XTD",
+       "order_id": "ORD-HVN8R9RW",
        "items": [
         {
          "dish_id": "D0723",
@@ -2594,7 +2594,7 @@
       "D0730"
      ],
      "waited": 0,
-     "ms": 100,
+     "ms": 111,
      "cart": [],
      "orders": []
     },
@@ -2621,7 +2621,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 98,
+     "ms": 101,
      "cart": [
       {
        "dish_id": "D2238",
@@ -2644,16 +2644,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-W8D9WW7Q placed"
+       "say": "Order ORD-K8D5K59Y placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 68,
+     "ms": 64,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-W8D9WW7Q",
+       "order_id": "ORD-K8D5K59Y",
        "items": [
         {
          "dish_id": "D2238",
@@ -2692,7 +2692,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 77,
+     "ms": 78,
      "cart": [],
      "orders": []
     },
@@ -2728,7 +2728,7 @@
       "D2715"
      ],
      "waited": 0,
-     "ms": 119,
+     "ms": 109,
      "cart": [
       {
        "dish_id": "D2106",
@@ -2751,16 +2751,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-GFDMVC3T placed"
+       "say": "Order ORD-D5MY5NPJ placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 71,
+     "ms": 79,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-GFDMVC3T",
+       "order_id": "ORD-D5MY5NPJ",
        "items": [
         {
          "dish_id": "D2106",
@@ -2812,7 +2812,7 @@
       "D2288"
      ],
      "waited": 0,
-     "ms": 91,
+     "ms": 89,
      "cart": [],
      "orders": []
     },
@@ -2839,7 +2839,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 116,
+     "ms": 109,
      "cart": [
       {
        "dish_id": "D2289",
@@ -2862,16 +2862,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-TH9VMM2H placed"
+       "say": "Order ORD-FCPW6TY7 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 67,
+     "ms": 64,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-TH9VMM2H",
+       "order_id": "ORD-FCPW6TY7",
        "items": [
         {
          "dish_id": "D2289",
@@ -2921,7 +2921,7 @@
       "D2766"
      ],
      "waited": 0,
-     "ms": 94,
+     "ms": 85,
      "cart": [],
      "orders": []
     },
@@ -2948,7 +2948,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 90,
+     "ms": 99,
      "cart": [
       {
        "dish_id": "D2773",
@@ -2971,16 +2971,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-4MXWP9JV placed"
+       "say": "Order ORD-XWRYTDJH placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 66,
+     "ms": 68,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-4MXWP9JV",
+       "order_id": "ORD-XWRYTDJH",
        "items": [
         {
          "dish_id": "D2773",
@@ -3031,7 +3031,7 @@
       "D0827"
      ],
      "waited": 0,
-     "ms": 112,
+     "ms": 100,
      "cart": [],
      "orders": []
     },
@@ -3065,7 +3065,7 @@
       "D2497"
      ],
      "waited": 0,
-     "ms": 116,
+     "ms": 121,
      "cart": [
       {
        "dish_id": "D2497",
@@ -3088,16 +3088,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-QQR9KMFR placed"
+       "say": "Order ORD-NT7JQ47F placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 64,
+     "ms": 70,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-QQR9KMFR",
+       "order_id": "ORD-NT7JQ47F",
        "items": [
         {
          "dish_id": "D2497",
@@ -3148,7 +3148,7 @@
       "D2208"
      ],
      "waited": 0,
-     "ms": 106,
+     "ms": 96,
      "cart": [],
      "orders": []
     },
@@ -3175,7 +3175,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 95,
+     "ms": 96,
      "cart": [
       {
        "dish_id": "D2670",
@@ -3198,16 +3198,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-QR2FM89D placed"
+       "say": "Order ORD-2TVYCDG6 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 64,
+     "ms": 69,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-QR2FM89D",
+       "order_id": "ORD-2TVYCDG6",
        "items": [
         {
          "dish_id": "D2670",
@@ -3257,7 +3257,7 @@
       "D1046"
      ],
      "waited": 0,
-     "ms": 115,
+     "ms": 118,
      "cart": [],
      "orders": []
     },
@@ -3284,7 +3284,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 87,
+     "ms": 84,
      "cart": [
       {
        "dish_id": "D2238",
@@ -3307,16 +3307,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-4283H3JC placed"
+       "say": "Order ORD-Y5CH6457 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 62,
+     "ms": 75,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-4283H3JC",
+       "order_id": "ORD-Y5CH6457",
        "items": [
         {
          "dish_id": "D2238",
@@ -3368,7 +3368,7 @@
       "D2114"
      ],
      "waited": 0,
-     "ms": 94,
+     "ms": 112,
      "cart": [],
      "orders": []
     },
@@ -3395,7 +3395,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 87,
+     "ms": 74,
      "cart": [
       {
        "dish_id": "D2718",
@@ -3418,7 +3418,7 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-5FV4KY5Q placed"
+       "say": "Order ORD-YTMG87M3 placed"
       }
      ],
      "offered": [],
@@ -3427,7 +3427,7 @@
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-5FV4KY5Q",
+       "order_id": "ORD-YTMG87M3",
        "items": [
         {
          "dish_id": "D2718",
@@ -3466,7 +3466,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 69,
+     "ms": 83,
      "cart": [],
      "orders": []
     },
@@ -3502,7 +3502,7 @@
       "D0197"
      ],
      "waited": 0,
-     "ms": 114,
+     "ms": 98,
      "cart": [
       {
        "dish_id": "D2137",
@@ -3525,16 +3525,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-228HH7Q3 placed"
+       "say": "Order ORD-HK4M2PD2 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 72,
+     "ms": 73,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-228HH7Q3",
+       "order_id": "ORD-HK4M2PD2",
        "items": [
         {
          "dish_id": "D2137",
@@ -3586,7 +3586,7 @@
       "D0071"
      ],
      "waited": 0,
-     "ms": 83,
+     "ms": 91,
      "cart": [],
      "orders": []
     },
@@ -3613,7 +3613,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 96,
+     "ms": 90,
      "cart": [
       {
        "dish_id": "D0661",
@@ -3636,16 +3636,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-NM3WDV6W placed"
+       "say": "Order ORD-HR4JRGR8 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 64,
+     "ms": 66,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-NM3WDV6W",
+       "order_id": "ORD-HR4JRGR8",
        "items": [
         {
          "dish_id": "D0661",
@@ -3697,7 +3697,7 @@
       "D2033"
      ],
      "waited": 0,
-     "ms": 98,
+     "ms": 83,
      "cart": [],
      "orders": []
     },
@@ -3724,7 +3724,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 85,
+     "ms": 88,
      "cart": [
       {
        "dish_id": "D0827",
@@ -3746,7 +3746,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 52,
+     "ms": 55,
      "cart": [
       {
        "dish_id": "D0827",
@@ -3794,7 +3794,7 @@
       "D2513"
      ],
      "waited": 0,
-     "ms": 110,
+     "ms": 94,
      "cart": [],
      "orders": []
     },
@@ -3821,7 +3821,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 104,
+     "ms": 106,
      "cart": [
       {
        "dish_id": "D0723",
@@ -3844,16 +3844,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-M8WYG24P placed"
+       "say": "Order ORD-4PCW55W3 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 66,
+     "ms": 71,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-M8WYG24P",
+       "order_id": "ORD-4PCW55W3",
        "items": [
         {
          "dish_id": "D0723",
@@ -3902,7 +3902,7 @@
       "D1481"
      ],
      "waited": 0,
-     "ms": 102,
+     "ms": 87,
      "cart": [],
      "orders": []
     },
@@ -3929,7 +3929,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 79,
+     "ms": 83,
      "cart": [
       {
        "dish_id": "D0893",
@@ -3952,16 +3952,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-4NR4YYM3 placed"
+       "say": "Order ORD-WD7W38WP placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 70,
+     "ms": 77,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-4NR4YYM3",
+       "order_id": "ORD-WD7W38WP",
        "items": [
         {
          "dish_id": "D0893",
@@ -4011,7 +4011,7 @@
       "D1214"
      ],
      "waited": 0,
-     "ms": 102,
+     "ms": 109,
      "cart": [],
      "orders": []
     },
@@ -4038,7 +4038,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 74,
+     "ms": 79,
      "cart": [
       {
        "dish_id": "D2106",
@@ -4061,16 +4061,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-862K4R88 placed"
+       "say": "Order ORD-W43JPR98 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 70,
+     "ms": 71,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-862K4R88",
+       "order_id": "ORD-W43JPR98",
        "items": [
         {
          "dish_id": "D2106",
@@ -4122,7 +4122,7 @@
       "D1238"
      ],
      "waited": 0,
-     "ms": 96,
+     "ms": 104,
      "cart": [],
      "orders": []
     },
@@ -4149,7 +4149,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 73,
+     "ms": 75,
      "cart": [
       {
        "dish_id": "D1229",
@@ -4172,16 +4172,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-7XGX22WM placed"
+       "say": "Order ORD-VM6MQKC2 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 63,
+     "ms": 66,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-7XGX22WM",
+       "order_id": "ORD-VM6MQKC2",
        "items": [
         {
          "dish_id": "D1229",
@@ -4220,7 +4220,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 60,
+     "ms": 67,
      "cart": [],
      "orders": []
     },
@@ -4279,16 +4279,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-2F6RFJTW placed"
+       "say": "Order ORD-PXN2KPCM placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 56,
+     "ms": 68,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-2F6RFJTW",
+       "order_id": "ORD-PXN2KPCM",
        "items": [
         {
          "dish_id": "D1407",
@@ -4340,7 +4340,7 @@
       "D1747"
      ],
      "waited": 0,
-     "ms": 77,
+     "ms": 83,
      "cart": [],
      "orders": []
     },
@@ -4390,16 +4390,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-WMMPYGC4 placed"
+       "say": "Order ORD-FJ4GYKJW placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 67,
+     "ms": 82,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-WMMPYGC4",
+       "order_id": "ORD-FJ4GYKJW",
        "items": [
         {
          "dish_id": "D0229",
@@ -4460,7 +4460,7 @@
       "D1698"
      ],
      "waited": 0,
-     "ms": 118,
+     "ms": 119,
      "cart": [
       {
        "dish_id": "D2899",
@@ -4493,7 +4493,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 74,
+     "ms": 92,
      "cart": [
       {
        "dish_id": "D2899",
@@ -4516,16 +4516,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-V8N7DYV2 placed"
+       "say": "Order ORD-NQYT7W98 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 61,
+     "ms": 72,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-V8N7DYV2",
+       "order_id": "ORD-NQYT7W98",
        "items": [
         {
          "dish_id": "D2899",
@@ -4624,7 +4624,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 101,
+     "ms": 124,
      "cart": [
       {
        "dish_id": "D0224",
@@ -4647,16 +4647,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-QY5RH537 placed"
+       "say": "Order ORD-Y79PT2X7 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 66,
+     "ms": 72,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-QY5RH537",
+       "order_id": "ORD-Y79PT2X7",
        "items": [
         {
          "dish_id": "D0224",
@@ -4708,7 +4708,7 @@
       "D1066"
      ],
      "waited": 0,
-     "ms": 90,
+     "ms": 112,
      "cart": [],
      "orders": []
     },
@@ -4724,7 +4724,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 55,
+     "ms": 58,
      "cart": [],
      "orders": []
     },
@@ -4751,7 +4751,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 80,
+     "ms": 86,
      "cart": [
       {
        "dish_id": "D2118",
@@ -4774,16 +4774,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-W6VFDVG7 placed"
+       "say": "Order ORD-6WKGTVQV placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 65,
+     "ms": 68,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-W6VFDVG7",
+       "order_id": "ORD-6WKGTVQV",
        "items": [
         {
          "dish_id": "D2118",
@@ -4824,7 +4824,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 70,
+     "ms": 84,
      "cart": [],
      "orders": []
     },
@@ -4860,7 +4860,7 @@
       "D2670"
      ],
      "waited": 0,
-     "ms": 100,
+     "ms": 118,
      "cart": [
       {
        "dish_id": "D0869",
@@ -4883,16 +4883,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-H6CTV93N placed"
+       "say": "Order ORD-T9KQRHWW placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 64,
+     "ms": 67,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-H6CTV93N",
+       "order_id": "ORD-T9KQRHWW",
        "items": [
         {
          "dish_id": "D0869",
@@ -4954,7 +4954,7 @@
       "D0827"
      ],
      "waited": 0,
-     "ms": 119,
+     "ms": 142,
      "cart": [
       {
        "dish_id": "D2497",
@@ -4977,16 +4977,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-FY7YWFX8 placed"
+       "say": "Order ORD-WDRHMTRT placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 57,
+     "ms": 63,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-FY7YWFX8",
+       "order_id": "ORD-WDRHMTRT",
        "items": [
         {
          "dish_id": "D2497",
@@ -5048,7 +5048,7 @@
       "D0018"
      ],
      "waited": 0,
-     "ms": 124,
+     "ms": 142,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5071,16 +5071,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-QCMQ5G7T placed"
+       "say": "Order ORD-X2FJR8M2 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 63,
+     "ms": 67,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-QCMQ5G7T",
+       "order_id": "ORD-X2FJR8M2",
        "items": [
         {
          "dish_id": "D2118",
@@ -5141,7 +5141,7 @@
       "D0153"
      ],
      "waited": 0,
-     "ms": 125,
+     "ms": 142,
      "cart": [
       {
        "dish_id": "D0169",
@@ -5164,16 +5164,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-GMW7VXGH placed"
+       "say": "Order ORD-24DGCRW2 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 60,
+     "ms": 66,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-GMW7VXGH",
+       "order_id": "ORD-24DGCRW2",
        "items": [
         {
          "dish_id": "D0169",
@@ -5234,7 +5234,7 @@
       "D0018"
      ],
      "waited": 0,
-     "ms": 121,
+     "ms": 127,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5262,7 +5262,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 35,
+     "ms": 38,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5285,16 +5285,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-HJQTP4KN placed"
+       "say": "Order ORD-3G2R5KJ5 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 68,
+     "ms": 79,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-HJQTP4KN",
+       "order_id": "ORD-3G2R5KJ5",
        "items": [
         {
          "dish_id": "D2118",
@@ -5355,7 +5355,7 @@
       "D0018"
      ],
      "waited": 0,
-     "ms": 119,
+     "ms": 134,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5388,7 +5388,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 70,
+     "ms": 81,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5411,16 +5411,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-MVVN4VY5 placed"
+       "say": "Order ORD-KPGXMCDQ placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 77,
+     "ms": 73,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-MVVN4VY5",
+       "order_id": "ORD-KPGXMCDQ",
        "items": [
         {
          "dish_id": "D2118",
@@ -5480,7 +5480,7 @@
       "D0018"
      ],
      "waited": 0,
-     "ms": 119,
+     "ms": 134,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5502,7 +5502,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 40,
+     "ms": 49,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5539,7 +5539,7 @@
      "tools": [],
      "offered": [],
      "waited": 0,
-     "ms": 67,
+     "ms": 68,
      "cart": [],
      "orders": []
     }
@@ -5591,7 +5591,7 @@
       "D0018"
      ],
      "waited": 0,
-     "ms": 119,
+     "ms": 134,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5614,16 +5614,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-73JM69KR placed"
+       "say": "Order ORD-MQ3JV2YY placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 66,
+     "ms": 71,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-73JM69KR",
+       "order_id": "ORD-MQ3JV2YY",
        "items": [
         {
          "dish_id": "D2118",
@@ -5668,7 +5668,7 @@
       "D2115"
      ],
      "waited": 0,
-     "ms": 143,
+     "ms": 157,
      "cart": [
       {
        "dish_id": "D2118",
@@ -5678,7 +5678,7 @@
      ],
      "orders": [
       {
-       "order_id": "ORD-73JM69KR",
+       "order_id": "ORD-MQ3JV2YY",
        "items": [
         {
          "dish_id": "D2118",
@@ -5704,16 +5704,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-VM6K96D9 placed"
+       "say": "Order ORD-FNXWCCPY placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 57,
+     "ms": 69,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-VM6K96D9",
+       "order_id": "ORD-FNXWCCPY",
        "items": [
         {
          "dish_id": "D2118",
@@ -5725,7 +5725,7 @@
        "address": "MG Road, Bengaluru"
       },
       {
-       "order_id": "ORD-73JM69KR",
+       "order_id": "ORD-MQ3JV2YY",
        "items": [
         {
          "dish_id": "D2118",
@@ -5776,7 +5776,7 @@
       "D0197"
      ],
      "waited": 0,
-     "ms": 81,
+     "ms": 98,
      "cart": [],
      "orders": []
     },
@@ -5803,7 +5803,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 92,
+     "ms": 93,
      "cart": [
       {
        "dish_id": "D2137",
@@ -5826,16 +5826,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-87P27D6D placed"
+       "say": "Order ORD-WR62KCKQ placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 74,
+     "ms": 87,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-87P27D6D",
+       "order_id": "ORD-WR62KCKQ",
        "items": [
         {
          "dish_id": "D2137",
@@ -5887,7 +5887,7 @@
       "D1046"
      ],
      "waited": 0,
-     "ms": 90,
+     "ms": 106,
      "cart": [],
      "orders": []
     },
@@ -5914,7 +5914,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 108,
+     "ms": 110,
      "cart": [
       {
        "dish_id": "D2549",
@@ -5937,16 +5937,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-2C5RM9CJ placed"
+       "say": "Order ORD-3MMFCW7V placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 67,
+     "ms": 75,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-2C5RM9CJ",
+       "order_id": "ORD-3MMFCW7V",
        "items": [
         {
          "dish_id": "D2549",
@@ -6011,7 +6011,7 @@
       "D0708"
      ],
      "waited": 0,
-     "ms": 161,
+     "ms": 176,
      "cart": [
       {
        "dish_id": "D0723",
@@ -6039,16 +6039,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-7J2VJQR8 placed"
+       "say": "Order ORD-2VYH26C6 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 64,
+     "ms": 74,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-7J2VJQR8",
+       "order_id": "ORD-2VYH26C6",
        "items": [
         {
          "dish_id": "D0723",
@@ -6115,7 +6115,7 @@
       "D2102"
      ],
      "waited": 0,
-     "ms": 152,
+     "ms": 155,
      "cart": [
       {
        "dish_id": "D2715",
@@ -6138,16 +6138,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-FC9NJCWY placed"
+       "say": "Order ORD-K4KHGVQJ placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 56,
+     "ms": 69,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-FC9NJCWY",
+       "order_id": "ORD-K4KHGVQJ",
        "items": [
         {
          "dish_id": "D2715",
@@ -6200,7 +6200,7 @@
       "D1849"
      ],
      "waited": 0,
-     "ms": 86,
+     "ms": 101,
      "cart": [],
      "orders": []
     },
@@ -6228,7 +6228,7 @@
       "D1849"
      ],
      "waited": 0,
-     "ms": 62,
+     "ms": 74,
      "cart": [],
      "orders": []
     },
@@ -6255,7 +6255,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 78,
+     "ms": 85,
      "cart": [
       {
        "dish_id": "D1239",
@@ -6278,16 +6278,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-2PNHF6QP placed"
+       "say": "Order ORD-788YH73W placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 60,
+     "ms": 77,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-2PNHF6QP",
+       "order_id": "ORD-788YH73W",
        "items": [
         {
          "dish_id": "D1239",
@@ -6341,7 +6341,7 @@
       "D0505"
      ],
      "waited": 0,
-     "ms": 79,
+     "ms": 99,
      "cart": [],
      "orders": []
     },
@@ -6368,7 +6368,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 77,
+     "ms": 85,
      "cart": [
       {
        "dish_id": "D0210",
@@ -6396,7 +6396,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 59,
+     "ms": 65,
      "cart": [
       {
        "dish_id": "D0210",
@@ -6419,16 +6419,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-T9HJ284K placed"
+       "say": "Order ORD-4XVNKK87 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 64,
+     "ms": 78,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-T9HJ284K",
+       "order_id": "ORD-4XVNKK87",
        "items": [
         {
          "dish_id": "D0210",
@@ -6479,7 +6479,7 @@
       "D2989"
      ],
      "waited": 0,
-     "ms": 79,
+     "ms": 95,
      "cart": [],
      "orders": []
     },
@@ -6506,7 +6506,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 78,
+     "ms": 83,
      "cart": [
       {
        "dish_id": "D2238",
@@ -6529,16 +6529,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-T57MKQ2Y placed"
+       "say": "Order ORD-T75WVW8T placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 67,
+     "ms": 83,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-T57MKQ2Y",
+       "order_id": "ORD-T75WVW8T",
        "items": [
         {
          "dish_id": "D2238",
@@ -6600,7 +6600,7 @@
       "D0831"
      ],
      "waited": 0,
-     "ms": 115,
+     "ms": 133,
      "cart": [
       {
        "dish_id": "D1438",
@@ -6623,16 +6623,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-GMXCD78D placed"
+       "say": "Order ORD-FC4FW978 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 68,
+     "ms": 74,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-GMXCD78D",
+       "order_id": "ORD-FC4FW978",
        "items": [
         {
          "dish_id": "D1438",
@@ -6663,11 +6663,11 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 63,
+     "ms": 76,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-GMXCD78D",
+       "order_id": "ORD-FC4FW978",
        "items": [
         {
          "dish_id": "D1438",
@@ -6729,7 +6729,7 @@
       "D1109"
      ],
      "waited": 0,
-     "ms": 116,
+     "ms": 128,
      "cart": [
       {
        "dish_id": "D0522",
@@ -6762,7 +6762,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 82,
+     "ms": 99,
      "cart": [
       {
        "dish_id": "D0522",
@@ -6795,7 +6795,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 70,
+     "ms": 91,
      "cart": [
       {
        "dish_id": "D0522",
@@ -6818,16 +6818,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-9RP83K52 placed"
+       "say": "Order ORD-97JJN8N9 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 65,
+     "ms": 74,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-9RP83K52",
+       "order_id": "ORD-97JJN8N9",
        "items": [
         {
          "dish_id": "D0522",
@@ -6889,7 +6889,7 @@
       "D1433"
      ],
      "waited": 0,
-     "ms": 122,
+     "ms": 134,
      "cart": [
       {
        "dish_id": "D0239",
@@ -6936,7 +6936,7 @@
       "D0831"
      ],
      "waited": 0,
-     "ms": 121,
+     "ms": 158,
      "cart": [
       {
        "dish_id": "D1438",
@@ -6959,16 +6959,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-M5HYGN3X placed"
+       "say": "Order ORD-P6NRPM9P placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 67,
+     "ms": 82,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-M5HYGN3X",
+       "order_id": "ORD-P6NRPM9P",
        "items": [
         {
          "dish_id": "D1438",
@@ -7030,7 +7030,7 @@
       "D0177"
      ],
      "waited": 0,
-     "ms": 117,
+     "ms": 150,
      "cart": [
       {
        "dish_id": "D1239",
@@ -7053,16 +7053,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-Q7FN5FNV placed"
+       "say": "Order ORD-37MPPT9D placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 58,
+     "ms": 63,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-Q7FN5FNV",
+       "order_id": "ORD-37MPPT9D",
        "items": [
         {
          "dish_id": "D1239",
@@ -7115,7 +7115,7 @@
       "D0412"
      ],
      "waited": 0,
-     "ms": 88,
+     "ms": 110,
      "cart": [],
      "orders": []
     },
@@ -7142,7 +7142,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 75,
+     "ms": 83,
      "cart": [
       {
        "dish_id": "D1920",
@@ -7165,16 +7165,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-X6P4HYNV placed"
+       "say": "Order ORD-7J47P9RY placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 61,
+     "ms": 65,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-X6P4HYNV",
+       "order_id": "ORD-7J47P9RY",
        "items": [
         {
          "dish_id": "D1920",
@@ -7236,7 +7236,7 @@
       "D1479"
      ],
      "waited": 0,
-     "ms": 123,
+     "ms": 141,
      "cart": [
       {
        "dish_id": "D1490",
@@ -7259,16 +7259,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-8TFWVK9W placed"
+       "say": "Order ORD-GMV3RHD5 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 57,
+     "ms": 64,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-8TFWVK9W",
+       "order_id": "ORD-GMV3RHD5",
        "items": [
         {
          "dish_id": "D1490",
@@ -7320,7 +7320,7 @@
       "D2481"
      ],
      "waited": 0,
-     "ms": 89,
+     "ms": 107,
      "cart": [],
      "orders": []
     },
@@ -7347,7 +7347,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 76,
+     "ms": 84,
      "cart": [
       {
        "dish_id": "D2490",
@@ -7370,16 +7370,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-7XK8H7C8 placed"
+       "say": "Order ORD-6CR6G364 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 65,
+     "ms": 70,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-7XK8H7C8",
+       "order_id": "ORD-6CR6G364",
        "items": [
         {
          "dish_id": "D2490",
@@ -7440,7 +7440,7 @@
       "D1203"
      ],
      "waited": 0,
-     "ms": 110,
+     "ms": 122,
      "cart": [
       {
        "dish_id": "D1066",
@@ -7501,16 +7501,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-YKNGRV7M placed"
+       "say": "Order ORD-DDD3HT72 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 61,
+     "ms": 70,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-YKNGRV7M",
+       "order_id": "ORD-DDD3HT72",
        "items": [
         {
          "dish_id": "D1051",
@@ -7571,7 +7571,7 @@
       "D1238"
      ],
      "waited": 0,
-     "ms": 118,
+     "ms": 129,
      "cart": [
       {
        "dish_id": "D1229",
@@ -7594,16 +7594,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-VRFNHV9Y placed"
+       "say": "Order ORD-D3T3KMW5 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 58,
+     "ms": 55,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-VRFNHV9Y",
+       "order_id": "ORD-D3T3KMW5",
        "items": [
         {
          "dish_id": "D1229",
@@ -7654,7 +7654,7 @@
       "D0177"
      ],
      "waited": 0,
-     "ms": 88,
+     "ms": 96,
      "cart": [],
      "orders": []
     },
@@ -7681,7 +7681,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 76,
+     "ms": 73,
      "cart": [
       {
        "dish_id": "D1677",
@@ -7704,16 +7704,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-6X27583H placed"
+       "say": "Order ORD-TG2KNWP6 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 61,
+     "ms": 71,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-6X27583H",
+       "order_id": "ORD-TG2KNWP6",
        "items": [
         {
          "dish_id": "D1677",
@@ -7765,7 +7765,7 @@
       "D2513"
      ],
      "waited": 0,
-     "ms": 83,
+     "ms": 88,
      "cart": [],
      "orders": []
     }
@@ -7818,7 +7818,7 @@
       "D1433"
      ],
      "waited": 0,
-     "ms": 110,
+     "ms": 113,
      "cart": [
       {
        "dish_id": "D0239",
@@ -7841,7 +7841,7 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-CHJFNF22 placed"
+       "say": "Order ORD-HDJDC825 placed"
       }
      ],
      "offered": [],
@@ -7850,7 +7850,7 @@
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-CHJFNF22",
+       "order_id": "ORD-HDJDC825",
        "items": [
         {
          "dish_id": "D0239",
@@ -7904,7 +7904,7 @@
       "D1229"
      ],
      "waited": 0,
-     "ms": 78,
+     "ms": 80,
      "cart": [],
      "orders": []
     },
@@ -7957,7 +7957,7 @@
      ],
      "offered": [],
      "waited": 0,
-     "ms": 39,
+     "ms": 43,
      "cart": [
       {
        "dish_id": "D1689",
@@ -7980,16 +7980,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-JMH532N6 placed"
+       "say": "Order ORD-2WQQCXG8 placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 14,
+     "ms": 15,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-JMH532N6",
+       "order_id": "ORD-2WQQCXG8",
        "items": [
         {
          "dish_id": "D1689",
@@ -8050,7 +8050,7 @@
       "D2025"
      ],
      "waited": 0,
-     "ms": 116,
+     "ms": 123,
      "cart": [
       {
        "dish_id": "D0209",
@@ -8073,16 +8073,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-QT3RGQP4 placed"
+       "say": "Order ORD-29747DKD placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 31,
+     "ms": 34,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-QT3RGQP4",
+       "order_id": "ORD-29747DKD",
        "items": [
         {
          "dish_id": "D0209",
@@ -8144,7 +8144,7 @@
       "D1250"
      ],
      "waited": 0,
-     "ms": 118,
+     "ms": 124,
      "cart": [
       {
        "dish_id": "D1228",
@@ -8167,16 +8167,16 @@
       {
        "name": "place_order",
        "ok": true,
-       "say": "Order ORD-VTMTYV6X placed"
+       "say": "Order ORD-XTWC7KXQ placed"
       }
      ],
      "offered": [],
      "waited": 0,
-     "ms": 29,
+     "ms": 31,
      "cart": [],
      "orders": [
       {
-       "order_id": "ORD-VTMTYV6X",
+       "order_id": "ORD-XTWC7KXQ",
        "items": [
         {
          "dish_id": "D1228",
