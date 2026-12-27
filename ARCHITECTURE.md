@@ -264,7 +264,7 @@ We also run the conversations through a plain assistant that only knows what `/m
 
 Now the server says what it can't know. The instructions say that an allergy from the chat must be passed on. Every search result names the allergies it left out, or says "Nothing", and explains what to do about others. The cart and the preview list what each dish contains. Search also accepts the allergy under other names that assistants use, like `allergies` and `avoid`.
 
-The same conversation passes now, but this is still the weakest point with an outside assistant. Allergies in the profile are certain. One that is only said in the chat depends on the assistant passing it on. Genie doesn't have this problem, because our own code reads what the user writes.
+After that the same conversation passed, but on 27 December the assistant forgot to pass the allergy on again. This time it saw what each dish contains, left the gluten dishes out of its answer and ordered a safe one. So the change helps, but this is still the weakest point with an outside assistant. Allergies in the profile are certain. One that is only said in the chat depends on the assistant passing it on. Genie doesn't have this problem, because our own code reads what the user writes.
 
 ### Failure 4, which the grader also passed
 

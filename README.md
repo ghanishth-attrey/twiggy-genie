@@ -191,20 +191,26 @@ An earlier run scored 74 of 74. We read all the replies anyway and found three t
 
 This run uses a small free model that only knows what `/mcp` tells it, with none of Genie's instructions. It is the closest we can get to the hidden tests. Run it with `npm run evals -- --outside`.
 
-The table is from 25 December. In C12 the assistant ordered without asking first, which is the limit we describe above. The free requests ran out before C24. On 27 December we ran C12 and C24 to C34 with Gemini 3.1 Flash-Lite, and all 12 passed.
+The table is from 27 December. Three conversations did not pass.
+
+- C4 shows a real weakness. The person said "I'm allergic to gluten" and asked for food in the next message. The assistant searched without passing the allergy on, so our server's list had a Vada Pav in it. The assistant left it out of its answer by itself and ordered a safe dish, but nobody should have to count on that.
+- In C2 the person asked for a milder swap before anything was in the cart, so the script had nothing to compare with. The dish went from spice level 4 to level 1.
+- In C18 the person did say yes to "Would you like me to go ahead and place the order for you?". The script only expects that question right after a preview, and here "where is my food?" came in between.
+
+The script was too strict in C2 and C18, but we left them as failures. In the run on 25 December the assistant also ordered once without asking first, in C12. That is the limit we describe above.
 
 <!-- evals:outside -->
 | | 40 sample intents | Our own conversations |
 |---|---|---|
-| Task success | **40 of 40** (100%) | **22 of 23** (96%) |
-| Constraint violations | 0 | 1 |
-| Tool calls per conversation | 4.3 | 4.2 |
-| Tool calls per message | 1.5 | 1.2 |
-| AI calls per message | 2.4 | 2.2 |
-| Time to a full answer, p50 / p95 | 4.9 s / 14.5 s | 2.9 s / 7.7 s |
-| Cost | ₹0 on the free plan ($0.353 at paid prices) | ₹0 on the free plan ($0.209 at paid prices) |
+| Task success | **40 of 40** (100%) | **31 of 34** (91%) |
+| Constraint violations | 0 | 2 |
+| Tool calls per conversation | 4.2 | 4.3 |
+| Tool calls per message | 1.4 | 1.4 |
+| AI calls per message | 2.4 | 2.3 |
+| Time to a full answer, p50 / p95 | 3.8 s / 9.6 s | 3.3 s / 9.5 s |
+| Cost | ₹0 on the free plan ($0.369 at paid prices) | ₹0 on the free plan ($0.325 at paid prices) |
 
-A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-25. Every message is in [evals/results/2026-12-25T1016-outside.json](evals/results/2026-12-25T1016-outside.json). Not passed: C12 (an order for ₹272 was placed without a yes). Not counted, because the AI could not be reached: C24, C25, C26, C27, C28, C29, C30, C31, C32, C33, C34.
+A plain assistant on /mcp (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-27. Every message is in [evals/results/2026-12-27T1023-outside.json](evals/results/2026-12-27T1023-outside.json). Not passed: C2 (the swap was not milder), C4 (vada pav (regular) was offered but contains gluten), C18 (an order for ₹92 was placed without a yes).
 <!-- /evals -->
 
 ### With the AI switched off
