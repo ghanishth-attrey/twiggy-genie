@@ -7,7 +7,7 @@ import { DomainError } from './errors.ts';
 import { hashPassword, isOutdated, passwordMatches } from './passwords.ts';
 import { type Allergen, type City, type Diet, type Profile, parseProfile } from './profile.ts';
 
-/** Compared against when the email is unknown, so both cases take the same time. */
+/** We compare against this when the email is unknown, so both cases take the same time. */
 const decoy = hashPassword(randomBytes(16).toString('hex'));
 
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -47,7 +47,7 @@ export async function verifyToken(ctx: Ctx, token: string): Promise<Caller | und
     .where(and(eq(s.tokens.hash, hashToken(token)), gt(s.tokens.expiresAt, ctx.now()), ne(s.tokens.kind, 'refresh')));
   return row && { userId: row.userId, kind: row.kind, expiresAt: row.expiresAt };
 }
-/** Pages that are open right now must hear about it too: a lost phone may not go on showing the address and the orders. */
+/** Open pages have to hear about it too, or a lost phone would still show the address and the orders. */
 export async function revokeToken(ctx: Ctx, token: string) {
   const gone = await ctx.db
     .delete(s.tokens)
@@ -55,7 +55,7 @@ export async function revokeToken(ctx: Ctx, token: string) {
     .returning({ userId: s.tokens.userId });
   for (const { userId } of gone) ctx.live.changed(userId);
 }
-/** Every browser, this one too. Keys and connected assistants stay: those are switched off one by one. */
+/** Every browser, including this one. Keys and connected assistants stay, because those are switched off one by one. */
 export async function revokeSessions(ctx: Ctx, userId: string) {
   await ctx.db.delete(s.tokens).where(and(eq(s.tokens.userId, userId), eq(s.tokens.kind, 'session')));
   ctx.live.changed(userId);
@@ -74,7 +74,7 @@ export async function deleteToken(ctx: Ctx, userId: string, id: string) {
 }
 
 const TAKEN = () => new DomainError('CONFLICT', 'An account with this email already exists.');
-/** Looking first and writing after leaves a gap in which somebody else can take the address. The database has the last word. */
+/** If we check first and write later, someone else can take the address in between. So the database decides. */
 const orTaken = (error: { cause?: { code?: string } }): never => {
   throw error.cause?.code === '23505' ? TAKEN() : error;
 };
@@ -93,15 +93,18 @@ async function createUser(
   });
 }
 
-/** Look around first, sign up later. A trial account works like any other, but is removed after a week. */
+/** Look around first, sign up later. A trial account works like any other but is deleted after a week. */
 export async function startTrial(ctx: Ctx, profile: Record<string, unknown>) {
   const userId = await createUser(ctx, { name: 'Guest', isEval: true }, parseProfile(profile));
   return { userId, ...(await issueToken(ctx, userId, 'session', { hours: config.evalTokenDays * 24 })) };
 }
-/** The name on the tiffin, which friends see too. */
+/** The name on the tiffin. Friends see it too. */
 export const rename = (ctx: Ctx, userId: string, name: string) =>
   ctx.db.update(s.users).set({ name }).where(eq(s.users.id, userId));
-/** A guest gives a name when they first share a link. An account already has one, and only its profile can change it. */
+/**
+ * A guest gives a name when they first share a link. An account already has one, and only the profile page can change
+ * it.
+ */
 export const nameGuest = async (ctx: Ctx, userId: string, name: string) => {
   if (name.trim())
     await ctx.db
@@ -109,7 +112,7 @@ export const nameGuest = async (ctx: Ctx, userId: string, name: string) => {
       .set({ name: name.trim().slice(0, 80) })
       .where(and(eq(s.users.id, userId), isNull(s.users.email)));
 };
-/** Turns a trial into a real account, keeping its rules, tiffin and past orders. */
+/** Turns a trial into a real account and keeps its rules, cart and past orders. */
 export async function keepTrial(ctx: Ctx, userId: string, input: { name?: string; email: string; password: string }) {
   const { email, name } = checked(input),
     passwordHash = await hashPassword(input.password);
@@ -162,7 +165,7 @@ export async function logIn(ctx: Ctx, input: { email: string; password: string }
   return { userId: user.id, ...(await issueToken(ctx, user.id, 'session')) };
 }
 
-/** Someone who changes a password may be locking another person out, so every other browser is signed out. */
+/** Someone who changes a password may want to lock another person out, so every other browser is signed out. */
 export async function changePassword(
   ctx: Ctx,
   userId: string,
@@ -180,24 +183,29 @@ export async function changePassword(
   });
   ctx.live.changed(userId);
 }
-/* ---------- codes sent by email ---------- */
+// Codes sent by email
 const byEmail = async (ctx: Ctx, email: string) =>
   (await ctx.db.select().from(s.users).where(eq(s.users.email, email.trim().toLowerCase())))[0];
 const WRONG_CODE = () =>
   new DomainError('INVALID_INPUT', 'That code is wrong or too old. Use the newest email, or ask for a new code.');
-/** Names set aside for examples. Nobody can read mail there, and sending it only gets the sender a bad name. */
+/**
+ * Domains that are reserved for examples. Nobody can read mail there, and sending it would only hurt our sender
+ * reputation.
+ */
 const canReceive = (email: string) => !/[@.](example(\.(com|org|net))?|test|invalid|localhost)$/.test(email);
 
-/** Somebody forgot their password. The answer is the same, and as quick, whether or not the address has an account. */
+/**
+ * Someone forgot their password. The answer is the same and just as quick, whether the address has an account or not.
+ */
 export async function sendResetCode(ctx: Ctx, email: string) {
   await ctx.post.check();
   const user = await byEmail(ctx, email);
   if (user?.email && canReceive(user.email))
     void ctx.post.send(user.email).catch((error: Error) => console.warn('A reset code was not sent:', error.message));
 }
-/** Whoever reads the mail owns the account. Every browser is signed out, in case somebody else was in it. */
+/** Whoever can read the mail owns the account. Every browser is signed out, in case someone else was logged in. */
 export async function resetPassword(ctx: Ctx, input: { email: string; code: string; password: string }) {
-  checkPassword(input.password); // first, so a password that is too short does not use up the code
+  checkPassword(input.password); // Checked first, so a password that is too short doesn't use up the code.
   const user = await byEmail(ctx, input.email);
   if (!(await ctx.post.proves(input.email.trim().toLowerCase(), input.code)) || !user) throw WRONG_CODE();
   const passwordHash = await hashPassword(input.password),
@@ -207,7 +215,7 @@ export async function resetPassword(ctx: Ctx, input: { email: string; code: stri
       .update(s.users)
       .set({ passwordHash, emailConfirmedAt: user.emailConfirmedAt ?? ctx.now() })
       .where(eq(s.users.id, user.id));
-    // An address nobody had confirmed may have been typed by a stranger, so their assistants must go as well.
+    // Nobody had confirmed this address, so a stranger may have typed it. Their assistants have to go as well.
     await tx.delete(s.tokens).where(user.emailConfirmedAt ? and(all, eq(s.tokens.kind, 'session')) : all);
     if (!user.emailConfirmedAt) await tx.delete(s.connections).where(eq(s.connections.userId, user.id));
   });
@@ -215,7 +223,7 @@ export async function resetPassword(ctx: Ctx, input: { email: string; code: stri
   return { userId: user.id, ...(await issueToken(ctx, user.id, 'session')) };
 }
 
-/** The address to confirm: the account's own, or a new one, which takes the password as well. */
+/** The address to confirm. This is the account's own address, or a new one, which also needs the password. */
 async function addressOf(ctx: Ctx, userId: string, change?: { email: string; password: string }) {
   const [user] = await ctx.db.select().from(s.users).where(eq(s.users.id, userId));
   if (!user?.email) throw new DomainError('INVALID_INPUT', 'Sign up first.');
@@ -243,14 +251,14 @@ export async function confirmEmail(
   await ctx.db.update(s.users).set({ email, emailConfirmedAt: ctx.now() }).where(eq(s.users.id, userId)).catch(orTaken);
 }
 
-/** Removes the person and everything of theirs: rules, tiffin, orders, chats and keys. */
+/** Deletes the person and everything that belongs to them, which is rules, cart, orders, chats and keys. */
 export async function deleteAccount(ctx: Ctx, userId: string, password: string) {
   await checkOwner(ctx, userId, password);
   const [gone] = await ctx.db.delete(s.users).where(eq(s.users.id, userId)).returning({ email: s.users.email });
   ctx.live.changed(userId);
   if (gone?.email) await ctx.post.forget(gone.email);
 }
-/** An open browser is not proof enough for these. A trial account has no password to ask for. */
+/** Having the browser open is not enough proof for these. A trial account has no password to ask for. */
 async function checkOwner(ctx: Ctx, userId: string, password: string) {
   const [user] = await ctx.db.select({ hash: s.users.passwordHash }).from(s.users).where(eq(s.users.id, userId));
   if (user?.hash && !(await passwordMatches(password, user.hash)))
@@ -262,7 +270,7 @@ export async function createEvalUser(ctx: Ctx, raw: Record<string, unknown>) {
   return issueToken(ctx, userId, 'eval');
 }
 
-/** Test users are disposable, and a token past its date opens nothing. Without this, both would pile up. */
+/** Deletes old test users and expired tokens, so they don't pile up. */
 export async function removeOldAccounts(ctx: Ctx) {
   await ctx.db.delete(s.tokens).where(lt(s.tokens.expiresAt, ctx.now()));
   await ctx.db
@@ -296,7 +304,8 @@ export async function getProfile(
 }
 
 export async function updateProfile(ctx: Ctx, userId: string, raw: Record<string, unknown>): Promise<Profile> {
-  // Locked while it is read and written. Two tabs saving at once used to undo each other, and one of them held an allergy.
+  // Locked while we read and write it. Two tabs saving at once used to undo each other, and one of them held an
+  // allergy.
   const next = await ctx.db.transaction(async tx => {
     const profile = parseProfile(raw, await getProfile({ db: tx }, userId, true));
     await tx.update(s.profiles).set(profile).where(eq(s.profiles.userId, userId));
@@ -320,7 +329,7 @@ export async function getUser(ctx: Ctx, userId: string) {
       name: u.name,
       email: u.email,
       confirmed: u.confirmed,
-      /** The day a guest and everything of theirs is deleted. Null for an account. */
+      /** The day a guest and all their data is deleted. Null for an account. */
       guest_until: u.email === null ? new Date(u.since.getTime() + config.evalTokenDays * 86_400_000) : null,
     }
   );

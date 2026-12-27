@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { clean } from './clean.ts';
 import { DomainError } from './errors.ts';
 
-/** Checks what a caller sent. The website, the REST API and assistants all hear about a mistake in the same words. */
+/** Checks what a caller sent. The website, the API and assistants all get the same wording for a mistake. */
 export function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(clean(value));
   if (result.success) return result.data;

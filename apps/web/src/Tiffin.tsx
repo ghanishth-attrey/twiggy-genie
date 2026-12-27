@@ -19,7 +19,7 @@ import {
 import type { Cart } from './types.ts';
 import { Base } from './Welcome.tsx';
 
-/** The cart is a tiffin carrier. Checking the order lowers the lid and paints its code; any change wipes the code. */
+/** The cart is a tiffin. The preview closes the lid and paints the code on it. Any change removes the code. */
 const BANDS = [
   ['var(--e0)', '#fff'],
   ['var(--e1)', '#2a0f1e'],
@@ -27,7 +27,7 @@ const BANDS = [
   ['var(--e3)', '#fff'],
 ] as const;
 
-/** Why a dish in the tiffin can no longer be ordered, for example after a new allergy was added. */
+/** Why a dish in the cart can't be ordered any more, for example after a new allergy was added. */
 const stopped = (cart: Cart, i: { name: string; for?: string }) =>
   cart.warnings.find(w => w.startsWith(`${i.name}${i.for ? ` for ${i.for}` : ''} can't be ordered`));
 
@@ -46,7 +46,7 @@ export function Tiffin() {
     moving = !packing && order.status === 'OUT_FOR_DELIVERY';
   const code =
     preview?.confirmation_id.slice(4) ?? (!packing ? `${order.order_id.slice(4, 8)}-${order.order_id.slice(8)}` : '');
-  // The old code stays a moment longer, so you see it being wiped.
+  // The old code stays for a moment, so you see it being removed.
   const [ghost, setGhost] = useState(''),
     last = useRef('');
   useEffect(() => {
@@ -59,7 +59,7 @@ export function Tiffin() {
     const t = setTimeout(() => setGhost(''), 450);
     return () => clearTimeout(t);
   }, [code]);
-  // The next button appears where the last one was, so a double click must not run on into an order.
+  // The next button appears where the last one was, so a double click must not order.
   const [ready, setReady] = useState(true),
     step = `${preview?.confirmation_id} ${preview?.secondLatch}`;
   useEffect(() => {
@@ -340,7 +340,7 @@ function Bill({ ready, onPlace }: { ready: boolean; onPlace: () => void }) {
     </>
   );
 }
-/** The time this preview is held for. When it runs out the lid opens again. */
+/** How long this preview is valid. When the time is up, the lid opens again. */
 function Left({ until, bar }: { until: string; bar?: boolean }) {
   const [now, setNow] = useState(Date.now()),
     left = Math.max(0, Date.parse(until) - now);

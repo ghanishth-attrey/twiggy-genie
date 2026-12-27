@@ -8,7 +8,7 @@ import { inr } from '../src/domain/money.ts';
 import { ASKS_USUAL, NOT_USUAL, USUAL } from '../src/domain/stated.ts';
 import { chat, scripted, start, type User } from './helper.ts';
 
-/** "Your usual" is a promise to know somebody. It has to be what they have, when they have it, in the amounts they have it. */
+/** "Your usual" has to be what they have, when they have it and in the amounts they have it. */
 const ai = scripted();
 let t: Awaited<ReturnType<typeof start>>;
 before(async () => {
@@ -17,7 +17,7 @@ before(async () => {
 after(() => t.close());
 beforeEach(() => assert.equal(ai.left(), 0));
 const user = (profile: object = {}) => t.connect({ diet: 'nonveg', allergens: [], city: 'Bengaluru', ...profile });
-/** Without the AI, so what is tested is what the code knows. */
+/** Without the AI, so we test what the code knows. */
 const say = async (u: User, message: string) => {
   t.clock.ms += 1000;
   ai.next(new DomainError('AI_BUSY', 'busy'));
@@ -108,7 +108,7 @@ test('breakfast people get breakfast in the morning, and last year counts less t
   const u = await user(),
     [a, b] = await kitchens(u),
     began = t.clock.ms;
-  // Everything they had in the morning is one dish, everything in the evening the other. The evening one came last.
+  // In the morning they always had one dish and in the evening another. The evening one came last.
   const at = async (hour: number, day: number, id: string) => {
     const date = new Date(began - day * 86_400_000 + 330 * 60_000);
     date.setUTCHours(hour, 0, 0, 0);

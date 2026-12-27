@@ -10,8 +10,11 @@ export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const migrationsFolder = path('./migrations');
 
-/** Postgres when DATABASE_URL is set. Otherwise PGlite, a real Postgres in-process, so
- *  `npm run dev` and the tests need nothing installed. */
+/**
+ * Uses Postgres when DATABASE_URL is set. Otherwise it uses PGlite, a real Postgres in the same process, so `npm run
+ * dev`
+ * and the tests need nothing installed.
+ */
 export async function openDb(url?: string, localDir?: string): Promise<{ db: Db; close: () => Promise<void> }> {
   if (url) {
     const [{ default: pg }, { drizzle }, { migrate }] = await Promise.all([
@@ -39,7 +42,7 @@ export async function openDb(url?: string, localDir?: string): Promise<{ db: Db;
 
 const readData = async <T>(file: string) => JSON.parse(await readFile(path(`../../../../data/${file}`), 'utf8')) as T;
 
-/** Copies the provided files into an empty database, keeping every id. From then on the database is what counts. */
+/** Copies the provided files into an empty database and keeps every id. After that the database is what counts. */
 export async function seed(db: Db): Promise<void> {
   if ((await db.select({ id: schema.dishes.id }).from(schema.dishes).limit(1)).length === 0) {
     const [restaurants, dishes] = await Promise.all([

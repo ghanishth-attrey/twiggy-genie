@@ -1,9 +1,10 @@
 import { type Change, numberWords } from './numbers.ts';
 
 /**
- * Spells Hindi script in English letters, so "कुछ तीखा ₹300 से कम" is read by the same code as "kuch teekha 300 se kam".
- * Food and ordering words come from this list. Anything else is spelled out letter by letter, which is close
- * enough for the fuzzy dish search to recognise.
+ * Writes Hindi script in English letters, so "कुछ तीखा ₹300 से कम" is read by the same code as "kuch teekha 300 se
+ * kam".
+ * Food and ordering words come from this list. Everything else is spelled out letter by letter, which is close enough
+ * for the dish search to recognise.
  */
 const WORDS: Record<string, string> = Object.fromEntries(
   `
@@ -42,7 +43,7 @@ const spell = (word: string) =>
     .map((c, i, all) => {
       const own = LETTERS[c] ?? '',
         next = all[i + 1];
-      // A consonant carries an "a" unless a vowel sign, a halant or the end of the word follows it.
+      // A consonant is followed by an "a" unless a vowel sign, a halant or the end of the word comes next.
       return own + (/[क-ह]/.test(c) && next && /[क-हं]/.test(next) && i < all.length - 1 ? 'a' : '');
     })
     .join('');
@@ -57,7 +58,7 @@ export const isHindi = (text: string) => /[\u0900-\u097f]/.test(text);
 
 interface Rewritten {
   text: string;
-  /** Where a stretch of the new text was in the old one. */
+  /** Where a part of the new text was in the old one. */
   back: (start: number, end: number) => [number, number];
 }
 function rewrite(text: string, changes: Change[]): Rewritten {
@@ -80,8 +81,8 @@ function rewrite(text: string, changes: Change[]): Rewritten {
 }
 
 /**
- * Hindi script in English letters and number words in digits: the one form that all the other code reads. It also
- * returns a way back, so a word found in the new text can be underlined in the one the person wrote.
+ * Hindi script in English letters and number words in digits. This is the form all the other code reads. It also
+ * returns a way back, so a word found in the new text can be underlined in the text the person wrote.
  */
 export function latin(text: string): Rewritten {
   const letters = rewrite(

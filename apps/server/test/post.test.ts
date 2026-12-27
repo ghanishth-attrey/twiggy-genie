@@ -6,8 +6,11 @@ import * as s from '../src/db/schema.ts';
 import { neonAuthUrl, neonPost } from '../src/domain/post.ts';
 import { scripted, start } from './helper.ts';
 
-/** Stands in for Neon and behaves the way the real one did when we tried it: only the newest code works, once, for five
- *  minutes, and three wrong guesses end it. */
+/**
+ * A fake Neon that behaves like the real one did when we tried it. Only the newest code works, once, for five
+ * minutes,
+ * and three wrong guesses end it.
+ */
 const box = new Map<string, { code: string; tries: number; until: number }>(),
   sent: string[] = [],
   origins = new Set<string | null>();
@@ -46,7 +49,7 @@ const neon = (async (input: string, init: RequestInit) => {
 const BASE = 'https://ep-a.neonauth.eu.aws.neon.tech/db/auth';
 before(async () => {
   t = await start();
-  // Stops here on a database where Neon really keeps people, because the schema is dropped again below.
+  // Stops here on a database where Neon really keeps users, because we drop the schema again below.
   await t.ctx.db.execute(sql.raw('create schema neon_auth'));
   mine = true;
   for (const statement of [
@@ -60,7 +63,7 @@ after(async () => {
   if (mine) await t.ctx.db.execute(sql.raw('drop schema neon_auth cascade'));
   await t.close();
 });
-/** Every test gets a new app on the same data, so one test's tries don't count against the next. */
+/** Every test gets a new app on the same data, so the tries of one test don't count for the next. */
 let send: (path: string, init?: RequestInit) => Promise<Response>;
 beforeEach(() => {
   const app = createApp(t.ctx, scripted().model);
@@ -132,7 +135,7 @@ test('a forgotten password: the code opens the account, once, and everybody else
   for (const bad of ['12345', '1234567', 'abcdef', '']) assert.equal((await reset({ code: bad })).status, 400);
   assert.equal((await api('/me', 'GET', undefined, u.cookie)).status, 200, 'nothing has happened yet');
 
-  const done = await reset({ code: `${code.slice(0, 3)} ${code.slice(3)}` }); // as people copy it
+  const done = await reset({ code: `${code.slice(0, 3)} ${code.slice(3)}` }); // the way people copy it
   assert.equal(done.status, 200);
   assert.equal(done.body.user.confirmed, true, 'whoever reads the mail has proved the address');
   assert.equal((await api('/me', 'GET', undefined, done.cookie)).status, 200);
@@ -191,7 +194,7 @@ test('an address taken by a stranger can be taken back, and the stranger keeps n
   assert.equal((await withKey()).status, 401);
   assert.equal((await api('/me', 'GET', undefined, stranger.cookie)).status, 401);
 
-  // From here on the address is known to be theirs, so forgetting a password leaves their own assistants connected.
+  // From here on we know the address is theirs, so their own assistants stay connected after a reset.
   const { body: own } = await api('/tokens', 'POST', { label: 'my assistant' }, owner.cookie);
   await api('/auth/forgot', 'POST', { email: stranger.email });
   await settle();

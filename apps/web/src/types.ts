@@ -6,7 +6,7 @@ import type { OrderView } from '../../server/src/domain/orders.ts';
 import type { Profile } from '../../server/src/domain/profile.ts';
 import type { operations } from '../../server/src/operations.ts';
 
-/** The page uses the server's own types, so the two cannot drift apart. Nothing here reaches the browser. */
+/** The page uses the types of the server, so the two can't drift apart. Nothing from here ends up in the browser. */
 type Out<N extends keyof typeof operations> = z.output<(typeof operations)[N]['output']>;
 export type Dish = Omit<Out<'search_restaurants'>['picks'][number], 'label'> & { label?: string };
 export type SearchData = Omit<Out<'search_restaurants'>, 'restaurants'>;
@@ -25,7 +25,7 @@ export interface User {
   email: string | null;
   /** A code sent to the address came back. */
   confirmed: boolean;
-  /** The day a guest and everything of theirs is deleted. Null for an account. */
+  /** The day a guest and all their data is deleted. Null for an account. */
   guest_until: string | null;
 }
 
@@ -52,14 +52,14 @@ export interface Turn {
   reply: string;
   steps: Step[];
   at: number;
-  /** Cards after the person drags a number in their own sentence. Replaces what the search step found. */
+  /** Cards after the person drags a number in their own sentence. They replace what the search step found. */
   tuned?: { note: string; dishes: Dish[]; more: Dish[] };
   /** Order news that arrived while this was the latest turn. */
   news: News[];
   waiting?: number;
-  /** The line is gone. Genie may be working on it all the same. */
+  /** The connection is gone. Genie may still be working on it. */
   offline?: boolean;
-  /** The order that was on the button, for when the message has to be sent again. */
+  /** The order on the button, in case the message has to be sent again. */
   yesTo?: string;
   working?: boolean;
   simple?: boolean;
@@ -69,7 +69,7 @@ export interface Turn {
   wantsYes?: boolean;
   asks?: Ask;
 }
-/** A question the page itself asks, with buttons. */
+/** A question from the page itself, with buttons. */
 export interface Ask {
   text: string;
   options: { label: string; dish?: string; run: () => void }[];

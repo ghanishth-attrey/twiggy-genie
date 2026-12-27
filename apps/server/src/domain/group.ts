@@ -11,13 +11,15 @@ import { assertOrderable, problems } from './safety.ts';
 import { card } from './search.ts';
 
 /**
- * Group orders. The host shares a link; each friend gives a name and their own rules and adds dishes to the
- * host's tiffin. Friends never see the address and cannot order. Any change they make cancels the host's preview.
+ * Group orders. The host shares a link. Each friend gives a name and their own rules and adds dishes to the host's
+ * cart.
+ * Friends never see the address and can't order. Any change they make cancels the host's preview.
  */
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 /**
- * A friend types this name and the host's assistant reads it in the tiffin, so it can hold a name and nothing that looks
- * like an instruction: letters, with a mark or two inside.
+ * A friend types this name and the host's assistant reads it in the cart. So it can only be a name, with letters and
+ * a
+ * mark or two inside, and nothing that looks like an instruction.
  */
 const firstName = (name: string) =>
   name
@@ -37,7 +39,7 @@ const latest = async (ctx: Ctx, hostId: string): Promise<Group | undefined> =>
 
 export async function openGroup(ctx: Ctx, hostId: string, input: { restaurantId?: string; hostRules: boolean }) {
   await ctx.db.transaction(async tx => {
-    const c = await loadCart(ctx, tx, hostId, true); // the lock also stops two groups opening at once
+    const c = await loadCart(ctx, tx, hostId, true); // The lock also stops two groups from opening at the same time.
     if (c.group) return;
     const restaurant = c.restaurant ?? (input.restaurantId ? ctx.catalogue.restaurant(input.restaurantId) : undefined);
     if (!restaurant)
@@ -53,7 +55,7 @@ export async function openGroup(ctx: Ctx, hostId: string, input: { restaurantId?
   return (await currentGroup(ctx, hostId))!;
 }
 
-/** Friends can no longer add. What they already chose stays in the tiffin. */
+/** Friends can't add dishes any more. What they already chose stays in the cart. */
 export async function closeGroup(ctx: Ctx, hostId: string) {
   await ctx.db
     .update(s.groups)
@@ -62,7 +64,7 @@ export async function closeGroup(ctx: Ctx, hostId: string) {
   ctx.live.changed(hostId);
 }
 
-/** The group to show the host: the open one, or none. */
+/** The group to show the host. The open one, or none. */
 export async function currentGroup(ctx: Ctx, hostId: string) {
   const group = await latest(ctx, hostId);
   return group && !group.closedAt ? view(ctx, group) : null;
@@ -78,7 +80,7 @@ export async function findGroup(ctx: Ctx, codeText: string): Promise<Group> {
   return group;
 }
 
-/** What anyone with the link may see: who, what and how much, never where. */
+/** What anyone with the link can see. Who, what and how much, but never the address. */
 export async function view(ctx: Ctx, group: Group, guest?: GuestRow) {
   const [[host], people, cart] = await Promise.all([
     ctx.db.select({ name: s.users.name }).from(s.users).where(eq(s.users.id, group.hostId)),
@@ -178,7 +180,7 @@ async function guestFor(ctx: Ctx, group: Group, token: string | undefined): Prom
   return guest;
 }
 
-/** Everything a friend's page needs: the group, and the menu with each dish checked against their rules. */
+/** Everything a friend's page needs. The group, and the menu with each dish checked against their rules. */
 export async function guestPage(ctx: Ctx, codeText: string, token?: string) {
   const group = await findGroup(ctx, codeText);
   if (!token) return { group: await view(ctx, group), dishes: [] };
@@ -210,7 +212,7 @@ export async function setGuestItem(
   await setFor(ctx, group, guest, input);
   return view(ctx, group, guest);
 }
-/** The host can take a friend's dish out, but not add one in their name. */
+/** The host can remove a friend's dish but can't add one in their name. */
 export async function removeGuestItem(ctx: Ctx, hostId: string, input: { guestId: string; dishId: string }) {
   await ctx.db.transaction(async tx => {
     const c = await loadCart(ctx, tx, hostId, true),

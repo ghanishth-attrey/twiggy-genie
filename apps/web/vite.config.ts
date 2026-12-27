@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
-/** In development the page comes from Vite and everything else from the Twiggy server. */
+/** In development the page comes from Vite and everything else from our server. */
 const server = 'http://localhost:8787';
 export default defineConfig({
   plugins: [react()],

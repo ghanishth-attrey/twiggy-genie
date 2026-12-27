@@ -6,14 +6,17 @@ import { config } from '../src/config.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { chat, scripted, start, type User } from './helper.ts';
 
-/** A reply is a line that can break at any moment, and so can the database behind it. Neither may lose or double an order. */
+/**
+ * The connection can break at any moment during a reply, and so can the database. Neither may lose an order or make
+ * it twice.
+ */
 const ai = scripted();
 let t: Awaited<ReturnType<typeof start>>;
 before(async () => {
   t = await start(ai.model);
 });
 after(async () => {
-  t.ctx.live.close(); // lets go of every line that is still open
+  t.ctx.live.close(); // closes every connection that is still open
   await t.close();
 });
 beforeEach(() => {
@@ -41,7 +44,7 @@ async function asked(u: User, quantity = 1) {
   return dish;
 }
 const quietly = () => mock.method(console, 'error', () => {});
-/** The n-th transaction from now fails, as when the database drops its connections. */
+/** Makes the n-th transaction from now fail, as if the database dropped its connections. */
 function failTransaction(...which: number[]) {
   const real = t.ctx.db.transaction.bind(t.ctx.db);
   let n = 0;
@@ -51,7 +54,7 @@ function failTransaction(...which: number[]) {
 }
 
 test('once the food is ordered, no failure after it can say that nothing was ordered', async () => {
-  // One failure: the chat is saved a moment later. Two: it is not, and the person still hears the truth.
+  // After one failure the chat is saved a moment later. After two it is not, and the person is told so.
   for (const [failures, kept] of [
     [[2], true],
     [[2, 3], false],
@@ -78,7 +81,7 @@ test('an order whose answer got lost is asked for again, and never placed twice'
   const errors = quietly(),
     real = t.ctx.db.transaction.bind(t.ctx.db);
   let n = 0;
-  // The order is written, and then the connection drops before anybody hears of it.
+  // The order is saved, and then the connection drops before anyone hears about it.
   const lost = mock.method(t.ctx.db, 'transaction', async (...args: Parameters<typeof real>) => {
     const result = await real(...args);
     if (++n === 1) throw new Error('connection lost');

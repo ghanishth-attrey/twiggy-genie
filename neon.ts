@@ -1,20 +1,20 @@
 import { defineConfig } from '@neon/config/v1';
 
 export default defineConfig({
-  // Sends the codes that reset a password or confirm an email address. Accounts themselves are our own.
+  // Sends the codes that reset a password or confirm an email address. The accounts themselves are ours.
   auth: true,
-  // Branch policy: per-branch tuning
+  // Settings per branch
   branch: branch => {
     if (branch.isDefault) {
-      // Default branch: no overrides, uses project defaults
+      // The main branch uses the project defaults.
       return {};
     }
     if (!branch.exists) {
-      // New non-default branches: auto-expire
-      // Run `neon checkout <name>` to create a new branch with these settings
+      // New branches delete themselves after a while.
+      // Run `neon checkout <name>` to create a branch with these settings.
       return { ttl: '7d' };
     }
-    // Existing branch: no changes
+    // An existing branch stays as it is.
     return {};
   },
 });

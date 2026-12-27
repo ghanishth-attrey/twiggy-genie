@@ -36,10 +36,9 @@ import {
 import { PROMPT, situation } from './prompt.ts';
 
 /**
- * Genie is an ordinary MCP client that signs in to /mcp with the user's own token. It has no private way in.
- *
- * The model never gets place_order and never sees a confirmation id. When a preview is on screen and the user
- * clearly says yes, the code below places the order. Anything short of a clear yes goes to the model as conversation.
+ * Genie is a normal MCP client that signs in to /mcp with the user's own token. It has no special access.
+ * The model never gets place_order and never sees a confirmation id. When a preview is on screen and the user clearly
+ * says yes, the code below places the order. Everything else goes to the model as conversation.
  */
 
 export interface Step {
@@ -60,19 +59,19 @@ export interface Stats {
   tokens_out: number;
   usd: number | null;
 }
-/** What the app receives while a turn runs. */
+/** What the app receives while Genie is answering. */
 export type Emit = (event: 'step' | 'step_done' | 'text' | 'cart' | 'waiting' | 'done', data: object) => void;
 
 interface Pending {
   confirmationId: string;
   total: number;
-  /** True when Genie's last words were "shall I place it?", so a bare "yes" can only mean that. */
+  /** True when Genie's last words were "shall I place it?", so a plain "yes" can only mean that. */
   armed: boolean;
   highValueToken?: string;
 }
 type Result = { ok: true; data: Json } | { ok: false; code: string; text: string };
 export interface TurnInput {
-  /** The sender's own name for this message. Sent twice, it is answered twice and done once. */
+  /** The id the sender gave this message. If it arrives twice, it is answered twice but only done once. */
   id?: string;
   userId: string;
   token: string;
@@ -84,17 +83,17 @@ const BUSY_FOR_MS = 180_000;
 /** Questions that can only mean "place this order". "Want to order anything else?" is not one. */
 const ASKS_TO_PLACE =
   /\b(((shall|should|can|may) i|(want|like) me to) (go ahead and )?(place|confirm|order|book) (it|this|that|(the|this|your) order)(?! (in|on|to|into|with|from))|(shall|should) i go ahead(?=\?)|order kar (du|doon|dun|doo))\b[^?]*\?\s*$/i;
-/** The model has no way to order, so if it says it did, that is wrong. */
+/** The model can't order. If it says that it did, that is wrong. */
 const CLAIMS_ORDERED =
   /\b(i('ve| have) (just )?(placed|ordered|confirmed)|(your |the )?order (has been|is|was) (now )?(placed|confirmed)|order placed|successfully (placed|ordered))\b/i;
-/** Saying food was added is only true if add_to_cart ran. */
+/** Saying that food was added is only true if add_to_cart ran. */
 const CLAIMS_ADDED =
   /\b(i(['’]ve| have)?( just| now| also)? (added|packed|put|swapped)|(has|have) been (added|packed|swapped)|(add|pack) kar (diya|di|diye)|daal (diya|di|diye))\b/i;
 const WANTS_VEGAN = /(?<!\b(?:not|isn't|aren't|non)[ -](?:a |strictly )?)\bvegan\b/i;
-/** Wider than what the plain helper acts on: a reminder of past orders costs the model little. */
+/** Wider than the check in plain.ts, because reminding the model of past orders costs little. */
 const PAST = /\b(again|last|same|previous|regular|before|always|usually|normally|phir se|dobara|wahi|vahi)\b/;
 
-/** The public wording tells an outside assistant how to order. Genie's model has no such step. */
+/** The public description tells an outside assistant how to order. Genie's model doesn't do that step. */
 const REWORDED: Record<string, string> = {
   preview_order:
     "Check the cart and put the preview on the user's screen: dishes, total, address and delivery time. Twiggy then asks them to confirm. This does not order anything.",
@@ -111,7 +110,7 @@ const slim = (schema: unknown): unknown =>
         )
       : schema;
 
-/** Results the app draws. Menus are left out: they are long, and nothing on screen uses them. */
+/** Results the app draws. Menus are left out because they are long and nothing on screen uses them. */
 const shown = (tool: OperationName, data: Json) =>
   tool === 'get_menu' ? undefined : tool === 'search_restaurants' ? { ...data, restaurants: undefined } : data;
 
@@ -128,7 +127,9 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
     return turn && turn.until > Date.now() ? turn : null;
   };
   let toolList: Promise<ToolDefinition[]> | undefined;
-  /** The saved messages are counted too, so a restart doesn't start the day again. But those go when a chat is cleared. */
+  /**
+   * Saved messages are counted too, so a restart doesn't reset the daily limit. They are gone when a chat is cleared.
+   */
   const today = limiter(config.genie.messagesPerDay, 86_400_000);
 
   async function connect(token: string) {
@@ -202,7 +203,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         .limit(count)
     ).reverse();
 
-  /** The answer this message got, if it was answered already. Then the sender never heard it. */
+  /** The answer to this message if it was answered before. The sender probably never received it. */
   async function savedTurn(userId: string, id: string) {
     const [found] = await ctx.db
       .select({ turn: s.turns, owner: s.conversations.userId, pending: s.conversations.pending })
@@ -248,7 +249,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
     const stats: Stats = { model: null, model_calls: 0, tool_calls: 0, ms: 0, tokens_in: 0, tokens_out: 0, usd: null },
       notes: string[] = [];
 
-    // A rule the user states holds from this moment, whether or not the model notices it.
+    // A rule the user states applies from now on, even if the model doesn't notice it.
     const said = rulesIn(message);
     await rememberRules(ctx, userId, said);
     if (said.allergens.length)
@@ -306,9 +307,9 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         if (result.ok) speak(progress(result.data, (en: string, hi: string) => (hinglish ? hi : en)));
       };
 
-      /* ---------- a clear yes to the preview on screen ---------- */
+      // A clear yes to the preview on screen
       const answer = consent(message);
-      // The button on screen carries the id of the preview it was drawn for. The server still checks that id.
+      // The button sends the id of the preview it was drawn for. The server still checks that id.
       if (confirmationId && confirmationId !== pending?.confirmationId)
         pending = { confirmationId, total: 0, armed: true };
       if (pending && (confirmationId || answer === 'place' || (answer === 'yes' && pending.armed))) {
@@ -316,7 +317,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           order = () =>
             use('place_order', { confirmation_id: id, ...(highValueToken && { high_value_token: highValueToken }) });
         let result = await order();
-        // Our answer got lost after the order was asked for. An id works once, so asking again can't order twice, and it tells.
+        // Our answer got lost after the order was sent. An id works once, so asking again can't order twice, and it
+        // tells us what happened.
         const lost = !result.ok && result.code === 'INTERNAL';
         if (lost) result = await order();
         if (result.ok) {
@@ -329,7 +331,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               ? `Ho gaya! ${from} se aapka khana lagbhag ${eta} minute mein aa jayega. Jab tak pakna shuru nahi hota, aap cancel kar sakte hain.`
               : `Done! ${from} has your order, about ${eta} minutes away. You can cancel until they start cooking.`,
           );
-          // The food is ordered. Nothing after this may turn that into an error; the live page brings the empty tiffin too.
+          // The food is ordered now, so nothing after this may turn it into an error. The live stream also brings the
+          // empty cart.
           await viewCart(ctx, userId).then(
             cart => emit('cart', cart),
             error => report('Genie, after an order', error),
@@ -361,8 +364,9 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               : `This one is ${amount}, and above ${line} I always check twice. Shall I place it?`,
           );
         } else {
-          // The world moved between the question and the yes: ten minutes went by, a price rose, the kitchen closed. Nothing
-          // was ordered. Look again and say what is different. That needs no AI, and may not wait for one.
+          // Something changed between the question and the yes. The ten minutes ran out, a price went up or the
+          // kitchen closed.
+          // Nothing was ordered. We check again and say what is different, which doesn't need the AI.
           pending = null;
           const { items } = await viewCart(ctx, userId),
             again = items.length ? await use('preview_order', {}) : undefined;
@@ -387,25 +391,26 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           }
         }
       } else if (answer && justOrdered(past.at(-1))) {
-        // A second, impatient yes, or "ok thanks". A model once answered it with "on its way" for food nobody had started to cook.
+        // A second yes sent too quickly, or "ok thanks". A model once answered "on its way" when nobody had started
+        // cooking yet.
         await orderIsIn();
       }
       if (reply) messages.push({ role: 'user', content: message }, { role: 'assistant', content: reply });
 
-      /* ---------- everything else is conversation ---------- */
+      // Everything else is conversation
       if (!reply) {
         const [cart, profile] = await Promise.all([viewCart(ctx, userId), getProfile(ctx, userId)]);
         const weather = await Promise.race([
           ctx.weather(profile.city),
           new Promise<null>(resolve => setTimeout(resolve, 300, null)),
-        ]); // nice to have, never worth waiting for
+        ]); // Nice to have, but not worth waiting for.
         if (pending) notes.push(`A preview for ${inr(pending.total)} is on screen, waiting for the user's yes.`);
         if (cart.chat_rules)
           notes.push(
             `Said in chat and enforced today: ${rulesInWords(cart.chat_rules)}. You can't take that off. If the user wants it gone, tell them to press "Take it off" above the message box.`,
           );
         if (limit != null) notes.push(`The user's limit for this order is ${inr(limit)}.`);
-        // Without this the model offers to look up the menu of a place that isn't here.
+        // Without this the model offers to look up the menu of a place we don't have.
         const { unknownPlace, missingRestaurant } = understand(message, ctx.catalogue, vocabularyOf(ctx.catalogue)),
           noSuchPlace = missingRestaurant ?? unknownPlace;
         if (noSuchPlace)
@@ -426,7 +431,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
                 )
                 .join(' and '),
             [usual, ...others] = before.favourites;
-          // One or the other: with both in front of it, the model mixes them up.
+          // Only one of the two, because the model mixes them up when it has both.
           if (repeats && before.last.length)
             notes.push(
               `Their last order was ${all(before.last)}. If they want it again, add exactly that and preview it.`,
@@ -461,7 +466,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               limit,
               asked: past.at(-1)?.reply,
             });
-        /** Every price the model has read, and every number the person has said. */
+        /** Every price the model has read and every number the person has said. */
         const amountsSoFar = () =>
           new Set([
             config.highValueAbove,
@@ -479,7 +484,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             unchanged = false;
           const voice = aloud(text => {
             if (sentBack) return;
-            // The question after a preview is "Shall I place it?". A second one beside it would leave a yes with two meanings.
+            // The question after a preview is "Shall I place it?". With a second question next to it, a yes would be
+            // unclear.
             if (freshPreview && /\?\s*$/.test(text) && !ASKS_TO_PLACE.test(text)) return;
             const invented = text.includes('₹') ? inventedIn(text, amountsSoFar()) : [];
             if (invented.length) {
@@ -507,7 +513,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               },
             )
             .catch(error => {
-              // The work already done is on screen and still useful, so finish in plain code instead of failing.
+              // The work done so far is on screen and still useful, so we finish in plain code.
               if (error instanceof DomainError && steps.some(step => step.ok))
                 return !changed() && !spoken && ordersByName(message, ctx.catalogue) ? 'plain' : undefined;
               if (error instanceof DomainError && !spoken) return 'plain' as const;
@@ -530,7 +536,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           if (answer.usage.usd !== null) stats.usd = (stats.usd ?? 0) + answer.usage.usd;
           const calls = allowTools ? answer.calls : [];
           if (!calls.length) {
-            // It said it added a dish and didn't. The words are on screen already, so have it done, once, without saying it again.
+            // It said it added a dish but didn't. The text is already on screen, so we do it once without saying it
+            // again.
             const untrue = CLAIMS_ADDED.test(reply) && !changed() && !(cart.items.length && names(reply, cart.items));
             if (untrue && allowTools && !sentBack) {
               sentBack = true;
@@ -595,7 +602,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
 
         if (reply) hinglish = soundsHinglish(reply, hinglish);
 
-        // "That place isn't here, but I can find you something else" helps nobody until it names a dish. Finding one needs no AI.
+        // "That place isn't here, but I can find you something else" doesn't help until it names a dish. We can find
+        // one without the AI.
         if (missingRestaurant && !steps.length) {
           const found = await use('search_restaurants', { query: message }),
             offer = found.ok && (found.data.picks[0] ?? found.data.alternatives[0]);
@@ -606,7 +614,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
                 : `How about ${offer.name} from ${offer.restaurant_name}?`,
             );
         }
-        // It added the food and went silent before checking the order. The check needs no AI.
+        // It added the food and stopped before checking the order. We can do that without the AI.
         if (dropped && changed() && !pending) {
           const result = await use('preview_order', limit != null ? { max_total: limit } : {});
           if (!result.ok) speak(refusal(result));
@@ -620,7 +628,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
               : `Our menus don't list ${list(missing, 'or')}, so I can't check for it. Please ask the restaurant.`,
           );
         if (!reply && !pending) speak(fallback(steps, looked, hinglish));
-        // "That is over your limit" leaves people with nothing to answer.
+        // "That is over your limit" gives people nothing to answer.
         if (!pending && limit != null && !/\?\s*$/.test(reply)) {
           const { total } = changed() ? await viewCart(ctx, userId) : cart;
           if (total > limit) {
@@ -633,7 +641,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             speak(hinglish ? 'Phir bhi chahiye?' : 'Would you like it anyway?');
           }
         }
-        // Nobody should have to say yes to something they were not told, least of all someone who is only listening.
+        // Nobody should have to say yes to something they were not told. This matters most for people who only
+        // listen.
         const preview =
           pending &&
           (steps.findLast(step => step.tool === 'preview_order' && step.ok)?.data as
@@ -651,7 +660,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         if (pending) {
           const asking = ASKS_TO_PLACE.test(reply),
             asksOther = !asking && /\?\s*$/.test(reply);
-          // After a new preview the last words are always the question itself. Later on, another question takes over.
+          // After a new preview the last question is always about that order. Later another question may take over.
           pending = { ...pending, armed: asking || freshPreview || !asksOther };
           if (!asking && pending.armed) {
             // "Where is my order?" can come between the preview and the yes. Then "it" needs a name again.
@@ -691,7 +700,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         .catch(() => new Promise(done => setTimeout(done, 400)).then(save))
         .catch(error => {
           if (!ordered) throw error;
-          report('Genie, saving the chat after an order', error); // the order itself is safe, so nobody hears "nothing was ordered"
+          report('Genie, saving the chat after an order', error); // The order itself is safe, so we don't say "nothing was ordered".
         });
       ctx.live.changed(userId);
       emit('done', {
@@ -710,7 +719,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
 
   return {
     ready: model.ready,
-    /** Checks everything that can fail before the reply starts streaming, then hands back the turn to run. */
+    /** Checks everything that can fail before the reply starts, and returns the turn to run. */
     async begin(input: TurnInput) {
       const { userId, id = crypto.randomUUID() } = input,
         since = new Date(ctx.now().getTime() - 86_400_000);
@@ -747,7 +756,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
         .set({ pending, updatedAt: ctx.now() })
         .where(eq(s.conversations.id, conversation.id));
     },
-    /** The newest answer, so an open page can tell that another one of this person's pages has been talking. */
+    /** The newest answer. An open page uses it to notice that another page of the same person was used. */
     async newest(userId: string): Promise<string | null> {
       const conversation = await currentConversation(userId);
       if (!conversation) return null;
@@ -760,8 +769,9 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
       return last?.id ?? null;
     },
     /**
-     * The current conversation, for a page that reloads or lost the line. `working` is the message still being answered,
-     * read first so a turn can't fall between the two. `orders` are those placed since it began, for their news in the chat.
+     * The current conversation, for a page that reloads or lost its connection. `working` is the message still being
+     * answered. We read it first, so a turn can't fall between the two. `orders` are the ones placed since the chat
+     * began.
      */
     async history(userId: string) {
       const now = working(userId),
@@ -776,7 +786,7 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
           : [],
         awaiting_yes: !!pending?.armed,
         confirmation_id: pending?.confirmationId ?? null,
-        /** The first of two yeses above the high-value line was given. */
+        /** The first of the two yeses above the high value limit was given. */
         asked_twice: !!pending?.highValueToken,
         turns: turns.map(t => ({
           id: t.id,
@@ -803,7 +813,7 @@ const justOrdered = (last: { reply: string; steps: unknown } | undefined) =>
   ((last.steps as Step[]).some(step => step.tool === 'place_order' && step.ok) ||
     ORDER_IS_IN.some(words => last.reply.startsWith(words)));
 
-/** The dishes shown last, unless one was packed. Turns that only talked leave them there. */
+/** The dishes shown last, unless one was added since. Turns without any dishes don't change them. */
 function onTheTable(past: { text: string; reply: string; steps: unknown }[]) {
   const turn = past.findLast(t => (t.steps as Step[]).some(s => s.tool !== 'track_order' && s.tool !== 'view_cart')),
     steps = (turn?.steps ?? []) as Step[],
@@ -820,7 +830,7 @@ function onTheTable(past: { text: string; reply: string; steps: unknown }[]) {
   };
 }
 
-/** Whether a reply says which food it is about. One in another script can't be checked, so it is trusted. */
+/** Checks if a reply says which food it is about. We can't check a reply in another script, so we trust it. */
 const names = (reply: string, items: { name: string }[]) =>
   /[^\p{Script=Latin}\p{Script=Common}\p{M}]/u.test(reply) ||
   items.some(i =>
@@ -839,7 +849,7 @@ const askToPlace = (total: number, limit: number | null | undefined, hinglish: b
     ? `${over ? `Ye aapke ${inr(limit!)} se ${inr(over)} zyada hai. ` : ''}${inr(total)} ka order kar doon?`
     : `${over ? `That is ${inr(over)} over the ${inr(limit!)} you mentioned. ` : ''}Shall I place it for ${inr(total)}?`;
 };
-/** Why a yes came too late, in the words of someone who just checked again. */
+/** Why a yes came too late. */
 function whatMoved(
   { code, text }: { code: string; text: string },
   items: { name: string; quantity: number }[],
@@ -868,7 +878,7 @@ const counted = (items: { name: string; quantity: number }[], hinglish: boolean)
         hinglish ? 'aur' : 'and',
       );
 
-/** Used when the AI goes quiet after doing useful work. */
+/** Used when the AI stops after doing useful work. */
 function fallback(steps: Step[], looked: boolean, hinglish: boolean): string {
   const found = steps.findLast(step => step.tool === 'search_restaurants' && step.ok)?.data as Json;
   if (looked && !found.picks.length) return notHere(found, hinglish);

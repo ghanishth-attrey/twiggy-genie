@@ -1,6 +1,6 @@
 export type Slot = 'breakfast' | 'lunch' | 'snack' | 'dinner' | 'late';
 const INDIA_MS = 330 * 60_000;
-/** The part of the day in India, wherever the server stands. */
+/** The part of the day in India, no matter where the server is. */
 export function slotAt(when: Date): Slot {
   const hour = new Date(when.getTime() + INDIA_MS).getUTCHours();
   if (hour < 6 || hour >= 23) return 'late';

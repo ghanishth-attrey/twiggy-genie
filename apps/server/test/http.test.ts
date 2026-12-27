@@ -195,7 +195,7 @@ test('MCP: plain scripts, a slash too many and sign-in lookups get a useful answ
     202,
   );
   assert.equal((await ask('application/json, text/event-stream', '/mcp/')).status, 200);
-  // Some clients ask for papers we don't have, and must not get a web page.
+  // Some clients ask for documents we don't have. They must not get a web page.
   const lookup = await t.fetch('http://twiggy.test/.well-known/openid-configuration');
   assert.deepEqual([lookup.status, ((await lookup.json()) as { error: string }).error], [404, 'NOT_FOUND']);
 });
@@ -362,7 +362,7 @@ test('REST follows the same confirmation rule, and pushes live status', async ()
   let first = '';
   while (!first.includes('PLACED')) first += (await reader.read()).value!;
   t.clock.ms += 400_000;
-  t.ctx.live.changed((await verifyToken(t.ctx, m.cookie.split('=')[1]!))!.userId); // or it would sleep until the next stage is due
+  t.ctx.live.changed((await verifyToken(t.ctx, m.cookie.split('=')[1]!))!.userId); // otherwise it would sleep until the next stage
   let heard = '';
   while (!heard.includes('DELIVERED')) {
     const part = await reader.read();

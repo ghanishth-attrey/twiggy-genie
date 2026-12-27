@@ -1,5 +1,7 @@
-/* Every dish is drawn from a recipe, looking straight down into a steel katori.
-   The dataset has no photos; 46 base dishes cover all 3,000 menu items. */
+/*
+ * Every dish is drawn from a recipe, looking straight down into a steel katori.
+ * The dataset has no photos, so 46 drawings cover all 3,000 dishes.
+ */
 const RECIPE = {
   'Mysore Masala Dosa':['fold','#6F9440','#D07A1F'],'Masala Dosa':['fold','#6F9440','#E0A03C'],
   'Chettinad Chicken':['curry','#8A3416','#C9803F'],'Rava Upma':['grain','#F0D58A','#6E8F3A'],

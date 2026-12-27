@@ -4,11 +4,11 @@ export const DIETS = ['nonveg', 'eggetarian', 'veg', 'jain'] as const;
 export type Diet = (typeof DIETS)[number];
 export const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'] as const;
 export type City = (typeof CITIES)[number];
-/** The seven tags in the dataset, plus fish, which we derive because the dataset never tags it. */
+/** The seven tags in the dataset, plus fish, which we work out because the dataset never tags it. */
 export const ALLERGENS = ['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish', 'fish'] as const;
 export type Allergen = (typeof ALLERGENS)[number];
 
-/** Used when a user gives only a city. Central points, so ETAs are fair to every kitchen. */
+/** Used when a user only gives a city. These are central points, so delivery times are fair to every kitchen. */
 export const CITY_CENTRE: Record<City, { lat: number; lng: number; address: string }> = {
   Bengaluru: { lat: 12.9716, lng: 77.5946, address: 'MG Road, Bengaluru' },
   Mumbai: { lat: 19.076, lng: 72.8777, address: 'Kurla, Mumbai' },
@@ -21,7 +21,7 @@ export const CITY_CENTRE: Record<City, { lat: number; lng: number; address: stri
 export interface Profile {
   diet: Diet;
   allergens: Allergen[];
-  /** Allergens the user named that no menu lists, such as sesame. We cannot check these, so we say so. */
+  /** Allergens the user named that no menu lists, such as sesame. We can't check these, so we say so. */
   unverifiedAllergens: string[];
   city: City;
   address: string;
@@ -89,7 +89,7 @@ const ALLERGEN_WORDS: Record<string, Allergen[]> = {
 };
 export const ALLERGEN_NAMES = Object.keys(ALLERGEN_WORDS);
 
-/** Returns undefined for a word we do not track. */
+/** Returns undefined for a word we don't track. */
 export function allergenFor(word: string): Allergen[] | undefined {
   const k = key(word).replace(/ (allergy|allergies|free|products?)$/, '');
   return ALLERGEN_WORDS[k] ?? ALLERGEN_WORDS[k.replace(/s$/, '')];
@@ -110,8 +110,9 @@ export function normaliseAllergens(input: unknown): { allergens: Allergen[]; unv
 }
 
 /**
- * Reads a diet the way people write it: "vegetarian", "vegan", "veg, dairy-free".
- * The menus don't record vegan. Vegetarian without dairy is the closest rule we can enforce, so every caller must use the allergens too.
+ * Reads a diet the way people write it, like "vegetarian", "vegan" or "veg, dairy-free".
+ * The menus don't know vegan. The closest rule is vegetarian without dairy, so every caller has to use the allergens
+ * too.
  */
 export function readDiet(input: unknown): { diet?: Diet; vegan?: boolean; allergens: Allergen[] } {
   const allergens = new Set<Allergen>();
@@ -144,7 +145,10 @@ export function normaliseCity(input: unknown): City {
   return city;
 }
 
-/** Turns whatever a client sends into a profile. Tolerant of spelling, never silent about safety. */
+/**
+ * Turns whatever a client sends into a profile. It accepts spelling mistakes, but it never ignores a safety rule
+ * quietly.
+ */
 export function parseProfile(raw: Record<string, unknown>, base?: Profile): Profile {
   const stated = raw.diet == null ? undefined : readDiet(raw.diet),
     diet = stated?.diet ?? base?.diet ?? 'nonveg';

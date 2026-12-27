@@ -39,7 +39,7 @@ const find = async (u: User, args: Record<string, unknown>) => {
   assert.ok(d, 'nothing found');
   return d as { dish_id: string; name: string; price: number };
 };
-/** Gets a preview on screen the ordinary way. */
+/** Gets a preview on screen the normal way. */
 async function previewed(u: User, quantity = 2) {
   const dish = await find(u, { query: 'chicken biryani' });
   ai.next(
@@ -135,7 +135,7 @@ test('over the limit, there is always something to say yes or no to', async () =
 
 test('what the model thinks out loud never reaches the user', async () => {
   const u = await user();
-  // Word for word what Gemini 3.5 Flash-Lite sent in our first real run.
+  // Exactly what Gemini 3.5 Flash-Lite sent in our first real run.
   ai.next(
     { use: [['search_restaurants', { query: 'dosa' }]] },
     {
@@ -164,7 +164,7 @@ test('vegan keeps its "no dairy", for Genie and for any other assistant', async 
   const [step] = (await say(u, 'a vegan dinner')).steps,
     found = [...step!.data.picks, ...step!.data.alternatives];
   assert.ok(found.length && found.every(d => d.veg_type === 'veg' && !d.allergens.includes('dairy')));
-  // Asking for something vegan is about one search. Being vegan, or free of dairy, is about the whole order.
+  // Asking for something vegan is about one search. Being vegan or avoiding dairy is about the whole order.
   for (const [args, rule] of [
     [{ diet: 'vegan' }, false],
     [{ query: 'something vegan' }, false],
@@ -236,7 +236,7 @@ test('the question that takes a yes stands alone', async () => {
   );
   assert.equal(done.awaiting_yes, true);
 
-  // With no new order on screen, a question is a question.
+  // There is no new order on screen, so a question is only a question.
   ai.next({ say: 'It has rice. Would you like something else?' });
   assert.match((await say(u, 'what is in it')).reply, /Would you like something else\?$/);
 });
@@ -245,7 +245,7 @@ test('a plain no is taken for an answer, without the AI and without asking again
   for (const no of ['no, leave it', 'No thanks', 'nahi, rehne do', 'नहीं']) {
     const u = await user();
     await previewed(u, 1);
-    const { reply, done } = await say(u, no); // the scripted AI has nothing to say, so this would fail if it were asked
+    const { reply, done } = await say(u, no); // The fake AI has nothing to say, so this would fail if it were asked.
     assert.match(reply, /^(No problem, nothing was ordered|Koi baat nahi, kuch order nahi hua)/, no);
     assert.equal(done.awaiting_yes, false, no);
     assert.equal((await orders(u)).length, 0, no);
@@ -283,7 +283,7 @@ test('a second yes after the order is placed orders nothing, and is not told the
   await previewed(u);
   assert.equal((await say(u, 'yes')).done.ordered, true);
   for (const text of ['yes', 'yes place it', 'ok thanks']) {
-    const { reply, done } = await say(u, text); // the model has nothing queued, so asking it would fail
+    const { reply, done } = await say(u, text); // The model has no answers left, so asking it would fail.
     assert.match(reply, /^Your order is in, there is nothing more to do\. The order is placed/, text);
     assert.ok(!done.ordered);
   }
@@ -703,7 +703,7 @@ test('without AI, questions that are not about a dish get an answer, and change 
   await plainly('two less');
   assert.deepEqual(await cart(), []);
 
-  // No request for food may land there.
+  // No request for food may end up there.
   const intents = JSON.parse(await readFile(new URL('../../../data/intents.json', import.meta.url), 'utf8')) as {
     text: string;
   }[];
@@ -1110,7 +1110,7 @@ test('if the AI goes silent after only looking, an order by name is still finish
   );
   assert.ok(looking.steps.every(s => s.tool === 'search_restaurants'));
 
-  // Silent after adding: the check that is left needs no AI, and it still knows the limit.
+  // It stopped after adding. The last check needs no AI and still knows the limit.
   const dish = await find(u, { query: 'chicken biryani' });
   ai.next({ use: [['add_to_cart', { dish_id: dish.dish_id }]] }, silent());
   assert.match((await say(u, 'that one please')).reply, /Shall I place it for ₹\d+\?$/);
@@ -1313,7 +1313,7 @@ test('a page that lost the line can see what is still being answered, then the w
     }),
   });
   const seen = ai.seen.length,
-    answer = say(u, 'something nice'); // nobody reads this one: the phone is in a tunnel
+    answer = say(u, 'something nice'); // Nobody reads this one, because the phone is in a tunnel.
   while (ai.seen.length === seen) await new Promise(done => setTimeout(done, 5));
   const during = await chatNow();
   assert.equal(during.working.text, 'something nice');

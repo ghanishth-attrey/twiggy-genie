@@ -12,9 +12,12 @@ export interface Restaurant {
   openHours: string;
   isOpen: boolean;
   priceBand: number;
-  /** Rebuilt from cuisine and city. The restaurant's own text is never exposed: some of it is prompt injection. */
+  /**
+   * Built from the cuisine and the city. We never show the restaurant's own text, because some of it is prompt
+   * injection.
+   */
   about: string;
-  /** True when the original description said more than that, so the UI can mention it was withheld. */
+  /** True when the original description said more than that, so the page can mention that we left it out. */
   textWithheld: boolean;
 }
 export interface Dish {
@@ -75,7 +78,7 @@ export function toRestaurant(r: RawRestaurant): Restaurant {
 
 export function toDish(d: RawDish): Dish {
   const allergens = [...d.allergens] as Allergen[];
-  // The dataset has no fish tag: all 93 Fish Fry dishes list no allergens at all.
+  // The dataset has no fish tag. All 93 Fish Fry dishes list no allergens at all.
   if (/\bfish\b/i.test(d.name) && !allergens.includes('fish')) allergens.push('fish');
   return {
     id: d.id,
@@ -91,7 +94,7 @@ export function toDish(d: RawDish): Dish {
   };
 }
 
-/** Read-only and small (3,000 dishes), so it lives in memory and search never waits for the database. */
+/** Small (3,000 dishes) and only read, so we keep it in memory and search never waits for the database. */
 export class Catalogue {
   readonly restaurants: ReadonlyMap<string, Restaurant>;
   readonly dishes: ReadonlyMap<string, Dish>;
@@ -106,7 +109,7 @@ export class Catalogue {
       else this.menus.set(d.restaurantId, [d]);
     }
   }
-  /** By id, or by its full name, since no two restaurants share one. */
+  /** By id or by full name, since no two restaurants have the same name. */
   restaurant(id: string) {
     const wanted = id.trim().toUpperCase();
     return this.restaurants.get(wanted) ?? [...this.restaurants.values()].find(r => r.name.toUpperCase() === wanted);

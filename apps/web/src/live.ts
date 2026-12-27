@@ -1,15 +1,19 @@
 import type { Json } from './api.ts';
 
-/** The server says something every 10 seconds. After this long without a word the line is dead, whatever the browser thinks. */
+/**
+ * The server says something every 10 seconds. After this long without anything the connection is dead, even if the
+ * browser disagrees.
+ */
 const QUIET_MS = 25_000;
 export interface Line {
-  /** Hangs up and calls again. The server then tells everything as it is now. */
+  /** Disconnects and connects again. The server then sends everything as it is now. */
   again: () => void;
   close: () => void;
 }
 /**
- * A live line that notices when it goes quiet. A phone that slept or changed networks can hold a dead line for minutes,
- * and an order that seems to stand still looks exactly like one that does.
+ * A live connection that notices when it goes quiet. A phone that slept or changed networks can hold a dead
+ * connection for
+ * minutes, and the order on screen would just stand still.
  */
 export function openLine(
   url: string,
@@ -45,7 +49,7 @@ export function openLine(
       });
     mine.onerror = () => {
       broken = true;
-      // The browser calls back by itself, unless the server turned it away, as it does for a moment during an update.
+      // The browser reconnects by itself, unless the server refused it, which happens for a moment during an update.
       if (mine.readyState !== EventSource.CLOSED) return;
       knock = window.setTimeout(
         async () => {

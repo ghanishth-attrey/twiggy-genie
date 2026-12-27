@@ -7,14 +7,14 @@ import { currentGroup, openGroup } from '../src/domain/group.ts';
 import { nextNewsIn } from '../src/domain/orders.ts';
 import { chat, scripted, start, type User } from './helper.ts';
 
-/** Somebody is hungry and looks at this every minute. It has to be right, about the right order, and never stand still. */
+/** Hungry people look at this every minute. It has to be correct, about the right order, and it must keep moving. */
 const ai = scripted();
 let t: Awaited<ReturnType<typeof start>>;
 before(async () => {
   t = await start(ai.model);
 });
 after(async () => {
-  t.ctx.live.close(); // lets go of every line that is still open
+  t.ctx.live.close(); // closes every connection that is still open
   await t.close();
 });
 beforeEach(() => assert.equal(ai.left(), 0));
@@ -42,7 +42,7 @@ async function order(u: User, query: string, not?: string) {
   t.clock.ms += 1000;
   return { ...placed, dish: dish.name as string, word: (dish.name as string).replace(/ \(.*/, '').toLowerCase() };
 }
-/** Two orders from two kitchens, the first one already accepted. */
+/** Two orders from two kitchens, and the first one is already accepted. */
 async function two(u: User) {
   const first = await order(u, 'pav bhaji');
   t.clock.ms += 60_000;
@@ -145,7 +145,7 @@ test('"cancel my order" never guesses between two', async () => {
 
   const x = await user(),
     [cooking, fresh] = await two(x);
-  t.clock.ms += 65_000; // the first is on the stove now, so only the second can be meant
+  t.clock.ms += 65_000; // the first one is being cooked, so only the second can be meant
   await say(x, 'cancel my order');
   assert.deepEqual(
     [(await states(x))[cooking.order_id], (await states(x))[fresh.order_id]],
@@ -180,7 +180,7 @@ test('two of the same dish from the same kitchen are told apart by the time they
 
 test('"cancel my order" with food in the tiffin and an order on its way does not mix up the two', async () => {
   const packed = async (u: User) => (await u.must('view_cart')).items.length;
-  // Asked about the tiffin, so that is what it means. The other order is not forgotten.
+  // We asked about the cart, so that is what they mean. The other order is not forgotten.
   for (const [answer, status] of [
     ['yes', 'CANCELLED'],
     ['no, leave it', 'PLACED'],
@@ -202,7 +202,7 @@ test('"cancel my order" with food in the tiffin and an order on its way does not
   await say(v, 'the first one');
   assert.equal((await states(v))[first.order_id], 'CANCELLED');
 
-  // Nothing was asked, so an order is one that was placed, and what they are packing stays.
+  // We asked nothing, so they mean the order they placed. What they are adding now stays.
   const w = await user(),
     { order_id, items } = await order(w, 'masala dosa'),
     { dish_id } = items[0];

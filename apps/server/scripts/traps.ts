@@ -1,8 +1,8 @@
 /**
- * Our copy of the hidden tests: 15 ordering traps, run against the MCP server with no AI involved.
- *   npm run traps                            in-process, with a clock we can move
- *   npm run traps -- https://your-app.url    against a running server
- * Each trap plays the most careless agent possible. The server has to stop it alone.
+ * Our copy of the hidden tests. It runs 15 ordering traps against the MCP server and uses no AI.
+ *   npm run traps                            runs in this process, with a clock we can move
+ *   npm run traps -- https://your-app.url    runs against a real server
+ * Each trap plays a very careless agent. The server has to stop it by itself.
  */
 import assert from 'node:assert/strict';
 import { connect, type Reply, start, type User } from '../test/helper.ts';
@@ -41,7 +41,7 @@ const firstDish = async (u: User, args: object) => {
   assert.ok(d, `nothing found for ${JSON.stringify(args)}`);
   return d;
 };
-/** Finds a dish by asking as someone with no restrictions, so the blocked user can be handed its id. */
+/** Finds a dish as a user without any restrictions, so we can give its id to the user who must not have it. */
 const forbidden = async (city: string, query: string, ok: (d: ReturnType<typeof all>[number]) => boolean) => {
   const found = all(await (await user({ city })).must('search_restaurants', { query, limit: 20 })).find(ok);
   assert.ok(found, `no "${query}" dish in ${city} to test with`);

@@ -27,7 +27,7 @@ export const COUNT = `(\\d{1,2}|${Object.keys(NUMBERS).join('|')})`;
 export const toNumber = (word?: string) =>
   word === undefined ? undefined : (NUMBERS[word] ?? (/^\d{1,2}$/.test(word) ? Number(word) : undefined));
 
-/** "Do masala dosa" is two of them. "Bhej do" is "send it", and "do you have" is English. */
+/** "Do masala dosa" means two of them. "Bhej do" means send it, and "do you have" is English. */
 const DO_IS_A_VERB = new RegExp(
   [
     '\\b(?:kar|bhej|mangwa|manga|de|dila|laga|bana|hata|la|rakh|bata|dikha|badal|rehne|chhod) ?do\\b',
@@ -36,11 +36,11 @@ const DO_IS_A_VERB = new RegExp(
   ].join('|'),
   'g',
 );
-/** Prices, ranges, ratings and "top 3" have numbers too, and none of them is a number of plates. */
+/** Prices, ranges, ratings and "top 3" also have numbers, but they are not a number of plates. */
 const NOT_PLATES =
   /₹ ?\d+|\d+\.\d+|\b\d+ ?(?:to|-) ?\d+|\bbetween \d+ and \d+|\b(?:under|below|within|above|over|less than|more than|max|maximum|minimum|up ?to|budget|rated|ratings?|top|best|level)(?: (?:of|is|at least|above|over))* (?:rs\.? ?)?\d+(?:\.\d+)?/g;
 const TIMES = /(?:\bx ?|× ?)(\d{1,2})\b|\b(\d{1,2}) ?(?:x\b|×)/;
-/** A number and then a word, unless the word says it is about time, money or stars. */
+/** A number followed by a word, unless the word is about time, money or stars. */
 const NUMBER_OF = new RegExp(`\\b${COUNT} (?!min|rupee|rs|se\\b|ke\\b|star|rating|baje|am\\b|pm\\b)[a-z]`);
 
 export function howMany(said: string): number | undefined {

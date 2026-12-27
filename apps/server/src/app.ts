@@ -35,7 +35,8 @@ export function createApp(ctx: Ctx, model: Model = createModel(config.genie)) {
       permissionsPolicy: { microphone: ['self'], camera: [], geolocation: [] },
     }),
   );
-  // Open to browser clients such as MCP Inspector. Safe because /mcp ignores cookies: only a bearer token counts.
+  // Open to browser clients such as MCP Inspector. This is safe because /mcp ignores cookies and only accepts a
+  // bearer token.
   app.use(
     '/mcp/*',
     cors({
@@ -47,8 +48,9 @@ export function createApp(ctx: Ctx, model: Model = createModel(config.genie)) {
   app.on(['GET', 'POST', 'DELETE'], ['/mcp', '/mcp/'], c => mcp(c.req.raw));
   app.route('/api', createApi(ctx, createGenie(ctx, mcp, model)));
   app.route('/', createConnect(ctx));
-  // The website. Every page address gets the same file; the app reads the address itself. MCP clients also
-  // look for sign-in details at addresses we don't use, and must hear "nothing here" instead of getting a web page.
+  // The website. Every page address gets the same file, and the app reads the address itself. MCP clients also look
+  // for
+  // sign-in details at addresses we don't use. They need a 404 there and not a web page.
   app.use(
     '/assets/*',
     serveStatic({ root: WEB, onFound: (_path, c) => c.header('Cache-Control', 'public, max-age=31536000, immutable') }),

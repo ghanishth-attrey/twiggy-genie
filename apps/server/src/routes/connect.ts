@@ -9,13 +9,13 @@ import { limiter } from './limit.ts';
 import { clientIp, publicOrigin } from './request.ts';
 
 /**
- * What an assistant reads and calls to sign someone in. The steps and rules are in domain/connect.ts. The page where the
- * person says yes is part of the website, at /connect.
+ * What an assistant reads and calls to sign someone in. The rules are in domain/connect.ts. The page where the person
+ * says yes is part of the website, at /connect.
  */
 export function createConnect(ctx: Ctx) {
   const app = new Hono(),
     limits = { register: limiter(20), token: limiter(300) };
-  // Browser-based assistants call these from their own pages. Nothing here reads a cookie, so any page may.
+  // Assistants in a browser call these from their own pages. Nothing here reads a cookie, so any page may do that.
   for (const path of ['/.well-known/*', '/oauth/*']) app.use(path, cors());
   app.use('/oauth/*', bodyLimit({ maxSize: 16 * 1024 }));
 
@@ -62,13 +62,13 @@ export function createConnect(ctx: Ctx) {
       limits.token(clientIp(c));
       const { token } = await form(c);
       if (typeof token === 'string') await connect.revoke(ctx, token);
-      return c.json({}); // the standard asks for the same answer whether or not the token was real
+      return c.json({}); // The standard asks for the same answer whether the token was real or not.
     }),
   );
   return app;
 }
 
-/** Assistants read errors in the standard's own format, which differs from the rest of this API. */
+/** Assistants read errors in the format of the standard, which is different from the rest of this API. */
 async function answer(c: Context, run: () => Promise<Response>): Promise<Response> {
   c.header('Cache-Control', 'no-store');
   try {

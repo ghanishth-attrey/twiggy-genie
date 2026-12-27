@@ -5,15 +5,15 @@ import { clock } from '../domain/time.ts';
 import type { OperationName, operations } from '../operations.ts';
 
 /**
- * What the model reads from each tool result. Two reasons not to pass results through untouched:
- * the free plans count tokens, and Google may read free-plan traffic, so addresses and confirmation ids stay here.
+ * What the model reads from each tool result. We don't pass results on as they are, because free plans count tokens
+ * and Google may read free plan traffic. Addresses and confirmation ids are left out.
  */
 export type ToolName = Exclude<OperationName, 'place_order'>;
 type Output<N extends OperationName> = z.output<(typeof operations)[N]['output']>;
 type Dish = Output<'search_restaurants'>['picks'][number];
 
 const VEG: Record<string, string> = { veg: 'veg', egg: 'has egg', nonveg: 'non-veg' };
-/** "Each" is there because a model once read ₹92 as the price of three. */
+/** It says "each" because a model once read ₹92 as the price of three. */
 const dish = (d: Omit<Dish, 'label'>, quantity = 1) =>
   `${d.dish_id} ${d.name} | ${d.restaurant_name} (${d.restaurant_id}) | ${inr(d.price)} each${quantity > 1 ? `, ${inr(d.price * quantity)} for ${quantity}` : ''} | ${d.eta_minutes} min | spice ${d.spice_level}/5 | rated ${d.rating} | ${VEG[d.veg_type]}${d.jain_friendly ? ', Jain' : ''}` +
   `${d.allergens.length ? ` | contains ${d.allergens.join(', ').replaceAll('_', ' ')}` : ''}${d.ordered_before ? ` | ordered ${d.ordered_before}× before` : ''}`;
@@ -49,7 +49,7 @@ const BRIEFS: { [N in ToolName]: (r: Output<N>) => string[] } = {
         .slice(0, 8),
       show = (d: Omit<Dish, 'label'>) => dish(d, Number(r.applied.quantity ?? 1));
     const out = Object.entries(r.excluded)
-      .filter(([why, n]) => n > 0 && why !== 'over_budget') // the message says that one
+      .filter(([why, n]) => n > 0 && why !== 'over_budget') // the message already says that
       .map(([why, n]) => `${n} for ${why === 'allergen' ? 'allergies' : why === 'closed' ? 'closed kitchens' : why}`);
     return [
       r.message,
@@ -82,7 +82,7 @@ const BRIEFS: { [N in ToolName]: (r: Output<N>) => string[] } = {
 export const brief = (name: ToolName, result: unknown): string =>
   (BRIEFS[name] as (r: unknown) => string[])(result).join('\n');
 
-/* ---------- the readable trace ---------- */
+// The steps a person can read
 const about = (i: Record<string, unknown>) => {
   const what =
     [i.spice, i.diet, i.cuisine, i.query]
@@ -101,7 +101,7 @@ const STARTING: Record<OperationName, (input: Record<string, unknown>) => string
   track_order: () => 'Finding your order',
   cancel_order: () => 'Cancelling your order',
 };
-/** Why a step did not work, for the person reading along. A mistake in how the AI called a tool is of no use to them. */
+/** Why a step failed, in words for the person. If the AI called a tool wrongly, they don't need the details. */
 export const failed = (code: string, text: string) =>
   code === 'INTERNAL'
     ? 'That did not work on our side'

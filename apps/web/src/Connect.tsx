@@ -4,13 +4,16 @@ import { rulesFrom } from './parts.tsx';
 import { signOut, toast, useApp } from './store.ts';
 import { ClosedTiffin, Welcome } from './Welcome.tsx';
 
-/** True while an assistant has sent someone here to say yes or no. The address holds what it asked for. */
+/** True while an assistant has sent someone here to say yes or no. The address says what it asked for. */
 export const connecting = /^\/connect\/?$/.test(location.pathname) && location.search.length > 1;
 
 interface Asked {
   name: string;
   returns_to: string;
-  /** Set when the assistant asked wrongly. It gets told, and nobody has to decide anything. */
+  /**
+   * Set when the assistant asked for something wrong. We tell the assistant, and the person doesn't have to decide
+   * anything.
+   */
   send_back?: string;
 }
 export function Connect({ signedIn }: { signedIn: boolean }) {

@@ -8,7 +8,7 @@ import { problems, tighten } from '../src/domain/safety.ts';
 import { search, vocabularyOf } from '../src/domain/search.ts';
 import { limitIn, rulesIn } from '../src/domain/stated.ts';
 
-/** Nothing here is about one allergen, one diet or one city. These tests walk through all of them. */
+/** These tests go through every allergen, every diet and every city. */
 const read = async (file: string) =>
   JSON.parse(await readFile(new URL(`../../../data/${file}.json`, import.meta.url), 'utf8'));
 const catalogue = new Catalogue(await read('restaurants'), await read('dishes'));
@@ -264,7 +264,7 @@ test('underlined words are exactly the ones the search used', () => {
   assert.deepEqual(marked('Masala dosa from Spice House 7'), ['dish:Masala', 'dish:dosa', 'restaurant:Spice House 7']);
   assert.deepEqual(marked('cheapest briyani, gluten free'), ['sort:cheapest', 'dish:briyani', 'allergen:gluten free']);
   assert.deepEqual(marked('make it two'), []);
-  // Only a single price limit or waiting time has a number, because the website turns those into sliders.
+  // Only a price limit or a waiting time has a number, because the website turns those into sliders.
   assert.deepEqual(marked('biryani rated 4.5 between 200 and 300'), [
     'dish:biryani',
     'sort:rated 4.5',

@@ -1,4 +1,4 @@
-/* Colours come from enamelled Indian kitchenware: turmeric wall, steel, painted bands. */
+/* Colours from enamelled Indian kitchenware, like turmeric, steel and painted bands. */
 :root {
   color-scheme: light dark;
   --paper: light-dark(#fff, #1f0c17);
@@ -92,7 +92,7 @@ p {
   text-underline-offset: 4px;
 }
 
-/* conversation */
+/* Conversation */
 .talk {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -166,7 +166,7 @@ h1 b {
   font-weight: 700;
 }
 
-/* the sentence is the filter */
+/* The sentence is the filter */
 .tok {
   display: inline;
   font: inherit;
@@ -218,7 +218,7 @@ h1 b {
   margin: -8px 0 16px;
 }
 
-/* tool trace */
+/* Steps Genie took */
 .tools {
   margin: 0 0 16px;
   font-size: 15px;
@@ -277,7 +277,7 @@ h1 b {
   color: var(--ink);
 }
 
-/* choices */
+/* Choices */
 .choices {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -456,7 +456,7 @@ h1 b {
   display: none;
 }
 
-/* stage */
+/* The tiffin stage */
 .stage {
   position: relative;
   height: 100%;
@@ -515,7 +515,7 @@ h1 b {
   border-radius: 50%;
   background: var(--wall);
 }
-/* A tag nobody has written a name on: you can see the wall through it. */
+/* A tag without a name. You can see the wall through it. */
 .tag.loose {
   background: color-mix(in srgb, var(--tag) 26%, transparent);
   color: var(--onwall);
@@ -751,7 +751,7 @@ h1 b {
   background: var(--steel);
   box-shadow: inset 0 -4px 0 #7f8692;
 }
-/* The owner's name, punched into the steel a letter at a time as they type it. */
+/* The owner's name, engraved letter by letter while they type it. */
 .base.named {
   height: 38px;
   display: grid;
@@ -829,7 +829,7 @@ h1 b {
   }
 }
 
-/* bill */
+/* Bill */
 .bill {
   position: relative;
   z-index: 2;
@@ -975,7 +975,7 @@ h1 b {
   margin: 0;
 }
 
-/* the one bar */
+/* The one bar */
 .foot {
   padding: 8px clamp(18px, 4vw, 56px) 10px;
   background: var(--paper);
@@ -1299,7 +1299,7 @@ kbd {
   text-decoration-color: var(--say);
 }
 
-/* whose page this is */
+/* Whose page this is */
 .top nav {
   display: flex;
   align-items: center;
@@ -1371,7 +1371,7 @@ kbd {
 .hello > .lent {
   margin-top: 20px;
 }
-/* A slip of the same paper as the name tag, with the same cut end: a rule that came from the chat. */
+/* A slip of paper like the name tag, for a rule that came from the chat. */
 .vow {
   display: flex;
   flex-wrap: wrap;
@@ -1423,7 +1423,7 @@ kbd {
 .inner > .lent {
   margin-top: 14px;
 }
-/* A guest's things are outlined in dashes. An account's are not. */
+/* A guest's things have a dashed outline. An account's don't. */
 .lent.seal {
   border-style: solid;
 }
@@ -1436,7 +1436,7 @@ kbd {
 .sure {
   display: block;
 }
-/* six places in one field, like the marks painted on a tiffin so that it finds its way home */
+/* Six boxes in one field, like the marks painted on a tiffin. */
 .field.code {
   --place: 46px;
   width: calc(var(--place) * 6 + 4px);
@@ -1488,7 +1488,7 @@ kbd {
   color: var(--ink);
 }
 
-/* the start */
+/* The start */
 .top h1,
 .top nav button {
   white-space: nowrap;
@@ -1578,7 +1578,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-/* an assistant asks to be let in */
+/* An assistant asks for access */
 .asking {
   padding-bottom: 18px;
 }
@@ -1611,7 +1611,7 @@ a.go {
   color: var(--ink);
 }
 
-/* turns */
+/* Turns */
 .talk .turn:last-child {
   min-height: 100%;
 }
@@ -1796,7 +1796,7 @@ a.go {
   color: #6b4a2c;
 }
 
-/* tiffin additions */
+/* More for the tiffin */
 .lid {
   overflow: visible;
 }
@@ -1840,7 +1840,7 @@ div.tag {
   cursor: default;
 }
 
-/* sheets and forms */
+/* Sheets and forms */
 .sheet {
   border: 0;
   padding: 0;
@@ -2100,7 +2100,7 @@ pre {
   box-shadow: 0 10px 30px #0005;
 }
 
-/* the door: before anybody has logged in */
+/* The first page, before anyone has logged in */
 .door .log {
   display: flex;
   flex-direction: column;
@@ -2121,7 +2121,7 @@ pre {
 .door .reply {
   font-size: 18px;
 }
-/* Pink is for ordering, so the way to an account stands out by its outline. */
+/* Pink is for ordering, so the button for an account has an outline instead. */
 .top .solid {
   background: none;
   border: 2px solid var(--ink);
@@ -2208,7 +2208,7 @@ pre {
   background: var(--ink);
   color: var(--paper);
 }
-/* The rules are a long page. The way on stays in reach from its first line. */
+/* The rules are a long page, so the button to continue is always in reach. */
 .welcome .long > .go {
   position: sticky;
   bottom: 0;
@@ -2235,7 +2235,7 @@ pre {
   margin-left: 12px;
 }
 
-/* first visit and friends */
+/* First visit and friends */
 .welcome .log > *,
 .join .log > * {
   max-width: 600px;
@@ -2337,7 +2337,7 @@ pre {
     padding-top: 4vh;
     padding-bottom: 20px;
   }
-  /* The tiffin is out of sight here, so what makes a guest's visit different comes before the food. */
+  /* You can't see the tiffin here, so what is different for a guest comes before the food. */
   .hello > .lent:not(.seal) {
     order: 1;
     margin: 0 0 6px;
@@ -2397,7 +2397,7 @@ pre {
     width: min(392px, 70%);
   }
 }
-/* A guest gets the two ways in first. The rest is one tap away, in the profile. */
+/* A guest sees the two ways in first. The rest is one tap away in the profile. */
 @media (max-width: 1060px) {
   .visiting .more-of-it {
     display: none;

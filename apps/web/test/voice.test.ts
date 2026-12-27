@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 
 /**
- * No real microphone and no real speech service: each test says what a browser does, and looks at what the person sees.
- * The rule for all of them: it ends in words or in a sentence that helps, never in silence.
+ * There is no real microphone or speech service here. Each test plays one kind of browser and checks what the person
+ * sees.
+ * It always has to end with words or with a helpful sentence, and never in silence.
  */
 type Script = (r: Fake) => void;
 let script: Script[] = [],
@@ -86,7 +87,7 @@ afterEach(async () => {
   await pass(LIMITS.closing);
   mock.timers.reset();
 });
-/** Nothing runs any more, and there is something to read. */
+/** Nothing is running any more and there is a message to read. */
 const told = (what: RegExp, elsewhere = false) => {
   const s = voiceState();
   assert.equal(s.phase, 'idle');

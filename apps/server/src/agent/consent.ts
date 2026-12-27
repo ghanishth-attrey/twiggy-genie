@@ -1,8 +1,7 @@
 /**
- * Decides whether a message is a yes. This is code, not the model, because it is what spends the user's money.
- *
- * It works by leftovers: take away the words that mean yes and the harmless words around them, and if anything
- * remains, it is not a plain yes. So "yes, but make it two" goes to Genie as a change, not to the kitchen.
+ * Decides if a message is a yes. This is code and not the model, because a yes spends the user's money.
+ * We remove the words that mean yes and the harmless words around them. If anything is left, it is not a plain yes.
+ * So "yes, but make it two" goes to Genie as a change.
  */
 
 /** Names the order itself, so it is clear even if Genie's last question was about something else. */
@@ -23,10 +22,10 @@ export function consent(message: string): Consent {
   return afterPlace !== text ? 'place' : afterYes !== afterPlace ? 'yes' : undefined;
 }
 
-/** Words no English sentence has, so one is enough. */
+/** These words don't appear in English sentences, so one of them is enough. */
 const ONLY_HINDI =
   /\b(mujhe|muje|chahiye|chaiye|kuch|kuchh|nahi|nahin|bhejo|mangwa|mangwao|mangao|karo|dijiye|haan|thoda|zyada|jaldi|theek|rehne|raha|rahi|hoon|kitna|kitne|kaunsa|kahan|sabse|shukriya|dhanyav\w+|dikhao|batao|ruko|chalega|badalna|bhookh|kaise|paise|mera|meri|itna|itni|sasta|sasti|pet bhar|lagega|milega|isme|ismein|(kar|de|bhej|laga|hata) ?do)\b/;
-/** Hindi written in English letters. Used so the sentences written in code match the language of the chat. */
+/** Hindi written in English letters. Used so that sentences written by code match the language of the chat. */
 export const isHinglish = (text: string) =>
   /[\u0900-\u097f]/.test(text) ||
   ONLY_HINDI.test(text.toLowerCase()) ||
@@ -37,13 +36,16 @@ export const isHinglish = (text: string) =>
     )
     ?.filter(w => !['do', 'mat', 'se'].includes(w)).length ?? 0) >= 2;
 
-/** The language Genie's own words are in, so that what code adds to them matches. Short replies keep the language of the chat. */
+/**
+ * The language Genie is answering in, so that what code adds is in the same one. Short replies keep the language of
+ * the chat.
+ */
 export const soundsHinglish = (reply: string, before: boolean) =>
   isHinglish(reply) ||
   (before &&
     (reply.toLowerCase().match(/\b(the|your|you|i|have|added|from|would|is|for|and|to|with)\b/g)?.length ?? 0) < 3);
 
-/** Which language to answer in. Newest message first: a short or neutral one, such as "yes", keeps the language of the one before. */
+/** Which language to answer in. A short message like "yes" keeps the language of the message before it. */
 export function speaksHinglish(messages: string[]): boolean {
   for (const m of messages.slice(0, 5)) {
     if (isHinglish(m)) return true;

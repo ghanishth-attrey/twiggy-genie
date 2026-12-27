@@ -6,12 +6,12 @@ import { report } from '../log.ts';
 import { Catalogue, type RawDish, type RawRestaurant, toDish } from './catalogue.ts';
 
 /**
- * The menus as the database has them. A copy in memory keeps search instant, and is compared with the database every few
- * seconds while somebody is using it. So when a kitchen closes or a price changes there, everybody sees it at once.
+ * The menus as they are in the database. We keep a copy in memory so search is fast, and compare it with the database
+ * every few seconds while someone is using it. So a closed kitchen or a new price shows up quickly.
  */
 export interface Menus {
   readonly current: Catalogue;
-  /** Reads the menus again if they changed. Asks the database at most every few seconds, unless `atOnce`. */
+  /** Loads the menus again if they changed. Asks the database at most every few seconds, unless `atOnce` is set. */
   check(atOnce?: boolean): Promise<void>;
 }
 
@@ -31,7 +31,7 @@ const rawDish = (d: typeof s.dishes.$inferSelect): RawDish => ({
 });
 
 export async function openMenus(db: Db, now: () => Date): Promise<Menus> {
-  /** One short line that differs as soon as anything in the menus does. */
+  /** One short line that changes when anything in the menus changes. */
   const fingerprint = async () => {
     const found = await db.execute(sql`select
       (select md5(string_agg(r::text, '' order by id)) from ${s.restaurants} r) ||
@@ -46,7 +46,7 @@ export async function openMenus(db: Db, now: () => Date): Promise<Menus> {
     return new Catalogue(restaurants.map(rawRestaurant), dishes.map(rawDish));
   };
 
-  // The line is taken first: a change that slips in between is then found by the next check.
+  // We take this line first, so a change that happens in between is found by the next check.
   let print = await fingerprint(),
     current = await read(),
     checkedAt = now().getTime(),
@@ -60,7 +60,7 @@ export async function openMenus(db: Db, now: () => Date): Promise<Menus> {
       }
       checkedAt = now().getTime();
     } catch (error) {
-      report('Checking the menus', error); // yesterday's menu is better than no menu, and an order is checked again anyway
+      report('Checking the menus', error); // An old menu is better than none, and an order is checked again anyway.
     }
   };
   return {
@@ -78,7 +78,10 @@ export async function openMenus(db: Db, now: () => Date): Promise<Menus> {
   };
 }
 
-/** These dishes and whether their kitchen is open, read from the database this moment. For the last check before an order. */
+/**
+ * These dishes and whether their kitchen is open, read from the database right now. Used for the last check before an
+ * order.
+ */
 export async function rightNow(tx: Pick<Tx, 'select'>, dishIds: string[]) {
   const rows = await tx
     .select({ dish: s.dishes, isOpen: s.restaurants.isOpen })

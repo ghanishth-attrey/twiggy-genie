@@ -2,7 +2,7 @@ import type { Dish, Restaurant } from './catalogue.ts';
 import { DomainError, type ErrorCode } from './errors.ts';
 import { type Allergen, DIETS, type Diet, type Profile } from './profile.ts';
 
-/** What a particular order must respect: the profile, plus anything stricter said in the conversation. */
+/** What an order has to follow. The profile, plus anything stricter said in the chat. */
 export interface Rules {
   diet: Diet;
   allergens: Allergen[];
@@ -19,7 +19,7 @@ export interface Problem {
   reason: string;
 }
 
-/** Extra rules can only tighten. There is no argument that loosens the profile. */
+/** Extra rules can only make it stricter. Nothing here can loosen the profile. */
 export function tighten(profile: Pick<Profile, 'diet' | 'allergens' | 'city'>, extra: Spoken = {}): Rules {
   const diet = extra.diet && DIETS.indexOf(extra.diet) > DIETS.indexOf(profile.diet) ? extra.diet : profile.diet;
   return { diet, allergens: [...new Set([...profile.allergens, ...(extra.allergens ?? [])])], city: profile.city };
@@ -49,7 +49,7 @@ const DIET_NAME: Record<Diet, string> = {
   jain: 'Jain',
 };
 
-/** Every reason this dish cannot be ordered, most serious first. Empty means it is allowed. */
+/** Every reason this dish can't be ordered, most serious first. An empty list means it is allowed. */
 export function problems(dish: Dish, restaurant: Restaurant, rules: Rules): Problem[] {
   const out: Problem[] = [];
   const hits = dish.allergens.filter(a => rules.allergens.includes(a));

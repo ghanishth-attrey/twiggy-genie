@@ -10,7 +10,7 @@ import { openMenus } from '../src/domain/menus.ts';
 import type { Weather } from '../src/domain/moment.ts';
 import { noPost, type Post } from '../src/domain/post.ts';
 
-/** Everybody in a chat test is at home. From one address they would run into our own limit for one address. */
+/** Gives everyone in a chat test their own address. With one shared address they would hit our own rate limit. */
 const ADDRESS = 'x-test-address';
 (config as { clientIpHeader?: string }).clientIpHeader ??= ADDRESS;
 
@@ -35,7 +35,7 @@ export async function start(model: Model = scripted().model, url = process.env.T
   };
   const app = createApp(ctx, model);
   const fetchApp = (input: string | URL | Request, init?: RequestInit) => {
-    clock.ms++; // With a clock that stands still, a chat has no order, and Genie would read its own history backwards.
+    clock.ms++; // If the clock stands still, the messages of a chat have no order and Genie reads its history backwards.
     return Promise.resolve(app.fetch(new Request(input, init)));
   };
   return {
@@ -50,7 +50,7 @@ export async function start(model: Model = scripted().model, url = process.env.T
 }
 
 export type Reply = { ok: true; data: any } | { ok: false; code: string; text: string; details: any };
-/** Gets a token from the contract endpoint and talks to /mcp the way a real client does. */
+/** Gets a token from the public endpoint and talks to /mcp like a real client. */
 export async function connect(base: string, profile: object, fetchImpl: typeof fetch = fetch) {
   const res = await fetchImpl(`${base}/api/eval/token`, {
     method: 'POST',
@@ -92,9 +92,9 @@ export async function connect(base: string, profile: object, fetchImpl: typeof f
 }
 export type User = Awaited<ReturnType<typeof connect>>;
 
-/* ---------- Genie ---------- */
+// Genie
 type Reaction = { say?: string; use?: [name: string, input?: object][]; dies?: boolean; until?: Promise<void> } | Error;
-/** A stand-in for the AI that does exactly what a test tells it, one reaction per model call. */
+/** A fake AI that does exactly what a test tells it, one answer per model call. */
 export function scripted() {
   const queue: (Reaction | ((request: ModelRequest) => Reaction))[] = [],
     seen: ModelRequest[] = [];
@@ -124,7 +124,7 @@ export function scripted() {
   return {
     model,
     seen,
-    /** For what code may answer without asking the AI. */
+    /** For things code has to answer without asking the AI. */
     drop: () => {
       queue.length = 0;
     },
@@ -135,7 +135,7 @@ export function scripted() {
   };
 }
 
-/** Sends one chat message and collects everything streamed back. */
+/** Sends one chat message and collects everything that is streamed back. */
 export async function chat(fetchImpl: typeof fetch, base: string, token: string, message: string, extra: object = {}) {
   const res = await fetchImpl(`${base}/api/chat`, {
     method: 'POST',

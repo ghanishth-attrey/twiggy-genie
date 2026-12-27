@@ -10,7 +10,7 @@ const me = { name: 'Ananya', diet: 'veg', al: ['peanut'], city: 'Bengaluru', bud
 const eff = () => ({ ...me, al: [...new Set([...me.al, ...me.chat])] });
 let cart = [], preview = null, order = null, turn = null, last = null, sound = false;
 
-/* ---------- small physical touches ---------- */
+// Small physical touches
 let ac;
 function clink(f = 1900, v = .12) {
   if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12);
@@ -29,10 +29,10 @@ function fly(svg, done) {
   document.body.append(c);
   const x = b.left + b.width / 2 - a.left - a.width / 2, y = b.top - a.top - a.height / 2;
   c.animate([{ transform: 'none' }, { transform: `translate(${x * .55}px,${Math.min(y, 0) - 110}px) scale(1.05) rotate(70deg)`, offset: .5 }, { transform: `translate(${x}px,${y}px) scale(.45) rotate(170deg)` }], { duration: 560, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'forwards' });
-  setTimeout(() => { c.remove(); done(); }, 560); // a timer, so packing never depends on the animation
+  setTimeout(() => { c.remove(); done(); }, 560); // a timer, so adding never depends on the animation
 }
 
-/* ---------- conversation ---------- */
+// Conversation
 function speak(el, html, stream = true) {
   el.innerHTML = html;
   if (!stream || still) return;
@@ -66,7 +66,7 @@ function trace(line, steps) {
 const ARROW = '<svg class="to" viewBox="0 0 44 24" aria-hidden="true"><path d="M3 12h36M30 4l9 8-9 8" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const plate = html => turn.body.insertAdjacentHTML('beforeend', `<div class="plate" aria-hidden="true">${html}</div>`);
 
-/* the sentence you typed stays editable */
+/* The sentence you typed stays editable */
 const label = k => k.type == 'price' ? inr(k.val) : k.type == 'time' ? `${k.val} minutes` : null;
 const locked = k => k.type == 'allergen' || k.type == 'diet' && RANK.indexOf(me.diet) >= RANK.indexOf(k.val);
 function drawSaid() {
@@ -94,7 +94,7 @@ function slider(b, k) {
   b.onkeydown = e => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5 }[e.key]; if (d) { e.preventDefault(); set(k.val + d * st); } };
 }
 
-/* ---------- finding food ---------- */
+// Finding food
 const NEAR = [[/biryani|rice/, /rice|biryani|khichdi|upma/i], [/prawn|crab|fish/, /fish|curry|chettinad|josh|masala/i], [/paneer/, /paneer/i], [/dosa|idli|vada/, /dosa|idli|vada|upma/i], [/noodle|manchurian/, /rice|chilli|roll/i]];
 function nearest(r) {
   const pool = r.town.filter(d => !Rules.refuse(d, r.who)), key = r.f.dish || '', re = NEAR.find(n => n[0].test(key))?.[1] || (r.f.cuisine == 'Chinese' ? /schezwan|chettinad|roll|biryani|kadai|mysore/i : /./);
@@ -154,7 +154,7 @@ function cards(ps, qty) {
   turn.body.append(w);
 }
 
-/* ---------- the tiffin ---------- */
+// The tiffin
 const total = () => cart.reduce((s, c) => s + c.d.price * c.q, 0);
 const key = () => cart.map(c => c.d.id + 'x' + c.q).join();
 const wait = () => Math.ceil(Math.max(...cart.map(c => c.d.prep)) + travel(cart[0].d.r));
@@ -173,7 +173,7 @@ function change(fn) {
   if (had) { const c = $('#code'); c.classList.add('wipe'); setTimeout(() => { c.classList.remove('wipe'); stage(); }, still ? 0 : 420); setTimeout(() => $('#bill .fine') && ($('#bill .fine').textContent = 'The tiffin changed, so the old code stopped working. Check the order again.'), still ? 10 : 440); }
   else stage();
 }
-/* The next button appears where the last one was, so a double click must not run on into an order. */
+/* The next button appears where the last one was, so a double click must not order. */
 let ready = 0; const arm = () => ready = Date.now() + 700;
 function check() {
   if (!cart.length) return; arm();
@@ -236,7 +236,7 @@ function tick() {
 $('#bill').removeAttribute('aria-live'); setInterval(tick, 1000);
 $('#tiers').onclick = e => { const b = e.target.closest('button'); if (!b) return; const { i, n } = b.dataset; change(() => { cart[i].q += +n; last = cart[i].d; if (!cart[i].q) cart.splice(i, 1); }); clink(2300, .06); $(`#tiers [data-i="${i}"][data-n="${n}"]`)?.focus({ preventScroll: true }); };
 
-/* ---------- understanding a message ---------- */
+// Understanding a message
 function clarify() {
   const u = eff(), can = f => DS.some(d => d.r.city == me.city && !Rules.refuse(d, u) && f(d));
   reply('Happy to. What are you in the mood for?', { answers: [{ label: 'Spicy', dish: u.diet == 'nonveg' ? 'Chettinad Chicken' : 'Mysore Masala Dosa', say: 'something spicy' }, { label: 'Light', dish: 'Idli Sambar', say: 'something light' }, can(d => d.r.cuisine == 'Desserts') && { label: 'Sweet', dish: 'Fruit Custard', say: 'a dessert' }].filter(Boolean) });
@@ -278,7 +278,7 @@ function hints() {
   $('#hints').replaceChildren(...h.map(t => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => ask(t); return b; }));
 }
 
-/* ---------- house rules ---------- */
+// House rules
 function openRules() {
   const opt = (n, t, v, l, on) => `<label><input type="${t}" name="${n}" value="${v}"${on ? ' checked' : ''}><span>${l}</span></label>`;
   $('#rulesf').innerHTML = `<h2 id="rulesh">Your rules</h2><p>Genie never packs a dish that breaks these, whatever a restaurant or a message says.</p>

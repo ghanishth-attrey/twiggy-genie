@@ -12,7 +12,7 @@ import * as s from '../src/db/schema.ts';
 import { isSafeRedirect } from '../src/domain/connect.ts';
 import { start } from './helper.ts';
 
-/** Signing in from Claude, ChatGPT or Cursor with nothing but our address. */
+/** Signing in from Claude, ChatGPT or Cursor with only our address. */
 let t: Awaited<ReturnType<typeof start>>;
 before(async () => {
   t = await start();
@@ -88,7 +88,7 @@ const works = async (token: string) => {
   });
   return res.status === 200;
 };
-/** A whole sign-in, ending with the two tokens. */
+/** A complete sign-in that ends with the two tokens. */
 async function connected(cookie: string, input: object = {}) {
   const client = await register(input),
     { verifier, challenge } = pkce(),
@@ -149,7 +149,7 @@ test("the official MCP client signs in with nothing but our address, then orders
   const found = (await client.callTool({ name: 'search_restaurants', arguments: {} })).structuredContent as any;
   assert.deepEqual([found.applied.city, found.applied.diet, found.applied.avoiding], ['Pune', 'veg', ['peanut']]);
 
-  // A day later the token has run out. The client renews it by itself and nobody has to sign in again.
+  // A day later the token has expired. The client renews it by itself and nobody has to sign in again.
   const before = kept.tokens.access_token;
   t.clock.ms += 25 * 3_600_000;
   try {
@@ -254,7 +254,7 @@ test('our page never sends an answer to an address the assistant did not registe
     assert.deepEqual([res.status, res.go], [400, undefined], redirect_uri);
   }
   assert.equal((await ask({ client_id: 'nobody' })).status, 404);
-  // Mistakes that are the assistant's to hear go back to it, and never with a code.
+  // Mistakes of the assistant are sent back to it, and never with a code.
   for (const [extra, error] of [
     [{ response_type: 'token' }, 'unsupported_response_type'],
     [{ code_challenge_method: 'plain' }, 'invalid_request'],
@@ -315,7 +315,7 @@ test('only addresses that lead back to an app can be registered', async () => {
   assert.equal(odd.client_name.length, 60);
   assert.ok(!/[\n\u202e]/.test(odd.client_name));
   assert.equal(odd.client_secret, undefined);
-  // A program on this computer picks a free port each time, so only there may the port differ.
+  // A program on this computer picks a free port each time, so only the port may differ there.
   const local = await register({ redirect_uris: ['http://localhost:1000/cb'] }),
     { cookie } = await member(),
     go = async (redirect_uri: string) =>

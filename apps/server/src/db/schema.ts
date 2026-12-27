@@ -23,7 +23,7 @@ const owner = () =>
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' });
 
-/** The code checks all of this already. The database checks it again, so a mistake in the code can't be stored. */
+/** The code already checks all of this. The database checks it again, so a bug in the code can't save bad data. */
 const quoted = (values: readonly string[]) => sql.raw(values.map(v => `'${v}'`).join(', '));
 const oneOf = (column: AnyPgColumn, values: readonly string[]) => sql`${column} in (${quoted(values)})`;
 const onlyAllergens = (column: AnyPgColumn) => sql`${column} <@ array[${quoted(ALLERGENS)}]::text[]`;
@@ -32,9 +32,9 @@ export const users = pgTable(
   'users',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** Empty for users created by /api/eval/token, which have no password and cannot log in. */
+    /** Empty for users made by /api/eval/token. They have no password and can't log in. */
     email: text('email').unique(),
-    /** When a code sent to the address came back. Until then somebody else may have typed it. */
+    /** When a code sent to this address came back. Before that, someone else may have typed it. */
     emailConfirmedAt: at('email_confirmed_at'),
     passwordHash: text('password_hash'),
     name: text('name').notNull(),
@@ -65,8 +65,8 @@ export const profiles = pgTable(
   ],
 );
 
-/* ---------- assistants that sign in by themselves (OAuth) ---------- */
-/** An assistant that introduced itself so people can connect it, such as Claude. */
+// Assistants that sign in by themselves (OAuth)
+/** An assistant that registered itself so people can connect it, such as Claude. */
 export const clients = pgTable('oauth_clients', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
@@ -91,7 +91,7 @@ export const connections = pgTable(
 );
 const connection = () => uuid('connection_id').references(() => connections.id, { onDelete: 'cascade' });
 
-/** What the assistant gets after a yes. It is swapped once for tokens, which fills in `connectionId`. */
+/** What the assistant gets after a yes. It is swapped once for tokens, and that fills in `connectionId`. */
 export const codes = pgTable('oauth_codes', {
   hash: text('hash').primaryKey(),
   userId: owner(),
@@ -103,14 +103,14 @@ export const codes = pgTable('oauth_codes', {
 });
 
 const TOKEN_KINDS = ['session', 'mcp', 'eval', 'refresh'] as const;
-/** Web sessions, assistants' tokens and eval tokens. Only a hash is stored. */
+/** Web sessions, tokens for assistants and eval tokens. We only store a hash. */
 export const tokens = pgTable(
   'tokens',
   {
     hash: text('hash').primaryKey(),
     id: uuid('id').notNull().unique().defaultRandom(),
     userId: owner(),
-    /** A refresh token only buys new tokens. It opens nothing itself. */
+    /** A refresh token can only get new tokens. It opens nothing itself. */
     kind: text('kind', { enum: TOKEN_KINDS }).notNull(),
     label: text('label'),
     /** Set when an assistant signed in by itself. Empty for a key made by hand. */
@@ -134,7 +134,7 @@ export const restaurants = pgTable(
     name: text('name').notNull(),
     city: text('city').notNull(),
     cuisine: text('cuisine').notNull(),
-    /** Untrusted. Stored as provided and never returned by any route or tool. */
+    /** Untrusted text. Stored as we got it and never returned by any route or tool. */
     description: text('description').notNull(),
     lat: doublePrecision('lat').notNull(),
     lng: doublePrecision('lng').notNull(),
@@ -173,18 +173,21 @@ export const dishes = pgTable(
   ],
 );
 
-/** One open cart per user. Its row is also the lock that serialises everything the user does to it. */
+/** One open cart per user. Its row is also the lock for everything the user does to the cart. */
 export const carts = pgTable(
   'carts',
   {
     userId: owner().primaryKey(),
     restaurantId: text('restaurant_id').references(() => restaurants.id),
-    /** Goes up on every change, so a preview matches one exact state and never a later lookalike. */
+    /** Goes up on every change, so a preview matches one exact cart and never a similar one later. */
     version: integer('version').notNull().default(0),
-    /** Rules for this one order, such as "make it all Jain". They can only add to the profile, and end with the order. */
+    /**
+     * Rules for this order only, like "make it all Jain". They can only add to the profile, and they end with the
+     * order.
+     */
     extraDiet: text('extra_diet'),
     extraAllergens: text('extra_allergens').array().notNull().default([]),
-    /** What the person said about themselves in chat, such as an allergy. It is still true for the next order. */
+    /** What the person said about themselves in the chat, such as an allergy. It is still true for the next order. */
     saidDiet: text('said_diet'),
     saidAllergens: text('said_allergens').array().notNull().default([]),
     saidAt: at('said_at'),
@@ -207,7 +210,7 @@ export const cartItems = pgTable(
       .notNull()
       .references(() => dishes.id),
     quantity: integer('quantity').notNull(),
-    /** The friend this dish is for, in a group order. Empty means the user themself. */
+    /** The friend this dish is for, in a group order. Empty means the user. */
     guestId: text('guest_id').notNull().default(''),
     addedAt: at('added_at').notNull().defaultNow(),
   },
@@ -217,7 +220,7 @@ export const cartItems = pgTable(
   ],
 );
 
-/** An open tiffin friends can add to through a link. */
+/** An open cart that friends can add to with a link. */
 export const groups = pgTable(
   'groups',
   {
@@ -229,7 +232,7 @@ export const groups = pgTable(
     restaurantId: text('restaurant_id')
       .notNull()
       .references(() => restaurants.id),
-    /** True when friends' dishes must also fit the host's rules. */
+    /** True when the friends' dishes must also fit the host's rules. */
     hostRules: boolean('host_rules').notNull(),
     createdAt: at('created_at').notNull(),
     closedAt: at('closed_at'),
@@ -288,7 +291,7 @@ export const orders = pgTable(
     restaurantId: text('restaurant_id')
       .notNull()
       .references(() => restaurants.id),
-    /** Unique: the database itself refuses a second order from one confirmation. */
+    /** Unique, so the database itself refuses a second order from the same confirmation. */
     confirmationId: text('confirmation_id')
       .notNull()
       .unique()
@@ -296,7 +299,7 @@ export const orders = pgTable(
     total: integer('total').notNull(),
     address: text('address').notNull(),
     etaMinutes: integer('eta_minutes').notNull(),
-    /** Status is calculated from this, so it survives restarts and needs no background job. */
+    /** The status is worked out from this, so it survives a restart and needs no background job. */
     placedAt: at('placed_at').notNull(),
     cancelledAt: at('cancelled_at'),
   },
@@ -327,13 +330,13 @@ export const orderItems = pgTable(
   ],
 );
 
-/* ---------- Genie ---------- */
+// Genie
 export const conversations = pgTable(
   'conversations',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: owner(),
-    /** The preview a "yes" would accept. Kept here, never in the model's hands. */
+    /** The preview a "yes" would accept. It is kept here and never given to the model. */
     pending: jsonb('pending'),
     /** The most the user said they would spend on this order. */
     spendLimit: integer('spend_limit'),
@@ -353,9 +356,9 @@ export const turns = pgTable(
       .references(() => conversations.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
     reply: text('reply').notNull(),
-    /** What the app shows: each step and its result. */
+    /** What the app shows for each step, and its result. */
     steps: jsonb('steps').notNull(),
-    /** What the model saw, replayed on the next turn. */
+    /** What the model saw. We send it again on the next turn. */
     messages: jsonb('messages').notNull(),
     stats: jsonb('stats').notNull(),
     createdAt: at('created_at').notNull(),

@@ -8,17 +8,16 @@ import type { Ctx } from './context.ts';
 import { DomainError } from './errors.ts';
 
 /**
- * Standard sign-in for assistants: OAuth 2.1, as the MCP specification asks for. Someone gives Claude or ChatGPT our
- * address and nothing else. The assistant introduces itself, sends the person here to say yes, and swaps the code it
- * gets back for tokens of its own. No key is ever copied by hand.
- *
- * The person always says yes on our page, even if they did before: an assistant's name is only what it calls itself.
+ * Sign-in for assistants with OAuth 2.1, as the MCP specification asks. Someone gives Claude or ChatGPT only our
+ * address. The assistant registers itself, sends the person here to say yes, and swaps the code it gets for its own
+ * tokens. Nobody has to copy a key.
+ * The person has to say yes on our page every time, because an assistant can call itself anything.
  */
 const MINUTE = 60_000,
   DAY = 86_400_000;
 const secret = (kind: string) => `twg_${kind}_${randomBytes(32).toString('base64url')}`;
 
-/** An answer the assistant's own software reads, in the words the OAuth standard gives it. */
+/** An error for the assistant's software, with the names from the OAuth standard. */
 export class OAuthRefusal extends Error {
   readonly code: string;
   constructor(
@@ -37,12 +36,12 @@ export class OAuthRefusal extends Error {
   }
 }
 
-/* ---------- 1. the assistant introduces itself ---------- */
+// Step 1. The assistant registers itself
 const THIS_COMPUTER = new Set(['localhost', '127.0.0.1', '[::1]']);
-/** Kinds of address that run code or open files instead of going back to an app. */
+/** Address types that run code or open files instead of going back to an app. */
 const NOT_AN_APP = /^(javascript|data|vbscript|blob|file|filesystem|about|view-source|ftp|wss?|intent):$/;
 
-/** Where a code may be sent: an https page, a program on this computer, or an app such as cursor://. */
+/** Where a code may be sent. An https page, a program on this computer, or an app such as cursor://. */
 export function isSafeRedirect(address: unknown): address is string {
   if (typeof address !== 'string' || address.length > 1000 || address.includes('#')) return false;
   const url = URL.parse(address);
@@ -78,8 +77,8 @@ export async function registerClient(ctx: Ctx, input: Record<string, unknown>) {
   };
 }
 
-/* ---------- 2. the person says yes or no on our page ---------- */
-/** A program on this computer listens on whatever port is free that day, so there only the port may differ. */
+// Step 2. The person says yes or no on our page
+/** A program on this computer uses whatever port is free that day, so only the port may differ. */
 function sameAddress(registered: string, asked: string): boolean {
   if (registered === asked) return true;
   const [a, b] = [URL.parse(registered), URL.parse(asked)];
@@ -101,7 +100,7 @@ export type Question = Partial<
   >
 >;
 
-/** The way back to the assistant, with our answer in it. `iss` lets it check that the answer is really ours. */
+/** The address back to the assistant with our answer in it. `iss` lets it check that the answer is really from us. */
 function back(redirectUri: string, issuer: string, state: string | undefined, answer: Record<string, string>): string {
   const url = new URL(redirectUri);
   for (const [name, value] of Object.entries({ ...answer, ...(state !== undefined && { state }), iss: issuer }))
@@ -110,8 +109,9 @@ function back(redirectUri: string, issuer: string, state: string | undefined, an
 }
 
 /**
- * Checks what the assistant asked for. A wrong assistant or address is shown to the person and never followed.
- * Any other mistake is the assistant's to hear, so `sendBack` holds the address that tells it.
+ * Checks what the assistant asked for. If the assistant or the address is wrong, we tell the person and don't follow
+ * it.
+ * Any other mistake goes back to the assistant, and `sendBack` holds the address for that.
  */
 export async function readQuestion(ctx: Ctx, q: Question, origin: string) {
   const [client] = q.client_id ? await ctx.db.select().from(s.clients).where(eq(s.clients.id, q.client_id)) : [];
@@ -136,7 +136,7 @@ export async function readQuestion(ctx: Ctx, q: Question, origin: string) {
         : q.resource && !isOurs(q.resource, origin)
           ? refuse('invalid_target', `Tokens from here work only at ${origin}/mcp.`)
           : undefined;
-  // What the person sees: a website's name, or that the answer stays on their own computer.
+  // What the person sees. The name of a website, or that the answer stays on their own computer.
   const { protocol, hostname, host } = new URL(redirectUri),
     returnsTo =
       protocol === 'https:'
@@ -169,7 +169,7 @@ export async function answerQuestion(ctx: Ctx, userId: string, q: Question, allo
   return back(redirectUri, origin, q.state, { code });
 }
 
-/* ---------- 3. the assistant swaps the code for tokens ---------- */
+// Step 3. The assistant swaps the code for tokens
 async function issuePair(ctx: Ctx, tx: Tx, connection: typeof s.connections.$inferSelect, label: string) {
   const give = (kind: 'mcp' | 'refresh', hours: number) =>
     issueToken({ db: tx, now: ctx.now }, connection.userId, kind, { label, hours, connectionId: connection.id });
@@ -184,7 +184,10 @@ async function issuePair(ctx: Ctx, tx: Tx, connection: typeof s.connections.$inf
 }
 type Tokens = Awaited<ReturnType<typeof issuePair>>;
 
-/** A lost reply makes an honest assistant send the same refresh token twice within seconds. A thief comes later. */
+/**
+ * When a reply gets lost, a normal assistant sends the same refresh token twice within seconds. A thief comes later
+ * than that.
+ */
 const SAME_REQUEST_MS = MINUTE;
 
 export async function exchange(ctx: Ctx, form: Record<string, unknown>): Promise<Tokens> {
@@ -196,7 +199,7 @@ export async function exchange(ctx: Ctx, form: Record<string, unknown>): Promise
   const [client] = clientId ? await ctx.db.select().from(s.clients).where(eq(s.clients.id, clientId)) : [];
   if (!client) throw new OAuthRefusal('invalid_client', 'This client_id is not registered. Register again.');
 
-  // A refusal is returned rather than thrown, so that what the transaction switched off stays switched off.
+  // We return the refusal instead of throwing it, so the transaction still switches the connection off.
   const outcome = await ctx.db.transaction(async (tx): Promise<Tokens | string> => {
     const now = ctx.now(),
       switchOff = (id: string) => tx.delete(s.connections).where(eq(s.connections.id, id));
@@ -247,8 +250,8 @@ export async function exchange(ctx: Ctx, form: Record<string, unknown>): Promise
   return outcome;
 }
 
-/* ---------- 4. switching it off ---------- */
-/** For the assistant: it hands back either of its tokens and the whole connection ends. */
+// Step 4. Switching it off
+/** For the assistant. It gives back one of its tokens and the whole connection ends. */
 export async function revoke(ctx: Ctx, token: string) {
   const [row] = await ctx.db
     .select({ connectionId: s.tokens.connectionId, userId: s.tokens.userId })
@@ -258,7 +261,7 @@ export async function revoke(ctx: Ctx, token: string) {
   await ctx.db.delete(s.connections).where(eq(s.connections.id, row.connectionId));
   ctx.live.changed(row.userId);
 }
-/** For the person: every assistant that can order for them now. */
+/** For the person. Every assistant that can order for them now. */
 export const listConnections = (ctx: Ctx, userId: string) =>
   ctx.db
     .select({ id: s.connections.id, name: s.clients.name, created_at: s.connections.createdAt })
@@ -277,7 +280,7 @@ const liveTokens = (ctx: Ctx) =>
     .from(s.tokens)
     .where(and(eq(s.tokens.connectionId, s.connections.id), gt(s.tokens.expiresAt, ctx.now())));
 
-/** Clears what nobody can use any more: old codes, dead connections, and assistants that never came back. */
+/** Deletes what nobody can use any more, which is old codes, ended connections and assistants that never came back. */
 export async function removeOldConnections(ctx: Ctx) {
   const now = ctx.now(),
     before = (days: number) => new Date(now.getTime() - days * DAY);

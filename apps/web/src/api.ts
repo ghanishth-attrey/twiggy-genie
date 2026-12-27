@@ -1,4 +1,4 @@
-/** JSON from the server, read field by field. */
+/** JSON from the server. Read it field by field. */
 // biome-ignore lint/suspicious/noExplicitAny: this is the one place that says so
 export type Json = any;
 
@@ -13,9 +13,9 @@ export class Refused extends Error {
 }
 const OFFLINE = 'You seem to be offline. Nothing was changed.',
   PATIENCE_MS = 20_000,
-  /** Genie's line carries a beat every 10 seconds, so a longer silence is a dead line and not a slow answer. */
+  /** Genie's stream has a beat every 10 seconds, so a longer silence means the connection is dead. */
   QUIET_MS = 25_000;
-/** The request may have arrived and only its answer got lost. */
+/** The request may have arrived and only the answer got lost. */
 export const UNSURE = 'UNSURE',
   DROPPED = 'DROPPED';
 
@@ -52,7 +52,7 @@ export async function api<T>(
   try {
     data = JSON.parse(text);
   } catch {
-    // The sign-in page of a café's wifi answers everything with "200, here is some HTML". That is not our server.
+    // The login page of a cafe's wifi answers everything with "200, here is some HTML". That is not our server.
     if (res.ok) throw lost();
   }
   if (!res.ok)
@@ -64,7 +64,7 @@ export async function api<T>(
   return data as T;
 }
 
-/** Sends one message to Genie and hands back each event as it arrives. */
+/** Sends one message to Genie and passes on each event as it arrives. */
 export async function stream(path: string, body: object, on: (event: string, data: Json) => void) {
   const line = new AbortController(),
     dropped = () => new Refused(0, DROPPED, 'The connection dropped before Genie finished.');
@@ -116,7 +116,7 @@ export async function stream(path: string, body: object, on: (event: string, dat
       }
     }
   } catch {
-    /* handled below: the connection dropped */
+    /* handled below, the connection dropped */
   }
   clearTimeout(quiet);
   if (!ended) throw dropped();

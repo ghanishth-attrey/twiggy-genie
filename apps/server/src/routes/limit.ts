@@ -1,6 +1,6 @@
 import { DomainError } from '../domain/errors.ts';
 
-/** Fixed-window counter in memory. Enough for one instance, which is what we run. */
+/** Counts requests per time window in memory. That is enough for one server, which is what we run. */
 export function limiter(max: number, windowMs = 60_000) {
   const hits = new Map<string, { count: number; until: number }>();
   return (key: string, now = Date.now()) => {

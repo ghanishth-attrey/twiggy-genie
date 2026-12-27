@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { scripted, start } from './helper.ts';
 
-/** The website is served by the same program. Skipped until it has been built with `npm run build`. */
+/** The same server also serves the website. These are skipped until it has been built with `npm run build`. */
 const built = existsSync(new URL('../../web/dist/index.html', import.meta.url));
 let t: Awaited<ReturnType<typeof start>>;
 before(async () => {

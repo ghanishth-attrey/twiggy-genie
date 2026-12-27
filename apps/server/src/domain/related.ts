@@ -1,4 +1,7 @@
-/** What to offer when something isn't sold here: food of the same kind, not merely the best rated dish in town. */
+/**
+ * What to offer when something isn't sold here. It should be the same kind of food and not just the best rated dish
+ * in town.
+ */
 const KITCHENS = {
   Desserts:
     'ice kulfi cake pastry pudding jalebi halwa laddu ladoo kheer donut waffle chocolate cookie barfi brownie jamun rasmalai custard chikki',
@@ -9,7 +12,7 @@ const KITCHENS = {
   Chinese: 'momo ramen sushi chopsuey dimsum noodle manchurian schezwan pasta thai',
   Healthy: 'salad smoothie protein keto soup oat juice sprout quinoa',
 };
-/** A word from dishes that eat much the same. */
+/** A word from dishes that are eaten in a similar way. */
 const LIKE: Record<string, string> = {
   biryani: 'rice',
   pulao: 'rice',
@@ -27,7 +30,7 @@ const LIKE: Record<string, string> = {
 const CUISINE_OF = new Map(
   Object.entries(KITCHENS).flatMap(([cuisine, words]) => words.split(' ').map(w => [w, cuisine] as const)),
 );
-/** The kinds of kitchen, and the words, closest to what was asked for. */
+/** The types of kitchen and the words that are closest to what was asked for. */
 export const relatedTo = (words: string[]) => ({
   cuisines: new Set(words.flatMap(w => CUISINE_OF.get(w) ?? [])),
   words: words.flatMap(w => LIKE[w] ?? []),

@@ -19,7 +19,7 @@ function App() {
     toast = useApp(s => s.toast),
     dialog = useApp(s => s.dialog),
     order = useApp(s => s.order),
-    // People switch to another tab while they wait. Then the tab itself tells how far the food is.
+    // People switch to another tab while they wait, so the tab title shows how far the food is.
     title = !order
       ? ''
       : order.minutes_left !== null

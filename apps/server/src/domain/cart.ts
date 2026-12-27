@@ -15,7 +15,7 @@ export interface Guest {
   id: string;
   name: string;
 }
-/** `guest` is set when a friend added this line. `rules` are the ones it must respect. */
+/** `guest` is set when a friend added this line. `rules` are the ones it has to follow. */
 export interface CartLine {
   dish: Dish;
   quantity: number;
@@ -34,7 +34,7 @@ export interface CartState {
   lines: CartLine[];
   total: number;
   etaMinutes: number | null;
-  /** What was said in chat and the profile does not cover. `order` ends with this order, `said` holds for a day. */
+  /** What was said in chat and is not in the profile. `order` ends with this order, and `said` holds for a day. */
   extra: { diet: Diet | null; allergens: Allergen[] };
   kept: { order: Spoken; said: Spoken };
   rules: Rules;
@@ -59,9 +59,9 @@ export interface CartView {
   total: number;
   eta_minutes: number | null;
   warnings: string[];
-  /** Rules said in chat that hold on top of the saved ones. Left out when there are none. */
+  /** Rules said in chat that apply on top of the saved ones. Left out when there are none. */
   chat_rules?: { diet: string | null; allergens: string[] };
-  /** Goes up with every change, so whoever hears about the cart from two sides knows which is newer. */
+  /** Goes up with every change, so anyone who hears about the cart twice knows which version is newer. */
   version: number;
 }
 
@@ -118,7 +118,7 @@ export async function loadCart(ctx: Ctx, db: Pick<Tx, 'select'>, userId: string,
     rules,
     group,
     total: lines.reduce((sum, l) => sum + l.dish.price * l.quantity, 0),
-    // Dishes cook together, so the slowest one decides.
+    // Dishes are cooked together, so the slowest one decides.
     etaMinutes:
       restaurant && lines.length
         ? etaMinutes(Math.max(...lines.map(l => l.dish.prepMinutes)), restaurant, profile)
@@ -126,7 +126,7 @@ export async function loadCart(ctx: Ctx, db: Pick<Tx, 'select'>, userId: string,
   };
 }
 
-/** What a friend's dish must respect: their own rules, and the host's too when the host asked for that. */
+/** What a friend's dish has to follow. Their own rules, and the host's too if the host asked for that. */
 export function guestRules(guest: { diet: string; allergens: string[] }, hostRules: boolean, host: Rules): Rules {
   const own = { diet: guest.diet as Diet, allergens: guest.allergens as Allergen[], city: host.city };
   return hostRules ? tighten(host, own) : own;
@@ -185,7 +185,7 @@ export async function viewCart(ctx: Ctx, userId: string): Promise<CartView> {
   );
 }
 
-/** Clears the cart and the rules for that one order. An allergy the person mentioned is as true as before, so it stays. */
+/** Clears the cart and the rules for that order. An allergy the person mentioned is still true, so it stays. */
 export async function emptyCart(tx: Tx, userId: string, version: number) {
   await tx.delete(s.cartItems).where(eq(s.cartItems.userId, userId));
   await tx
@@ -200,15 +200,16 @@ export async function clearCart(ctx: Ctx, userId: string): Promise<CartView> {
 }
 
 /**
- * Remembers an allergy or diet from the chat, so later calls enforce it even if the agent forgets. `said` is about the
- * person and holds for a day, through new orders. `order` is about this order only.
+ * Remembers an allergy or diet from the chat, so later calls enforce it even if the agent forgets. `said` is about
+ * the
+ * person and holds for a day, also for new orders. `order` is only about this order.
  */
 export async function rememberRules(ctx: Ctx, userId: string, said: Spoken, order: Spoken = {}) {
   const any = (r: Spoken) => !!r.diet || !!r.allergens?.length;
   if (!any(said) && !any(order)) return;
   const stricter = await ctx.db.transaction(async tx => {
     const c = await loadCart(ctx, tx, userId, true);
-    /** Only what the profile does not cover: whoever takes an allergy off their profile means it. */
+    /** Only what is not in the profile. If someone removes an allergy from their profile, they mean it. */
     const add = (before: Spoken, more: Spoken) => {
       const { diet, allergens } = tighten(tighten(c.profile, before), more);
       return {
@@ -235,8 +236,8 @@ export async function rememberRules(ctx: Ctx, userId: string, said: Spoken, orde
   if (stricter) ctx.live.changed(userId);
 }
 /**
- * Ends the rules said in chat, or writes them into the profile first with `keep`. Only the person can do this, on the
- * website. No assistant can, whatever it was told.
+ * Ends the rules from the chat, or saves them to the profile first with `keep`. Only the person can do this, on the
+ * website. No assistant can.
  */
 export async function settleRules(ctx: Ctx, userId: string, keep: boolean): Promise<CartView> {
   await ctx.db.transaction(async tx => {
@@ -311,8 +312,8 @@ export async function addToCart(ctx: Ctx, userId: string, input: AddInput): Prom
       return `Removed ${dish.name}.`;
     }
 
-    // Every refusal happens before anything is written, so a blocked swap leaves the old dish in place.
-    // replace_cart starts a fresh order, but rules said in this conversation still hold for this dish.
+    // All checks happen before anything is written, so when a swap is refused the old dish stays.
+    // replace_cart starts a new order, but rules said in this conversation still apply to this dish.
     assertOrderable(dish, restaurant, cart.rules);
     const oldLine = old && cart.lines.find(l => l.dish.id === old.id && !l.guest);
     if (cart.group && cart.group.restaurantId !== restaurant.id)
@@ -321,7 +322,7 @@ export async function addToCart(ctx: Ctx, userId: string, input: AddInput): Prom
         `Friends are adding to this tiffin from ${ctx.catalogue.restaurant(cart.group.restaurantId)!.name}. Close the group order in the app before ordering from somewhere else.`,
       );
     if (old && !oldLine) throw new DomainError('NOT_FOUND', `${old.name} is not in the cart, so it can't be replaced.`);
-    // Starting over inside a group order must not throw out what friends chose.
+    // Starting over inside a group order must not remove what friends chose.
     const staying = input.replaceCart
       ? cart.group
         ? cart.lines.filter(l => l.guest)

@@ -1,4 +1,4 @@
-/** Codes are part of the public contract: agents branch on them, tests assert them. */
+/** These codes are public. Agents act on them and the tests check them. */
 export type ErrorCode =
   | 'ALLERGEN_BLOCKED'
   | 'DIET_BLOCKED'
@@ -33,7 +33,7 @@ const STATUS: Partial<Record<ErrorCode, number>> = {
   EMAIL_DOWN: 503,
 };
 
-/** An expected refusal. The message is written so an agent can repeat it to the user as is. */
+/** An expected refusal. The message is written so that an agent can repeat it to the user. */
 export class DomainError extends Error {
   readonly code: ErrorCode;
   readonly details: Record<string, unknown>;

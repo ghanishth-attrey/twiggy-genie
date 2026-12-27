@@ -2,8 +2,9 @@ import { CITIES } from '../domain/profile.ts';
 import { list } from '../domain/safety.ts';
 
 /**
- * Questions that are not about a dish, for when the AI is not there. Without them, "show my cart" would look for a dish
- * called cart. The website and the "tag" (the card with someone's rules) are what the answers point to.
+ * Answers questions that are not about a dish when there is no AI. Without this, "show my cart" would search for a
+ * dish
+ * called cart. The answers point to the website and to the tag, which is the card with someone's rules.
  */
 const ANSWERS: [when: RegExp, en: string, hi: string][] = [
   [
@@ -55,7 +56,7 @@ const HOLD =
   /^ (?:(?:ok|oh|no|actually|please) )*(?:wait|stop|hold on|hang on|one (?:sec|second|minute|moment)|not (?:yet|now)|i(?:'m| am) (?:full|not hungry|not sure)|i(?:'ve| have)? changed my mind|(?:zara |thoda )?ruk(?:o|iye| jao)|abhi nahi|pet bhar gaya)(?: (?:zara|thoda|hai|please|genie|bhai|a (?:sec|second|minute|moment)))* $/;
 
 export type Desk = { kind: 'cart' | 'greeting' | 'hold' } | { kind: 'answer'; en: string; hi: string };
-/** `text` is lower case with a space at both ends, as `plain.ts` reads it. */
+/** `text` is lower case with a space at both ends, the way plain.ts reads it. */
 export function atTheDesk(text: string): Desk | undefined {
   const said = text.replace(/[.,!?]+/g, ' ').replace(/\s+/g, ' ');
   if (CART.test(said)) return { kind: 'cart' };

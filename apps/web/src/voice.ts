@@ -1,11 +1,10 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Speech in and speech out, using what the browser already has. Nothing is recorded or sent to our server:
- * the browser turns speech into text, and that text is sent like anything typed.
- *
- * Browsers are bad at saying that this went wrong. They end without a word, end without an error, or never end. So every
- * way out of here leaves either words or a sentence that says what to do, and nothing waits for the browser for good.
+ * Speech in and speech out with what the browser already has. We record nothing and send no audio to our server. The
+ * browser turns speech into text, and the text is sent like anything you type.
+ * Browsers are bad at saying what went wrong. They stop without any words, stop without an error, or never stop. So
+ * this file always ends with words or with a sentence that says what to do, and it never waits forever.
  */
 interface Heard {
   results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>;
@@ -31,7 +30,7 @@ export interface VoiceState {
   words: string;
   language: Language;
   problem: string;
-  /** The trouble is this browser or window, so the way out is to open the page in another one. */
+  /** The problem is this browser or window, so the page has to be opened in another one. */
   elsewhere: boolean;
   /** The browser noticed a voice, even if it has no words yet. */
   hearing: boolean;
@@ -48,19 +47,19 @@ export const canListen = () => !!(here.SpeechRecognition ?? here.webkitSpeechRec
 /** Time to notice a mistake and tap the words before they are sent. */
 export const HEARD_MS = 1300;
 export const LIMITS = {
-  /** A pause this long after the last word is the end of the sentence. */
+  /** A pause this long after the last word ends the sentence. */
   pause: 1600,
-  /** Listening without a single word. Browsers give up after about 8 seconds by themselves, if they work. */
+  /** Listening without a single word. A working browser gives up after about 8 seconds by itself. */
   nothing: 12_000,
-  /** From "stop" to the last words. */
+  /** The time between "stop" and the last words. */
   ending: 2500,
-  /** Opening a microphone that is allowed already. */
+  /** Opening a microphone that is already allowed. */
   opening: 6000,
-  /** The browser is asking, and somebody has to read that first. */
+  /** The browser is asking for permission, and people need time to read that. */
   asking: 45_000,
   /** The old microphone has to close before a new one opens, or the browser drops the new one. */
   closing: 500,
-  /** How often it listens again after hearing a voice and no words. */
+  /** How often it listens again after hearing a voice but no words. */
   again: 2,
 };
 
@@ -90,7 +89,10 @@ const PROBLEMS: Record<string, [text: string, elsewhere?: boolean]> = {
   stuck: [`The speech service of this browser doesn't answer. Try again. If that doesn't help: ${ELSEWHERE}`, true],
   dropped: ['Something else took the microphone. Close other tabs or calls that use it, then try again.'],
 };
-/** Chat apps and desktop apps show pages in a window of their own. It looks like a browser, but there is no way to allow a microphone. */
+/**
+ * Chat apps and desktop apps open pages in their own window. It looks like a browser, but there is no way to allow a
+ * microphone.
+ */
 const IN_AN_APP = /Electron|Claude\/|; wv\)|FBA[NV]|Instagram|Line\/|Snapchat|LinkedInApp/;
 
 let state: VoiceState = {
@@ -107,7 +109,7 @@ interface Session {
   tries: number;
   heardVoice: boolean;
   error?: string;
-  /** One clock at a time: opening, silence, a pause, or the wait for an end that may never come. */
+  /** Only one timer runs at a time. */
   clock?: ReturnType<typeof setTimeout>;
 }
 let active: Session | undefined,
@@ -115,7 +117,7 @@ let active: Session | undefined,
   timer: ReturnType<typeof setTimeout> | undefined,
   send: (text: string) => void = () => {},
   talking = 0,
-  /** Chrome forgets a sentence nobody holds on to, and then never says that it was finished. */
+  /** Chrome forgets a sentence if nothing refers to it, and then it never says that it finished. */
   spoken: SpeechSynthesisUtterance | undefined;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<VoiceState>) => {
@@ -129,7 +131,7 @@ const subscribe = (l: () => void) => {
 export const voiceState = () => state;
 export const useVoice = () => useSyncExternalStore(subscribe, voiceState);
 
-/** Phones give every new guess as a piece of its own: "two", "two masala", "two masala dosas". */
+/** Phones send every new guess as a separate piece, like "two", "two masala", "two masala dosas". */
 export function wordsOf(results: Heard['results']): string {
   let all = '';
   for (const { 0: best } of Array.from(results)) {
@@ -151,7 +153,7 @@ const fail = (code: string) => {
   const [problem, elsewhere = false] = PROBLEMS[code] ?? PROBLEMS.stuck!;
   set({ phase: 'idle', words: '', hearing: false, problem, elsewhere });
 };
-/** "Not allowed" can be the page, the window it is in, or the computer. Each has its own way out. */
+/** "Not allowed" can come from the page, the window it is in or the computer. Each one needs a different message. */
 async function blocked() {
   if (IN_AN_APP.test(navigator.userAgent)) return fail('blocked-by-window');
   fail('not-allowed');
@@ -165,7 +167,7 @@ function arm(session: Session, ms: number, then: () => void) {
     if (active === session) then();
   }, ms);
 }
-/** Asks for the last words, and goes on without the browser if it never answers. */
+/** Asks for the last words and continues without the browser if it never answers. */
 function stop(session: Session, error?: string) {
   session.tries = LIMITS.again; // this is the end, so it doesn't listen again
   arm(session, LIMITS.ending, () => {
@@ -175,7 +177,7 @@ function stop(session: Session, error?: string) {
   try {
     session.r?.stop();
   } catch {
-    // it had stopped already
+    // it had already stopped
   }
 }
 function open(session: Session) {
@@ -186,7 +188,7 @@ function open(session: Session) {
   session.error = undefined;
   Object.assign(r, {
     lang: state.language,
-    // A computer may wait through a pause in the middle of a sentence. Phones repeat themselves when asked to do that.
+    // A computer can wait through a pause in a sentence. Phones repeat words if we ask them to do that.
     continuous: !/Android|iPhone|iPad|Mobile/.test(navigator.userAgent),
     interimResults: true,
     maxAlternatives: 1,
@@ -204,7 +206,7 @@ function open(session: Session) {
   r.onresult = e => {
     if (!mine()) return;
     const words = wordsOf(e.results);
-    // The last answer is sometimes empty, although words came before it.
+    // The last answer is sometimes empty even if there were words before it.
     if (!words) return;
     session.heardVoice = true;
     if (words !== state.words)
@@ -216,7 +218,7 @@ function open(session: Session) {
   };
   r.onend = () => {
     if (!mine()) return;
-    session.r = undefined; // it has closed, so the next one doesn't have to wait for it
+    session.r = undefined; // It is closed now, so the next one doesn't have to wait for it.
     ended(session);
   };
   void permission().then(allowed => {
@@ -233,7 +235,7 @@ function open(session: Session) {
     ended(session);
   }
 }
-/** The browser stopped listening, or was given up on. */
+/** The browser stopped listening, or we gave up on it. */
 function ended(session: Session) {
   clearTimeout(session.clock);
   const { r, error } = session;
@@ -245,7 +247,7 @@ function ended(session: Session) {
     timer = setTimeout(voice.sendNow, HEARD_MS);
     return;
   }
-  // It ended without words, and nothing that lasts is in the way. Listening again is what the person would do.
+  // It ended without words and without a lasting problem. The person would just try again, so we do that for them.
   const quiet = !error || error === 'aborted' || (error === 'no-speech' && session.heardVoice);
   if (quiet && session.tries < LIMITS.again) {
     session.tries++;
@@ -260,7 +262,7 @@ function ended(session: Session) {
   if (error === 'aborted') return fail('dropped');
   fail(quiet ? (session.heardVoice ? 'no-words' : 'no-speech') : error!);
 }
-/** Lets go of a microphone, and remembers that it is still closing. */
+/** Closes a microphone and remembers that it is still closing. */
 function hangUp(r: Recognition | undefined) {
   if (!r) return;
   const mine = new Promise<void>(done => {
@@ -273,12 +275,12 @@ function hangUp(r: Recognition | undefined) {
   try {
     r.abort();
   } catch {
-    // it had closed already
+    // it had already closed
   }
 }
 
 export const voice = {
-  /** Starts listening. `onSend` gets the words once the person has finished and not changed their mind. */
+  /** Starts listening. `onSend` gets the words when the person has finished and didn't change their mind. */
   listen(onSend: (text: string) => void) {
     voice.quiet();
     if (!canListen()) return fail('cannot-listen');
@@ -287,13 +289,13 @@ export const voice = {
     active = session;
     send = onSend;
     set({ phase: 'opening', words: '', problem: '', elsewhere: false, hearing: false });
-    // At once if possible: Safari only opens a microphone in the moment of the tap.
+    // We do this at once if possible, because Safari only opens a microphone right after a tap.
     if (!closing) return open(session);
     void closing.then(() => {
       if (active === session) open(session);
     });
   },
-  /** "That's all": stop listening and use what was heard. */
+  /** Stops listening and uses what was heard so far. */
   finish() {
     if (active) stop(active);
   },
@@ -303,7 +305,7 @@ export const voice = {
     set({ phase: 'idle', words: '' });
     if (words) send(words);
   },
-  /** Stops everything and gives back what was heard, so it can be edited by hand. */
+  /** Stops everything and returns what was heard, so it can be edited. */
   quiet(): string {
     clearTimeout(timer);
     talking++;
@@ -323,7 +325,7 @@ export const voice = {
     set({ language });
     if (again) voice.listen(send);
   },
-  /** Reads a reply aloud, then calls `after`. */
+  /** Reads a reply out loud and then calls `after`. */
   say(text: string, after: () => void = () => {}) {
     const synth = globalThis.speechSynthesis,
       mine = ++talking;
@@ -342,7 +344,7 @@ export const voice = {
       voices.find(v => v.lang.replace('_', '-') === lang) ??
       voices.find(v => v.lang.startsWith(hindi ? 'hi' : 'en')) ??
       null;
-    // Some browsers never say that they have finished. Nobody speaks slower than this.
+    // Some browsers never say that they finished. Nobody speaks slower than this.
     const late = setTimeout(() => done(), 5000 + u.text.length * 130);
     const done = () => {
       clearTimeout(late);

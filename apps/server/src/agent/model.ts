@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DomainError } from '../domain/errors.ts';
 import type { Json } from '../domain/json.ts';
 
-/** Talks to any provider that speaks the OpenAI chat format, and moves to the next model when a free plan runs out. */
+/** Works with any provider that uses the OpenAI chat format, and moves to the next model when a free plan runs out. */
 
 export interface ToolCall {
   id: string;
@@ -47,7 +47,10 @@ interface Provider {
   url: string;
   prepare: (messages: Message[]) => object[];
 }
-/** Gemini refuses a tool call without its signature. Calls made by another model have none, so they get Google's documented stand-in. */
+/**
+ * Gemini refuses a tool call without its signature. Calls from another model have none, so they get the replacement
+ * from Google's docs.
+ */
 const signed = (messages: Message[]) =>
   messages.map(m =>
     m.role !== 'assistant' || !m.tool_calls?.length
@@ -61,7 +64,7 @@ const signed = (messages: Message[]) =>
           ),
         },
   );
-/** Groq rejects fields it does not know. */
+/** Groq rejects fields it doesn't know. */
 const plain = (messages: Message[]) =>
   messages.map(m => {
     if (m.role === 'tool') return { role: m.role, tool_call_id: m.tool_call_id, content: m.content };
@@ -73,7 +76,10 @@ const PROVIDERS: Record<string, Provider> = {
   gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai', prepare: signed },
   groq: { url: 'https://api.groq.com/openai/v1', prepare: plain },
 };
-/** Paid price in dollars per million tokens. We pay nothing on the free plans; this is what the same use would cost. */
+/**
+ * The paid price in dollars per million tokens. We pay nothing on the free plans. This shows what the same use would
+ * cost.
+ */
 const PRICE: Record<string, [input: number, output: number]> = {
   'gemini-3.5-flash-lite': [0.3, 2.5],
   'gemini-3.1-flash-lite': [0.25, 1.5],
@@ -82,14 +88,20 @@ const PRICE: Record<string, [input: number, output: number]> = {
   'openai/gpt-oss-120b': [0.33, 0.71],
 };
 
-/** A healthy model starts within a few seconds. After this long the next one is asked as well, and whoever speaks first answers. */
+/**
+ * A healthy model starts within a few seconds. After this time we ask the next one as well and use whichever answers
+ * first.
+ */
 const SLOW_MS = 6_000;
-/** One that says nothing for this long is treated as down. Nobody waits longer than this for food they can also find without the AI. */
+/** A model that says nothing for this long is treated as down. People can find food without the AI by then. */
 const GONE_MS = 15_000;
-/** How long one answer may be held up by models that are busy or down. After that the caller carries on without them. */
+/** The longest one answer may wait for models that are busy or down. After that we continue without them. */
 const LONGEST_WAIT_MS = 15_000,
   MINUTE = 60_000;
-/** The rest after going silent or breaking down. Three times as long each time in a row, or everybody who comes by would wait for it again. */
+/**
+ * How long to skip a model after it failed. Three times as long for each failure in a row, or every visitor would
+ * wait for it again.
+ */
 const TROUBLE_MS = 20_000,
   LONGEST_TROUBLE_MS = 5 * MINUTE;
 class Unavailable extends Error {
@@ -100,14 +112,14 @@ class Unavailable extends Error {
   }
 }
 
-/** How long to leave a model alone after it turned us away. */
+/** How long to skip a model after it refused a request. */
 function restAfter(status: number, retryAfter: string | null, body: string): number {
   if (status === 429) {
-    if (/per ?day/i.test(body)) return 60 * MINUTE; // daily allowance used up: look again in an hour
+    if (/per ?day/i.test(body)) return 60 * MINUTE; // The daily requests are used up, so check again in an hour.
     const seconds = Number(retryAfter) || Number(/"retryDelay":\s*"([\d.]+)s"/.exec(body)?.[1]) || 30;
     return Math.min(seconds * 1000 + 500, 60 * MINUTE);
   }
-  return status >= 500 || status === 408 ? TROUBLE_MS : 10 * MINUTE; // a bad key or model name will not fix itself
+  return status >= 500 || status === 408 ? TROUBLE_MS : 10 * MINUTE; // A wrong key or model name won't fix itself.
 }
 
 async function* events(body: ReadableStream<Uint8Array>, heard: () => void): AsyncGenerator<Json> {
@@ -162,7 +174,7 @@ export function createModel({
     .filter(m => m.key);
 
   type Entry = (typeof chain)[number];
-  /** Asks one model, and gives up on it once it goes silent. `speak` is called before anything it says is used. */
+  /** Asks one model and gives up when it goes silent. `speak` is called before anything it says is used. */
   async function ask(
     entry: Entry,
     input: Request,
@@ -186,7 +198,7 @@ export function createModel({
     }
   }
 
-  /** Asks the models in order. A slow one keeps its chance while the next is asked too. Nothing comes back when none could answer. */
+  /** Asks the models in order. A slow one keeps running while we ask the next. Returns nothing if none could answer. */
   const race = (input: Request, onText?: (text: string) => void) =>
     new Promise<Completion | undefined>((resolve, reject) => {
       const running = new Map<Entry, { lost: AbortController; next: NodeJS.Timeout }>(),
@@ -209,7 +221,7 @@ export function createModel({
           if (speaker === entry) return;
           lost.signal.throwIfAborted();
           speaker = entry;
-          let slower = true; // everyone asked before the winner was too slow, so the next question skips them for a moment
+          let slower = true; // Everyone we asked before the winner was too slow, so the next question skips them for a while.
           for (const [other, { lost, next }] of running) {
             clearTimeout(next);
             if (other === entry) {
@@ -235,13 +247,13 @@ export function createModel({
             running.delete(entry);
             let restMs = error instanceof Unavailable ? error.restMs : 2000;
             if (restMs === TROUBLE_MS) {
-              // Several people can be waiting for one and the same silence. It counts once.
+              // Several people can be waiting for the same silent model. That counts as one failure.
               if (entry.restUntil <= now() || !entry.troubles) entry.troubles++;
               restMs = Math.min(TROUBLE_MS * 3 ** (entry.troubles - 1), LONGEST_TROUBLE_MS);
             }
-            const { message, cause } = error as Error & { cause?: { code?: string } }; // a dropped connection is often fine on the next try
+            const { message, cause } = error as Error & { cause?: { code?: string } }; // A dropped connection often works on the next try.
             entry.restUntil = now() + restMs;
-            if (!(error instanceof Unavailable)) unreachable.add(entry.provider); // its other models live at the same address
+            if (!(error instanceof Unavailable)) unreachable.add(entry.provider); // Its other models use the same address.
             console.warn(
               `Genie: ${message}${cause?.code ? ` (${cause.code})` : ''}, resting ${entry.model} for ${Math.round(restMs / 1000)} s`,
             );
@@ -320,7 +332,7 @@ export function createModel({
           });
       }
     }
-    // Thinking is billed as output, and some providers count it only in the total.
+    // Thinking is billed as output, and some providers only count it in the total.
     const input = tokens.prompt_tokens,
       output = Math.max(tokens.completion_tokens, tokens.total_tokens - input),
       price = PRICE[model];

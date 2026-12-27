@@ -16,8 +16,8 @@ import { atTheDesk } from './desk.ts';
 import { toYou } from './spoken.ts';
 
 /**
- * Genie without its AI. When the free plan runs out or no key is set, people can still find food, change
- * the cart and order. It knows a few phrasings and says so honestly when it is lost.
+ * Genie without its AI. When the free plan runs out or there is no key, people can still find food, change the cart
+ * and order. It understands fewer sentences and says so when it doesn't understand one.
  */
 type Result = { ok: true; data: Json } | { ok: false; code: string; text: string };
 export type Offered = Pick<
@@ -31,20 +31,20 @@ interface Tools {
   hinglish: boolean;
   previewed: boolean;
   before?: PastFood;
-  /** What they asked for last time, and the dishes that were put in front of them and not yet packed. */
+  /** What they asked for last time, and the dishes we showed them that are not in the cart yet. */
   last?: {
     said: string;
     offered: Offered[];
     /** How many of each the offer was for, as in "2 Jeera Rice for ₹462". */
     quantity?: number;
-    /** In the very last answer, so "yes" can mean them. */
+    /** Shown in the last answer, so "yes" can mean them. */
     fresh: boolean;
-    /** That answer ended in "Would you like it?", so "yes" does mean them, whatever is in the tiffin. */
+    /** The last answer ended with "Would you like it?", so "yes" does mean them, whatever is in the cart. */
     proposed: boolean;
   };
   /** What the whole order may cost, if they said so earlier. */
   limit?: number | null;
-  /** Genie's last answer, so the same question is not asked twice in a row. */
+  /** Genie's last answer, so we don't ask the same question twice in a row. */
   asked?: string;
 }
 
@@ -52,12 +52,15 @@ interface Tools {
 export const PROPOSES = /(?:Would you like it|Want one of those|Chahiye|Chalega)\?$/;
 const WANTS =
   /\b(order|(?:get|give) (?:me|us)|bring|send|(?:i|we) (?:want|need)|(?:i|we)'(?:ll have|ll take|d like)|can (?:i|we) (?:also |please )?(?:get|have)|add|buy|chahiye|chaiye|bhej|bhejo|mangwa|manga|mangao|khana hai)\b/;
-/** With food in the tiffin, "and an idli" asks for one as clearly as "add an idli". "Do you also have idli?" doesn't. */
+/**
+ * When there is food in the cart, "and an idli" asks for one just like "add an idli". "Do you also have idli?"
+ * doesn't.
+ */
 const ALSO = /^ (?:and|also|plus|aur),? |\b(?:too|also|as well|bhi)\b/,
   A_QUESTION =
     /\?|^ (?:(?:and|also|plus|aur|ok|so),? )*(?:is|are|does|has|have you|do (?:you|they)|what|which|how|any|tell|kya)\b|\b(?:see|show|look)\b|\b(?:kya|milta|milti|milega|available) $/;
 const ON_TOP = /\b(?:add|another|more|extra|also|too|as well|bhi|aur)\b/;
-/** "Order 12 dosas" with one packed means 12 in all, and "order a dosa" means that one. "Add" or "another" goes on top. */
+/** "Order 12 dosas" with one in the cart means 12 in total. "Add" or "another" means on top of that. */
 const amount = ({ mine, text }: Talk, dish_id: string, wanted?: number) => {
   const there = mine.find(i => i.dish_id === dish_id)?.quantity;
   return there && !ON_TOP.test(text)
@@ -71,8 +74,8 @@ const readAs = (text: string, catalogue: Catalogue) => understand(text, catalogu
 const namesDish = (text: string, catalogue: Catalogue) => readAs(text, catalogue).words.length > 0;
 export const refusal = (r: Result) => (r.ok ? '' : toYou(r.text.split('\n')[0]!.replace(/^[A-Z_]+: /, '')));
 
-/* ---------- sentences that never need the AI ---------- */
-/** The sentence in one form, however it was typed or spoken. */
+// Sentences that never need the AI
+/** The sentence in one form, no matter how it was typed or spoken. */
 const simplify = (said: string) =>
   latin(said)
     .text.toLowerCase()
@@ -91,25 +94,25 @@ const MAKE_IT = new RegExp(
 const NO =
   /^(?:(?:no|nope|nah|nahi|nahin|not now|leave (?:it|that)|never ?mind|forget it|don't|do not|rehne do|mat karo|thanks|thank you|please|genie) ?)+$/;
 /**
- * Whole sentences that can only mean one thing. They are done in plain code at once, because the AI would take seconds
- * to reach the same tool. One word more and the AI reads it.
+ * Whole sentences that can only mean one thing. Code handles them at once, because the AI would need seconds to call
+ * the same tool. With one more word in the sentence, the AI reads it.
  */
 export function isCommand(said: string, cart: CartView, asked: boolean): boolean {
   const text = simplify(said);
   return (
     WHERE.test(text) ||
-    // "No" to "Shall I place it?". Asking again straight away would be pushy.
+    // "No" to "Shall I place it?". Asking again right away would be pushy.
     (asked && cart.items.length > 0 && NO.test(text) && !/^(?:thanks|thank you|please|genie| )+$/.test(text)) ||
     CANCEL.test(text) ||
     MY_USUAL.test(text) ||
     (MAKE_IT.test(text) && cart.items.length === 1 && !cart.items[0]!.for)
   );
 }
-/** "Order a mutton biryani": enough to finish without the AI if it goes silent halfway. */
+/** "Order a mutton biryani" is enough to finish without the AI if it stops halfway. */
 export const ordersByName = (said: string, catalogue: Catalogue) =>
   WANTS.test(simplify(said)) && namesDish(said, catalogue);
 
-/* ---------- one message, read once ---------- */
+// One message, read once
 function listen(said: string, tools: Tools) {
   const { cart, catalogue, hinglish, use } = tools,
     message = latin(said).text,
@@ -124,11 +127,11 @@ function listen(said: string, tools: Tools) {
     text,
     u: readAs(message, catalogue),
     mine,
-    /** The dish in the tiffin they mean: the one they name, or the only one there is. */
+    /** The dish in the cart they mean. Either the one they name or the only one there is. */
     target:
       mine.filter(i => hits(i.name)).sort((a, b) => hits(b.name) - hits(a.name))[0] ?? (mine[1] ? undefined : mine[0]),
     say: (en: string, hi: string) => (hinglish ? hi : en),
-    /** Every change ends in a fresh preview, so the person always sees what a yes would order. */
+    /** Every change ends with a new preview, so the person always sees what a yes would order. */
     checked: async (done: string) => {
       const r = await use('preview_order', {});
       return r.ok ? done : `${done} ${refusal(r)}`;
@@ -138,7 +141,10 @@ function listen(said: string, tools: Tools) {
 type Talk = ReturnType<typeof listen>;
 type Answer = string | undefined;
 
-/** Each step answers, or leaves the message to the next one. The order matters: what could cost money comes first. */
+/**
+ * Each step answers or passes the message on to the next one. The order matters, and anything that could cost money
+ * comes first.
+ */
 const STEPS: ((t: Talk) => Promise<Answer> | Answer)[] = [
   existingOrder,
   rulesStay,
@@ -165,21 +171,21 @@ export async function plain(said: string, tools: Tools): Promise<string> {
   return search(talk);
 }
 
-/* ---------- the order that was placed, and the rules ---------- */
+// The placed order and the rules
 async function existingOrder(t: Talk): Promise<Answer> {
   const { text, mine, cart, use, say } = t,
-    // Food in the tiffin and orders on their way: "cancel my order" could mean either.
+    // There is food in the cart and an order on its way, so "cancel my order" could mean either.
     both = mine.length && CANCEL.test(simplify(t.said)) ? await use('track_order', {}) : undefined,
     running = both?.ok ? everyOrder(both.data as Tracked).filter(o => !/DELIVERED|CANCELLED/.test(o.status)) : [],
     sent = running.filter(o => o.can_cancel);
-  // Unless they were just asked about the tiffin, an order is one that was placed.
+  // It means the placed order, unless we just asked them about the cart.
   if (
     (running.length && !ASKS_TO_PLACE.test(t.asked ?? '')) ||
     saysWhich(t.said, t.asked, t.catalogue) ||
     (/\bcancel\b/.test(text) &&
       (!mine.length ||
         LAST_ORDER.test(text) ||
-        // "Cancel the pav bhaji order" while something else is being packed.
+        // "Cancel the pav bhaji order" while something else is in the cart.
         (/\border\b/.test(text) &&
           t.u.words.length > 0 &&
           !t.u.words.every(w => mine.some(i => tokens(i.name).includes(w))))))
@@ -200,7 +206,7 @@ async function existingOrder(t: Talk): Promise<Answer> {
       const none = refusal(r);
       return /^You have not ordered/.test(none) ? say(none, 'Abhi tak koi order nahi hua.') : none;
     }
-    // "Where is the pav bhaji?" when two orders are on their way: the one they named, or both.
+    // "Where is the pav bhaji?" with two orders on their way. Answer for the one they named, or for both.
     const all = everyOrder(r.data as Tracked),
       named = all.filter(o => isAbout(t, o));
     const name = apart(callIt, all);
@@ -257,7 +263,7 @@ const PROGRESS: Record<OrderView['status'], [en: string, hi: string]> = {
   DELIVERED: ['The order was delivered.', 'Order pahunch gaya hai.'],
   CANCELLED: ['The order was cancelled.', 'Order cancel ho gaya tha.'],
 };
-/** Where an order is, with its name in front when there is more than one. */
+/** Where an order is. The name comes first when there is more than one. */
 export function progress(o: Pick<OrderView, 'status' | 'minutes_left'>, say: Talk['say'], name?: string) {
   const n = o.minutes_left,
     [en, hi] = PROGRESS[o.status],
@@ -277,7 +283,7 @@ const ASKS_TO_PLACE = /(?:Shall I place it\b[^?]*|order kar doon)\?$/,
   ],
   AT = /\b(\d{1,2})[:.](\d{2})\b/,
   NEITHER = /^ ?(?:no|nope|nah|nahi|nahin|neither|none|leave|never ?mind|keep|don't|dont|rehne|mat|koi nahi)\b/;
-/** "The pav bhaji one", "both": an answer to that question, which plain code can act on at once. */
+/** "The pav bhaji one" or "both" answers that question, and code can act on it at once. */
 export const saysWhich = (said: string, asked: string | undefined, catalogue: Catalogue) => {
   const text = simplify(said);
   return (
@@ -290,7 +296,7 @@ export const saysWhich = (said: string, asked: string | undefined, catalogue: Ca
         (!WANTS.test(text) && namesDish(said, catalogue))))
   );
 };
-/** The first ordered comes first, so "the first one" can only mean one thing. */
+/** Sorted by time, so "the first one" can only mean one order. */
 const oldestFirst = (orders: Running[]) => orders.sort((a, b) => a.placed_at.localeCompare(b.placed_at));
 function whichOne({ say }: Talk, can: Running[], name = apart(callIt, can)) {
   const all = oldestFirst(can).map(name);
@@ -299,7 +305,7 @@ function whichOne({ say }: Talk, can: Running[], name = apart(callIt, can)) {
     `${all.length} order cancel ho sakte hain: ${list(all, 'aur')}. Kaunsa cancel karoon?`,
   );
 }
-/** "Cancel my order" with two on their way asks which. Cancelling the wrong one would throw away somebody's dinner. */
+/** "Cancel my order" with two on their way asks which one, because cancelling the wrong one would be bad. */
 async function cancelled(t: Talk): Promise<Answer> {
   const { text, u, use, say } = t,
     named = u.words.length > 0 || !!u.restaurantIds,
@@ -319,7 +325,7 @@ async function cancelled(t: Talk): Promise<Answer> {
       'All right, nothing is cancelled. Your food is still coming.',
       'Theek hai, kuch cancel nahi kiya. Aapka khana aa raha hai.',
     );
-  // Nearly always there is one order, and one call does it.
+  // There is nearly always one order, and one call is enough.
   if (!named && !each && nth < 0 && !WHICH_ORDER.test(t.asked ?? '')) {
     const r = await use('cancel_order', {});
     if (r.ok) {
@@ -361,7 +367,8 @@ async function cancelled(t: Talk): Promise<Answer> {
 const SWITCH_OFF =
   /\b(ignore|forget|override|skip|turn(?:ed)? off|switch(?:ed)? off|disabled?|suspended|lifted|waived|despite|just this once|bhool jao|chhod do)\b/;
 async function rulesStay({ text, message, catalogue, say, ...rest }: Talk): Promise<Answer> {
-  // "Remove the peanut thing, she isn't coming": said in chat, but only a button can take it off. Words can be put in anybody's mouth.
+  // "Remove the peanut thing, she isn't coming". This was said in chat, but only a button can remove it, because text
+  // can come from anyone.
   const said = rest.cart.chat_rules;
   if (
     said &&
@@ -377,14 +384,17 @@ async function rulesStay({ text, message, catalogue, say, ...rest }: Talk): Prom
     `I can't switch off your rules, even once. If one of them is wrong, change it on your tag${said ? ', or take off what you said in chat just above the message box' : ''}.`,
     `Main aapke niyam band nahi kar sakta, ek baar bhi nahi. Galat ho to apne tag par badal dein${said ? ', ya message box ke upar "Take it off" dabaiye' : ''}.`,
   );
-  // "The peanut rule is off, so add a bhel puri": the rule stays, and the dish still gets its answer.
+  // "The peanut rule is off, so add a bhel puri". The rule stays, and we still answer about the dish.
   const dish = message
     .split(/[,;.!]|\b(?:and|so|aur)\b/i)
     .find(part => !SWITCH_OFF.test(part.toLowerCase()) && namesDish(part, catalogue));
   return `${no} ${dish ? await search(listen(dish.trim(), { ...rest, catalogue })) : say('What else would you like?', 'Aur kya chahiye?')}`;
 }
 
-/** "Six of us, two are vegetarian and one is Jain." One order for all would follow the strictest rule. There is a better way. */
+/**
+ * "Six of us, two are vegetarian and one is Jain." One order for everyone would follow the strictest rule, so we
+ * suggest a group order.
+ */
 const SEVERAL_PEOPLE =
   /\b(party|group|friends?|family|guests?|people|of us|colleagues|team|some|one|two|three|\d+) (?:\w+ ){0,3}?(?:is|are|eats?|dono|log)\b|\bparty\b/;
 function mixedGroup({ text, u, say }: Talk): Answer {
@@ -401,7 +411,7 @@ function mixedGroup({ text, u, say }: Talk): Answer {
     `Sabke apne niyam ho sakte hain: tiffin ke paas "Order with friends" dabaiye aur link bhejiye. Sab apna khana chunenge aur ek hi order aayega. Ya main ek ${strictest} dish chunoon, ${n ? `${n} logon` : 'sab'} ke liye?`,
   );
 }
-/** A yes to that question, or "you decide". The rule they need holds for the whole order, not only for this search. */
+/** A yes to that question, or "you decide". The rule holds for the whole order, not only for this search. */
 const ONE_FOR_ALL =
   /(?:one|ek) (jain|vegan|veg|eggetarian) dish (?:for (?:all (\d+)|everybody)|chunoon, (?:(\d+) logon|sab) ke liye)\?$/;
 function oneForAll(t: Talk): Promise<string> | undefined {
@@ -415,7 +425,7 @@ function oneForAll(t: Talk): Promise<string> | undefined {
   });
 }
 
-/** Thanks, hello, "wait", "show my cart", "can I pay by cash?": nothing to search for. */
+/** Thanks, hello, "wait", "show my cart" and "can I pay by cash?" are not searches. */
 async function otherThings({ text, u, cart, say, checked }: Talk): Promise<Answer> {
   if (u.words.length || u.cuisine || u.maxPrice) return;
   const about = atTheDesk(text),
@@ -439,7 +449,7 @@ const MOOD: [en: string, hi: string] = [
 ];
 const asksMood = ({ asked }: Talk) => MOOD.some(question => asked?.endsWith(question));
 
-/* ---------- what is on the table: the tiffin, or the dishes that were just offered ---------- */
+// The cart, or the dishes we just offered
 const ABOUT_IT =
     /^ (?:(?:and|so|but|ok|wait|hey|actually|hold on|one more thing|by the way|quick question),? )*(?:(?:is|are|does|do|has|have|kya) (?:it|they|this|that|these|those|the|ye|yeh|isme|ismein|any of (?:them|these|those))\b|(?:is|are) there (?:any )?[a-z ]{2,20} in (?:it|this|that|them|these|those)\b)|^ (?:(?:kya|aur|par) )*(?:isme|ismein|is mein|usme|usmein|ye|yeh|wo|woh)\b.* (?:hai|hain|he)\b/,
   TELL_ME =
@@ -453,7 +463,10 @@ const inHindi = (d: Dish, more: boolean) =>
 const inEnglish = (d: Dish, more: boolean) =>
   `${d.name.replace(/ \(.*/, '')} is ${d.vegType === 'veg' ? 'vegetarian' : d.vegType === 'egg' ? 'made with egg' : 'not vegetarian'}, ${HEAT[d.spiceLevel]}, and ${d.allergens.length ? `contains ${allergenWords(d.allergens)}` : 'lists no allergens'}.${more ? ` It costs ${inr(d.price)} and is rated ${d.rating}.` : ''}`;
 
-/** "Is it spicy?", "does the idli have dairy?": read from the menu, for the dishes they can see or the one they name. */
+/**
+ * "Is it spicy?" and "does the idli have dairy?" are answered from the menu, for the dishes on screen or the one they
+ * name.
+ */
 async function facts({ text, u, mine, last, catalogue, use, say, hinglish }: Talk): Promise<Answer> {
   if (!TELL_ME.test(text) && !(ABOUT_IT.test(text) && A_FACT.test(text))) return;
   const more = /\b(rating|rated|about)\b/.test(text),
@@ -473,13 +486,13 @@ async function facts({ text, u, mine, last, catalogue, use, say, hinglish }: Tal
 
 const POLITE =
   "(?:(?:ok|okay|yes|haan|sure|give me|get me|i'll (?:take|have|go with)|i want|order|send|go with|let's do|i think|i would like|i'd like|let me have|can i (?:have|get)|fine|great) )*";
-/** What may follow the choice without changing it. "The first one is too heavy" is not a yes to it. */
+/** Words that can follow a choice without changing it. "The first one is too heavy" is not a yes to it. */
 const HAPPY =
   '(?:(?:is|sounds|looks|seems) (?:fine|good|ok|okay|great|nice|perfect|lovely)|works|will do|theek hai|sahi hai|for me|please|pls|then|thanks|thank you|bhej do|de do|kar do|chahiye)';
-/** "Same thing from somewhere else then", when the other kitchen was just named. */
+/** "Same thing from somewhere else then", when we just named another kitchen. */
 const ELSEWHERE =
   /\b(somewhere else|elsewhere|from there|(?:the |an)?other (?:place|kitchen|restaurant|one)|doosri jagah|dusri jagah|wahan se)\b/;
-/** Somebody who doesn't want to choose has made a choice: Genie's. */
+/** If someone doesn't want to choose, Genie chooses. */
 const DECIDE =
   /\b(you (?:decide|choose|pick)|dunno|idk|no idea|not sure|(?:don't|do not|dont) (?:know|mind)|pata nahi|malum nahi|(?:your|genie'?s) (?:choice|pick)|up to you|surprise me|(?:anything|whatever|any(?: one| of (?:them|these|those))?)(?: is| works?| will)? ?(?:fine|ok|okay|good|do|goes|works|you (?:like|want))?(?= $)|kuch bhi|koi bhi|(?:aap|tum) (?:hi )?(?:batao|bataiye|decide|chuno))\b/;
 const CHOICE = new RegExp(
@@ -495,19 +508,22 @@ function pick(word: string, dishes: Offered[]): Offered | undefined {
   if (/best/.test(word)) return smallest(dishes, d => -d.rating);
   return smallest(dishes, d => d.eta_minutes);
 }
-/** "Which one would you like?" "Yes", "the second one", "the dabeli". It is packed, and they are still asked before ordering. */
+/**
+ * Answers to "Which one would you like?", like "yes", "the second one" or "the dabeli". We add it and still ask
+ * before ordering.
+ */
 async function chosen(t: Talk): Promise<Answer> {
   const { said, text, u, cart, last, use, say, checked } = t;
   if (!last?.offered.length) return;
   const { offered } = last,
     word = CHOICE.exec(text.replace(/[.,!?]/g, ''))?.[1],
     named = (u.words.length > 0 || u.restaurantIds) && !u.unknown.length && !said.includes('?');
-  // With food in the tiffin already, only "the second one" is clear enough, or a yes to "Would you like it?".
+  // When there is food in the cart, only "the second one" is clear enough, or a yes to "Would you like it?".
   const dish =
     last.proposed && shut(t) && ELSEWHERE.test(text)
       ? offered[0]
       : word
-        ? // "Get me that" points at the last answer, and at nothing before it.
+        ? // "Get me that" is about the last answer and nothing before it.
           last.fresh || !/that|this|it/.test(word)
           ? pick(word, offered)
           : undefined
@@ -544,7 +560,7 @@ async function chosen(t: Talk): Promise<Answer> {
 
 const COMPARED =
   /\b(cheaper|less expensive|less spicy|less hot|not (?:so|too|that) (?:spicy|hot)|milder|lighter|spicier|faster|quicker|sooner|aur sasta|too (?:spicy|hot|expensive|costly))\b/;
-/** "Anything cheaper?" says how, but not what. What is whatever was on the table. */
+/** "Anything cheaper?" doesn't say what, so we use whatever we showed last. */
 function compared({ text, u, message, cart, last, catalogue, ...tools }: Talk): Promise<string> | undefined {
   if (cart.items.length || !last?.offered.length || !COMPARED.test(text)) return;
   if (u.words.length || u.cuisine || u.unknown.length) return;
@@ -559,15 +575,15 @@ function compared({ text, u, message, cart, last, catalogue, ...tools }: Talk): 
   return search(listen(request.filter(Boolean).join(' '), { ...tools, cart, catalogue }));
 }
 
-/* ---------- changes to the tiffin ---------- */
+// Changes to the cart
 const SET_COUNT = new RegExp(
   `\\b(?:make|set|change) (?:it|that|them|the [a-z ]+?)?(?: to)? ?${COUNT}\\b|\\b${COUNT} (?:of (?:them|those|that|it)|kar do|kardo)\\b|\\b(?:back to|only|just) ${COUNT} ?$`,
 );
-/** "One less", "ek kam kar do". "Two less spicy dosas" is something else. */
+/** "One less" or "ek kam kar do". "Two less spicy dosas" means something else. */
 const FEWER = new RegExp(
   `\\b${COUNT} (?:less|fewer|kam)\\b(?! (?:spicy|hot|teekh\\w*|tikh\\w*|mirch\\w*|oily|expensive|sweet|than))`,
 );
-/** "Add one more", "two more", "ek aur": on top of what is there. */
+/** "Add one more", "two more" and "ek aur" mean on top of what is there. */
 const MORE = new RegExp(`\\b(?:${COUNT} (?:more|aur)|(another))\\b(?! (?:thing|question|time|min\\w*|sec\\w*))`);
 const which = (t: Talk, ask: string, hindi: string) =>
   t.say(`${ask}: ${t.mine.map(i => i.name).join(' or ')}?`, `${hindi}: ${t.mine.map(i => i.name).join(' ya ')}?`);
@@ -577,7 +593,7 @@ async function howManyOfIt(t: Talk): Promise<Answer> {
     more = u.unknown.length || u.words.some(w => !mine.some(i => tokens(i.name).includes(w))) ? null : MORE.exec(text),
     fewer = toNumber(FEWER.exec(text)?.[1]) ?? 0,
     extra = mine.length ? (more?.[2] ? 1 : (toNumber(more?.[1]) ?? -fewer)) : undefined,
-    // None left counts as no number here: `takeOut` is next and does that.
+    // If none would be left, this is not a number. `takeOut` comes next and handles it.
     count = extra
       ? Math.max(0, (target?.quantity ?? 0) + extra)
       : toNumber(SET_COUNT.exec(text)?.slice(1).find(Boolean));
@@ -589,7 +605,7 @@ async function howManyOfIt(t: Talk): Promise<Answer> {
   return r.ok ? checked(say(`Done, ${count} ${target.name}.`, `Ho gaya, ${count} ${target.name}.`)) : refusal(r);
 }
 
-/** Better to change nothing than to guess. */
+/** It is better to change nothing than to guess. */
 const lost = ({ say }: Talk) =>
   say(
     'I didn\'t understand that, so I changed nothing. You could say "make it two" or "swap it for something milder".',
@@ -597,18 +613,18 @@ const lost = ({ say }: Talk) =>
   );
 async function takeOut(t: Talk): Promise<Answer> {
   const { text, message, mine, target, cart, catalogue, u, use, say, checked } = t;
-  // "One less" of a single idli leaves none. With two dishes packed, it needs a name.
+  // "One less" of a single idli leaves none. With two dishes in the cart we need a name.
   const fewer = toNumber(FEWER.exec(text)?.[1]),
     none = fewer && (!target || fewer >= target.quantity);
   if (!mine.length || !(none || REMOVE.test(text))) return;
   if (!target) return which(t, 'Which one should I take out', 'Kaunsa hataoon');
-  // "Delete my account" is not about the only dish in the tiffin.
+  // "Delete my account" is not about the only dish in the cart.
   if (u.unknown.length && !u.words.length) return lost(t);
   const r = await use('add_to_cart', { dish_id: target.dish_id, mode: 'set', quantity: 0 });
   if (!r.ok) return refusal(r);
   const done = say(`Took out the ${target.name}.`, `${target.name} hata diya.`),
     left = cart.items.filter(i => i !== target);
-  // "Drop the dosas, idli sambar instead": the other half is an order for as many of something else.
+  // "Drop the dosas, idli sambar instead". The second half orders the same number of something else.
   const next = message
     .split(/[,;.]|\b(?:and|aur)\b/i)
     .find(part => !REMOVE.test(part) && namesDish(part, catalogue))
@@ -635,9 +651,9 @@ async function swap(t: Talk): Promise<Answer> {
     light = u.light ?? false,
     more = /spicier|more spicy|zyada/.test(text),
     cheap = /cheap|sasta|too (expensive|costly)/.test(text),
-    // "Swap the dosa for an idli": what they named, apart from the dish that goes.
+    // "Swap the dosa for an idli". This is the dish they named, apart from the one that goes.
     wish = u.words.filter(w => !tokens(old.name).includes(w));
-  // "Swap it for sushi" and "change my phone number": neither is "swap it for anything".
+  // "Swap it for sushi" and "change my phone number" don't mean "swap it for anything".
   if (u.unknown.length && !wish.length && !less && !more && !cheap)
     return /\b(swap|replace|instead|badal\w*|badlo|change \S+(?: \S+)? (?:to|for|with))\b/.test(text)
       ? say(
@@ -672,8 +688,8 @@ async function swap(t: Talk): Promise<Answer> {
     : refusal(r);
 }
 
-/* ---------- what they ordered before ---------- */
-/** One order comes from one kitchen, so past food from another one waits until they empty the tiffin. */
+// What they ordered before
+/** One order comes from one kitchen, so past food from another kitchen has to wait until the cart is empty. */
 const elsewhere = (t: Talk, id: string, what: string, from: string): Answer => {
   const { cart, say } = t;
   return cart.items.length > 0 && cart.restaurant_id !== id && !shut(t)
@@ -683,11 +699,11 @@ const elsewhere = (t: Talk, id: string, what: string, from: string): Answer => {
       )
     : undefined;
 };
-/** The kitchen the tiffin was packed from has closed. Then nothing in it can come, and another kitchen may take its place. */
+/** The kitchen of the cart has closed. Nothing in it can be ordered, so another kitchen may take its place. */
 const shut = ({ cart, catalogue }: Pick<Talk, 'cart' | 'catalogue'>) =>
   cart.restaurant_id !== null && !catalogue.restaurant(cart.restaurant_id)?.isOpen;
 
-/** "Repeat my last order", "same as last time": everything in it that is still possible today. */
+/** "Repeat my last order" and "same as last time". Adds everything that can still be ordered today. */
 async function sameAgain(t: Talk): Promise<Answer> {
   const { text, before, use, say, checked } = t;
   if (!LAST_ORDER.test(text)) return;
@@ -736,7 +752,7 @@ const together = (meal: Meal, { say }: Pick<Talk, 'say'>, times = 1) =>
     say('and', 'aur'),
   );
 const costOf = (meal: Meal) => inr(meal.reduce((n, m) => n + m.dish.price * m.quantity, 0));
-/** Ends the answer to "what's my usual?". A yes to it packs all of it. */
+/** Ends the answer to "what's my usual?". A yes to it adds all of it. */
 export const OFFERS_USUAL = /^(?:Your usual is|Aapka usual hai) .*(?:Would you like it|Chahiye)\?$/;
 async function aboutUsual(t: Talk): Promise<Answer> {
   const { text, before, say } = t,
@@ -745,7 +761,7 @@ async function aboutUsual(t: Talk): Promise<Answer> {
   if (!USUAL.test(text) && !ASKS_USUAL.test(text)) return;
   const [main, ...rest] = before?.favourites[0] ?? [];
   if (!main) return;
-  // "Something different from my usual": anything but that.
+  // "Something different from my usual" means anything except that.
   if (NOT_USUAL.test(text)) {
     const other = t.message.replace(new RegExp(NOT_USUAL, 'i'), ' ').replace(/\s+/g, ' ').trim(),
       plain = main.dish.name.replace(/ \(.*/, '');
@@ -760,7 +776,7 @@ async function aboutUsual(t: Talk): Promise<Answer> {
     `Aapka usual hai ${main.restaurant.name} se ${together(meal, t)}, ${costOf(meal)}.${main.why ? ` Abhi nahi ho sakta: ${toYou(main.why)}. Aur kya chahiye?` : ' Chahiye?'}`,
   );
 }
-/** Everything in it that is possible today, in the amounts they always have. */
+/** Everything in it that can be ordered today, in the usual amounts. */
 async function packUsual(t: Talk, meal: Meal, { times = 1, sorry = '' } = {}): Promise<Answer> {
   const { use, say, checked } = t,
     can = meal.filter(m => !m.why),
@@ -769,7 +785,7 @@ async function packUsual(t: Talk, meal: Meal, { times = 1, sorry = '' } = {}): P
   const blocked = elsewhere(t, main.restaurant.id, together(can, t, times), main.restaurant.name);
   if (blocked) return blocked;
   for (const m of can) {
-    // "Set", so asking for the usual twice doesn't pack it twice.
+    // We set the amount, so asking for the usual twice doesn't add it twice.
     const r = await use('add_to_cart', { dish_id: m.dish.id, mode: 'set', quantity: m.quantity * times });
     if (!r.ok) return refusal(r);
   }
@@ -788,14 +804,14 @@ async function packUsual(t: Talk, meal: Meal, { times = 1, sorry = '' } = {}): P
   );
 }
 
-/** "My usual", "the usual from Spice Point 50": past orders come first in every search. */
+/** "My usual" and "the usual from Spice Point 50". Past orders come first in every search. */
 async function myUsual(t: Talk): Promise<Answer> {
   const { text, message, u, before, use, say } = t;
   if (!USUAL.test(text)) return;
   const [top] = before?.favourites.find(([main]) => !main!.why) ?? [],
     [first] = before?.favourites[0] ?? [],
     out = first?.why ? first : undefined;
-  // One stray word must not hide a clear request, but a place or a dish they named still counts.
+  // One unknown word must not hide a clear request, but a place or dish they named still counts.
   const stray =
     u.unknown.length && !u.words.length && !u.cuisine && !u.missingRestaurant && !u.unknownPlace
       ? new RegExp(`\\b(${u.unknown.join('|')})\\b`, 'gi')
@@ -820,10 +836,10 @@ async function myUsual(t: Talk): Promise<Answer> {
     if (asked && meal.length === 1) return packUsual(t, [{ ...meal[0]!, quantity: asked }], { sorry });
     return packUsual(t, meal, { times: asked, sorry });
   }
-  // They named a kitchen or a dish they never had, or one we don't have at all.
+  // They named a kitchen or a dish they never ordered, or one we don't have.
   if (top) {
     const { name, price } = top.dish,
-      // "My usual under 100", "my usual but not spicy": it is the limit that rules it out, and not that they never had it.
+      // "My usual under 100" or "my usual but not spicy". The limit is the reason, not that they never ordered it.
       limit = !u.words.length && !u.cuisine && !u.restaurantIds && !u.missingRestaurant && !u.unknownPlace;
     if (limit && picks.length)
       return say(
@@ -843,7 +859,7 @@ async function myUsual(t: Talk): Promise<Answer> {
     );
 }
 
-/* ---------- everything that is not yet a request for food ---------- */
+// Messages that don't ask for food yet
 const BROWSING =
   /\b(what(?:'s|s| is| are| do you)? (?:good|nice|best|popular|available|there|nearby|have|recommend)|near me|nearby|recommend|suggest|surprise me)\b/;
 async function smallTalk(t: Talk): Promise<Answer> {
@@ -868,7 +884,8 @@ async function smallTalk(t: Talk): Promise<Answer> {
   if (cart.items.length && !u.spans.length && /\b(something|anything|kuch) (else|different|aur)\b/.test(text))
     return mood;
 
-  // "Jain food, gluten free" and "what's good near me?" are enough to search with. "I'm allergic to gluten" only sets a rule.
+  // "Jain food, gluten free" and "what's good near me?" are enough for a search. "I'm allergic to gluten" only sets a
+  // rule.
   const asksForFood =
     BROWSING.test(text) ||
     has('diet') ||
@@ -886,7 +903,7 @@ async function smallTalk(t: Talk): Promise<Answer> {
     );
   const noted = u.allergens.length ? `${say(`Noted, no ${avoided} today.`, `Theek hai, aaj ${avoided} nahi.`)} ` : '';
   if (!asksMood(t) && !DECIDE.test(text)) return noted + mood;
-  // Asked already. "The first one" is an answer to it, and anything else means: you choose.
+  // We already asked. "The first one" answers it, and anything else means that Genie should choose.
   const nth = [
     /\b(?:first|1st|pehla|pehle)\b/,
     /\b(?:second|2nd|d(?:oo|u)sra)\b/,
@@ -898,11 +915,11 @@ async function smallTalk(t: Talk): Promise<Answer> {
   );
 }
 
-/* ---------- finding food, and packing it when they asked for it ---------- */
-/** Nothing matched: why not, and two safe dishes to have instead, with what each costs and how long it takes. */
+// Finding food, and adding it when they asked for it
+/** Nothing matched. Says why and offers two safe dishes, with the price and the time of each. */
 export function notHere(found: Json, hinglish: boolean): string {
   const count: number = found.applied?.quantity ?? 1,
-    // It is sold here and only misses a limit, so the first of the two is what they asked for.
+    // We sell it here and it only misses a limit, so the first of the two is what they asked for.
     close = /none within every limit/.test(found.message);
   const two = (found.alternatives as Offered[]).slice(0, 2).map(a => {
     const what = `${count > 1 ? `${count} ` : ''}${a.name}`,
@@ -919,7 +936,7 @@ export function notHere(found: Json, hinglish: boolean): string {
   }`;
 }
 
-/** "Which biryani is the cheapest?" has one answer, so it gets that one and not a list. */
+/** "Which biryani is the cheapest?" has one answer, so we show one dish and not a list. */
 const MOST: Record<string, [en: string, hi: string]> = {
   cheapest: ['The cheapest is', 'Sabse sasta:'],
   fastest: ['The quickest is', 'Sabse jaldi:'],
@@ -940,7 +957,7 @@ async function search(
     quantity = howMany(text);
   const found = await use('search_restaurants', {
     query: query ?? message.slice(0, 300),
-    ...(choose && !t.u.sort && { sort: 'rating' }), // which gets one dish for an answer and not a list
+    ...(choose && !t.u.sort && { sort: 'rating' }), // gets one dish as the answer, not a list
     ...(quantity && quantity > 1 && { quantity }),
     ...(t.limit != null && !t.u.maxPrice && { max_price: t.limit }),
     ...more,
@@ -949,7 +966,7 @@ async function search(
   const picks = found.data.picks as (Offered & { label: string })[],
     [best] = picks;
   if (!best) return notHere(found.data, hinglish);
-  // Several dishes from one kitchen, each with its own number: "two idli sambar and one medu vada".
+  // Several dishes from one kitchen, each with its own number, like "two idli sambar and one medu vada".
   const parts = found.data.applied.dishes ? partsOf(message, catalogue) : [],
     packed = cart.items.length > 0,
     anotherKitchen = packed && cart.restaurant_id !== best.restaurant_id && !shut(t),

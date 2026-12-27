@@ -10,10 +10,13 @@ import { ALLERGENS, normaliseAllergens, readDiet } from './domain/profile.ts';
 import { SORT, SPICE } from './domain/query.ts';
 import { rulesIn } from './domain/stated.ts';
 
-/** The eight things a user or an agent can do. MCP registers these as tools and REST calls the same
- *  functions, so there is one set of rules and no second way around them. */
+/**
+ * The eight things a user or an agent can do. MCP registers these as tools and the API calls the same functions, so
+ * there
+ * is one set of rules and no way around them.
+ */
 
-/* ---------- forgiving input ---------- */
+// Accepting imperfect input
 const kindOf = (schema: z.ZodType): string => {
   const def = schema.def as { type: string; innerType?: z.ZodType };
   return def.innerType ? kindOf(def.innerType) : def.type;
@@ -24,7 +27,7 @@ const snake = (key: string) =>
     .replace(/-/g, '_')
     .toLowerCase();
 
-/** An id the caller can't do without. When it is missing, the answer says where to get one. */
+/** An id the caller has to send. If it is missing, the answer says where to get one. */
 const id = (hint: string) =>
   z
     .string({ error: issue => (issue.input === undefined ? `This is missing. ${hint}` : undefined) })
@@ -32,7 +35,7 @@ const id = (hint: string) =>
     .max(60)
     .describe(hint);
 
-/** The menus rate spice from 0 to 5, so agents often send a number, or the user's own word. */
+/** The menus rate spice from 0 to 5, so agents often send a number or the user's own word. */
 function readSpice(value: unknown): unknown {
   const word = String(value).trim().toLowerCase(),
     level = word === '' ? NaN : Number(word);
@@ -40,7 +43,7 @@ function readSpice(value: unknown): unknown {
   return /^(not|less|non)[ -]?spicy$/.test(word) ? 'mild' : /spicy|hot$/.test(word) ? 'hot' : word;
 }
 
-/** Agents send dishId for dish_id, "2" for 2, and null for "not set". Accept what is unambiguous. */
+/** Agents send dishId for dish_id, "2" for 2 and null for "not set". We accept what is clear. */
 function lenient<S extends z.ZodRawShape>(shape: S, aliases: Record<string, keyof S & string> = {}) {
   return z.preprocess(sent => {
     const raw = clean(sent);
@@ -78,7 +81,7 @@ function lenient<S extends z.ZodRawShape>(shape: S, aliases: Record<string, keyo
   }, z.object(shape));
 }
 
-/* ---------- output shapes ---------- */
+// What the tools return
 const message = z.string().describe('One plain sentence that can be repeated to the user.');
 const dish = z.object({
   dish_id: z.string(),
@@ -127,7 +130,7 @@ const cart = z.object({
   version: z.number().describe('Goes up with every change to the cart.'),
   next_step: z.string().optional().describe('For you, not for the user.'),
 });
-/** Assistants tend to stop after adding and ask whether to preview, which only makes the user say yes twice. */
+/** Assistants often stop after adding and ask if they should preview. Then the user has to say yes twice. */
 const withNextStep = <C extends { item_count: number }>(c: C) =>
   c.item_count
     ? {
@@ -168,7 +171,7 @@ const order = z.object({
     .describe('Other orders of this user that are still on their way.'),
 });
 
-/* ---------- operations ---------- */
+// The operations
 export interface Operation<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.ZodType> {
   title: string;
   description: string;
@@ -187,7 +190,7 @@ const orderId = z.string().max(60).optional().describe('Leave out for the order 
 export const operations = {
   search_restaurants: define({
     title: 'Search restaurants and dishes',
-    hints: { ...writes, idempotentHint: true }, // it can save an allergy rule, so not read-only
+    hints: { ...writes, idempotentHint: true }, // It can save an allergy rule, so it is not read-only.
     description:
       'Find dishes this user can safely order in their city, grouped by restaurant. Dishes that break their saved diet or allergies, and closed restaurants, are already removed. ' +
       'Start here for any food request. If nothing fits, "message" says why and "alternatives" lists the nearest safe dishes.',
@@ -329,7 +332,7 @@ export const operations = {
         whole = i.whole_order_diet ? readDiet(i.whole_order_diet) : undefined,
         // An assistant may leave "no nuts" or "I'm vegetarian" in the words of the search and forget the arguments.
         said = rulesIn(i.query ?? ''),
-        // "Something vegan" is about this search. Only what a person says they can't have becomes a rule for the order.
+        // "Something vegan" is about this search. Only what a person can't have becomes a rule for the order.
         toKeep = narrow.vegan ? narrow.allergens.filter(a => a !== 'dairy') : narrow.allergens;
       const { allergens, unverified } = normaliseAllergens([
         ...(i.exclude_allergens ?? []),
@@ -359,7 +362,8 @@ export const operations = {
       );
       if (unverified.length)
         result.message += ` Our menus do not list ${unverified.join(' or ')}, so we can't filter for it. Tell the user. We track ${ALLERGENS.join(', ').replaceAll('_', ' ')}.`;
-      // An assistant that only says "noted" to an allergy leaves the server not knowing. This is where it finds out.
+      // If an assistant only answers "noted" to an allergy, the server doesn't know about it. This tells the
+      // assistant to pass it on.
       const kept = result.applied.avoiding as string[] | undefined;
       return {
         ...result,
@@ -527,7 +531,7 @@ export const operations = {
 };
 export type OperationName = keyof typeof operations;
 
-/** veg_only: true arrives here as well as diet: "veg". "nonveg" means no narrowing, not "meat only". */
+/** veg_only: true is read here as well as diet: "veg". "nonveg" means no filter and not "only meat". */
 function searchDiet(value = ''): ReturnType<typeof readDiet> {
   if (/^\s*(|false|no|none|non[ _-]?veg|any)\s*$/i.test(value)) return { allergens: [] };
   return readDiet(/^\s*(true|yes)\s*$/i.test(value) ? 'veg' : value);

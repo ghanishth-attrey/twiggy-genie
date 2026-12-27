@@ -25,7 +25,10 @@ Ask one short question when a request could mean different things. Otherwise cho
 If a dish is refused for an allergy or diet, do not look for a way around it. Offer a safe dish.
 Never order something different from what was asked without saying so first.`;
 
-/** Refusals come back as tool results, not protocol errors, so the agent can read them and recover. */
+/**
+ * Refusals are returned as tool results and not as protocol errors, so the agent can read them and try something
+ * else.
+ */
 const refusal = (code: string, message: string, details: Record<string, unknown> = {}) => ({
   isError: true,
   content: [
@@ -58,7 +61,7 @@ export function createMcp(ctx: Ctx) {
   };
   const limit = limiter(config.mcpCallsPerMinute);
 
-  // One server per request: nothing about a user is ever held between calls.
+  // One server per request. Nothing about a user is kept between calls.
   const handler = createMcpHandler(() => {
     const server = new McpServer({ name: 'twiggy', title: 'Twiggy', version: '1.0.0' }, { instructions: INSTRUCTIONS });
     for (const { name, op, about } of TOOLS)
@@ -81,7 +84,7 @@ export function createMcp(ctx: Ctx) {
   });
 
   return async (request: Request): Promise<Response> => {
-    // The refusal says where to sign in, which is how Claude and ChatGPT find our sign-in page from the address alone.
+    // The refusal says where to sign in. That is how Claude and ChatGPT find our sign-in page with only the address.
     const resourceMetadataUrl = `${publicOrigin(request)}/.well-known/oauth-protected-resource/mcp`,
       auth = await requireBearerAuth({ verifier, resourceMetadataUrl })(request);
     if (auth instanceof Response) return auth;
@@ -97,7 +100,8 @@ export function createMcp(ctx: Ctx) {
     const accept = request.headers.get('accept') ?? '';
     if (request.method !== 'POST' || (/application\/json/i.test(accept) && /text\/event-stream/i.test(accept)))
       return handler.fetch(request, { authInfo: auth });
-    // The library refuses callers that do not say they read streams, such as curl or a plain script. They get the same answer as plain JSON.
+    // The library refuses callers that don't say they can read streams, such as curl or a simple script. We give them
+    // the same answer as plain JSON.
     const headers = new Headers(request.headers);
     headers.set('accept', 'application/json, text/event-stream');
     const response = await handler.fetch(new Request(request, { headers }), { authInfo: auth });

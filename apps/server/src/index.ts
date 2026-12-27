@@ -42,7 +42,7 @@ const server = serve({ fetch: createApp(ctx).fetch, port: config.port }, info =>
     `Twiggy is running at http://localhost:${info.port} (MCP at /mcp, ${config.databaseUrl ? 'Postgres' : 'local PGlite database'})`,
   ),
 );
-// The health page never touches the database, so a free database can still rest.
+// The health page never uses the database, so a free database can still go to sleep.
 if (config.keepAwakeUrl)
   setInterval(
     () =>
@@ -51,7 +51,10 @@ if (config.keepAwakeUrl)
       ),
     10 * 60_000,
   ).unref();
-/** Hosts give a server half a minute to stop. Open pages are let go and find the new one; answers being written are finished. */
+/**
+ * Hosts give a server half a minute to stop. Open pages are disconnected and find the new server. Answers being
+ * written are finished.
+ */
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.once(signal, () => {
     server.close(() => void close().then(() => process.exit(0)));

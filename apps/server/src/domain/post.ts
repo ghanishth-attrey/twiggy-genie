@@ -4,17 +4,17 @@ import type { Db } from '../db/index.ts';
 import { report } from '../log.ts';
 import { DomainError } from './errors.ts';
 
-/** Proves that an email address belongs to the person who typed it, by sending it a six-digit code. */
+/** Proves that an email address belongs to the person who typed it, by sending a six-digit code. */
 export interface Post {
-  /** Without it, everything about codes is left out of the page. */
+  /** If this is missing, the page hides everything about codes. */
   ready: boolean;
   /** Sends a code. Only the newest one works, once, for five minutes. */
   send(email: string): Promise<void>;
-  /** Fails like `send` would, but sends nothing. */
+  /** Fails the same way `send` would, but sends nothing. */
   check(): Promise<void>;
-  /** Whether this is the code we sent to this address. Three wrong ones and it is dead. */
+  /** Checks if this is the code we sent to this address. After three wrong ones it stops working. */
   proves(email: string, code: string): Promise<boolean>;
-  /** Removes every trace of the address from the part of the database that handles codes. */
+  /** Removes the address from the part of the database that handles codes. */
   forget(email: string): Promise<void>;
 }
 
@@ -28,7 +28,7 @@ export const noPost: Post = {
   forget: async () => {},
 };
 
-/** Neon puts the service that sends codes next to the database, so one address gives the other. */
+/** Neon runs the service that sends codes next to the database, so we can work out its address. */
 export function neonAuthUrl(databaseUrl: string | undefined): string | undefined {
   const url = databaseUrl ? URL.parse(databaseUrl) : null;
   if (!url?.hostname.endsWith('.neon.tech')) return undefined;
@@ -36,7 +36,10 @@ export function neonAuthUrl(databaseUrl: string | undefined): string | undefined
   return `https://${endpoint!.replace(/-pooler$/, '')}.neonauth.${rest.join('.')}${url.pathname}/auth`;
 }
 
-/** Codes from Neon Auth. Only the codes: accounts, passwords and log-ins stay ours, so nobody needs Neon to order. */
+/**
+ * Codes from Neon Auth. We only use it for the codes. Accounts, passwords and sessions are ours, so ordering works
+ * without Neon Auth.
+ */
 export async function neonPost(db: Db, url: string | undefined, request: typeof fetch = fetch): Promise<Post> {
   if (!url) return noPost;
   const found = await db.execute(sql`select to_regclass('neon_auth.verification') is not null as "on"`);
@@ -67,7 +70,7 @@ export async function neonPost(db: Db, url: string | undefined, request: typeof 
     console.warn(`Codes: sending was refused: ${answer.code}`);
     throw DOWN();
   };
-  /** Never stands in the way of what it follows: a code that worked, or an account that is gone. */
+  /** This must never get in the way of a code that worked or an account that was deleted. */
   const forget = async (email: string) => {
     try {
       await db.execute(sql`delete from neon_auth."user" where email = ${email}`);
@@ -79,13 +82,13 @@ export async function neonPost(db: Db, url: string | undefined, request: typeof 
   return {
     ready: true,
     send: email => ask({ email, type: 'sign-in' }),
-    // Neon answers this one the same way, but has no such person and so sends nothing.
-    // A new name each time, because Neon limits each address.
+    // Neon answers this one the same way, but there is no such person, so it sends nothing.
+    // A new name each time, because Neon has a limit per address.
     check: () => ask({ email: `${randomUUID()}@example.com`, type: 'forget-password' }),
     async proves(email, code) {
       const { ok, user } = await call('/sign-in/email-otp', { email, otp: code });
       if (!ok || user?.email !== email) return false;
-      // Neon now keeps a user and a log-in of its own. We need neither, so they go at once.
+      // Neon now has its own user and session for this. We need neither, so we delete them right away.
       await forget(email);
       return true;
     },

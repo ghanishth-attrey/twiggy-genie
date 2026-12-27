@@ -6,7 +6,7 @@ import { Bowl, Mic, type Rules, RulesFields, Send, Stop, toProfile, VoiceProblem
 import { ask, get, set, signIn, toast } from './store.ts';
 import { canListen, useVoice, voice } from './voice.ts';
 
-/** The shut tiffin beside a page. Until somebody logs in it has no name, and its tag is blank. */
+/** The closed tiffin next to a page. Until someone logs in, it has no name and its tag is blank. */
 export function ClosedTiffin({ title, rules, name }: { title?: string; rules?: Rules; name?: string }) {
   const avoid = rules
     ? [
@@ -65,13 +65,13 @@ export function ClosedTiffin({ title, rules, name }: { title?: string; rules?: R
     </aside>
   );
 }
-/** The foot of the tiffin. Steel tiffins carry their owner's name, so an account's is engraved here. */
+/** The bottom of the tiffin. Steel tiffins carry their owner's name, so the account's name is engraved here. */
 export const Base = ({ name = '' }: { name?: string }) => {
   const own = firstName(name);
   return <div className={own ? 'base named' : 'base'}>{own && <span key={own.length}>{own}</span>}</div>;
 };
 
-/** Three ways people really ask. Each one works, by a tap, before there is any account. */
+/** Three things people really ask for. Each one works with a tap, before there is an account. */
 const TRIES = [
   { dish: 'Schezwan Fried Rice', say: 'Something spicy under ₹300' },
   { dish: 'Rava Upma', say: 'Kuch halka, jaldi chahiye' },
@@ -81,7 +81,7 @@ interface Wish {
   text: string;
   aloud?: boolean;
 }
-/** The same bar as inside. What is asked here is kept, and answered as soon as the rules are known. */
+/** The same bar as inside. We keep what is asked here and answer it as soon as we know the rules. */
 function WishBar({ onWish }: { onWish: (wish: Wish) => void }) {
   const [text, setText] = useState(''),
     v = useVoice(),
@@ -158,8 +158,8 @@ function WishBar({ onWish }: { onWish: (wish: Wish) => void }) {
 }
 
 /**
- * What someone sees before they log in: the door, then their rules, then an account if they want one. They can say what
- * they want to eat first. `asking` names the assistant that sent someone here.
+ * What someone sees before they log in. First the start page, then their rules, then an account if they want one.
+ * They can say what they want to eat first. `asking` is the name of the assistant that sent someone here.
  */
 export function Welcome({ asking }: { asking?: string }) {
   const [step, setStep] = useState<'door' | 'rules' | 'account' | 'login' | 'forgot'>(get().member ? 'login' : 'door'),

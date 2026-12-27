@@ -1,4 +1,4 @@
-# Render reads this file: New > Blueprint, then pick this repository.
+# Render reads this file. Choose New, then Blueprint, and pick this repository.
 services:
   - type: web
     name: twiggy-genie
@@ -6,11 +6,11 @@ services:
     plan: free
     region: singapore # keep the database in the same region
     healthCheckPath: /api/health
-    autoDeployTrigger: checksPass # only what passed the tests on GitHub goes live
+    autoDeployTrigger: checksPass # only a version that passed the tests on GitHub goes live
     envVars:
       - key: DATABASE_URL # a Postgres address, for example from Neon
         sync: false
-      - key: TWIGGY_GEMINI_KEY # typed into Render, never kept here
+      - key: TWIGGY_GEMINI_KEY # typed into Render and never saved here
         sync: false
       - key: TRUST_PROXY
         value: "1"

@@ -4,8 +4,11 @@ import { latin } from './hindi.ts';
 import { type Allergen, allergenFor, type Diet } from './profile.ts';
 import { allergensIn, LIMIT, MINIMUM, STATED, WITHOUT } from './stated.ts';
 
-/** Agents send anything from "biriyani" to "spicy vegetarian under 300". Plain text matching finds
- *  nothing for most of that, so we pull out the filters and match what is left word by word. */
+/**
+ * Agents send anything from "biriyani" to "spicy vegetarian under 300". Matching the plain text finds nothing for
+ * most of
+ * that, so we take out the filters and match the rest word by word.
+ */
 export type SpanKind =
   'price' | 'time' | 'spice' | 'cuisine' | 'diet' | 'allergen' | 'dish' | 'without' | 'restaurant' | 'sort';
 export interface Span {
@@ -17,32 +20,32 @@ export interface Span {
 export interface Understood {
   spans: Span[];
   words: string[];
-  /** "Chicken or paneer": any one of these will do. All of them are in `words` too. */
+  /** "Chicken or paneer". Any one of these is fine. All of them are in `words` too. */
   either?: string[][];
-  /** "Anything but paneer", "no fried rice": dishes with all the words of one of these are left out. */
+  /** "Anything but paneer" or "no fried rice". A dish with all the words of one of these is left out. */
   without: string[][];
   /** "No onion, no garlic". The menus only tell us which dishes are Jain, and those have neither. */
   noOnion?: boolean;
   unknown: string[];
-  /** "Crispy", "refreshing": fair wishes that no menu here can answer. They are not dishes we don't sell. */
+  /** "Crispy" or "refreshing". The menus can't answer these, but they are not dishes we don't sell. */
   vague: string[];
   cuisine?: string;
   diet?: Exclude<Diet, 'nonveg'>;
   vegan?: boolean;
   nonvegOnly?: boolean;
   spice?: Spice;
-  /** "Something light": mild, and not rich either. */
+  /** "Something light" means mild and not rich. */
   light?: boolean;
   maxPrice?: number;
   minPrice?: number;
   minRating?: number;
-  /** "Any price": the usual budget does not count this time. */
+  /** "Any price". The usual budget doesn't count this time. */
   anyPrice?: boolean;
   maxEta?: number;
   allergens: Allergen[];
   restaurantIds?: string[];
   missingRestaurant?: string;
-  /** "Dosa from Truffles": a place named after "from" that we don't have. Also counted in `unknown`. */
+  /** "Dosa from Truffles". A place after "from" that we don't have. Also counted in `unknown`. */
   unknownPlace?: string;
   sort?: Sort;
 }
@@ -85,7 +88,7 @@ export const NOISE = new Set(
     'bite bites style stomach tummy easy digest most three four five six seven eight nine ten dozen couple ' +
     'teen char paanch chhe saat aath nau das ' +
     'evening morning afternoon closest nearest friendly kid kids child children toddler delivered delivering ' +
-    // Close to a dish by spelling, but ordinary words: "friends" is not "fried", "price" is not "rice".
+    // Spelled almost like a dish but normal words. "Friends" is not "fried" and "price" is not "rice".
     'friend friends family party team group guest guests everyone together better whole carry hurry price ' +
     'prices tried dried chill button larger chart charts hum hume ise isko yeh ye sabse aaj abhi raat ' +
     'nashta lo jagah hoon nahi mirchi tak kam andar ' +
@@ -189,12 +192,13 @@ const LONGER = new RegExp(`\\b${AT_MOST}${HOW_MANY} ?${HOUR}(?: and| aur)? (\\d{
 const HOURS = new RegExp(
   `\\b(?:${AT_MOST}${HOW_MANY}(?: (and a half))?(?: an?| ek)? ?|(?:in|within) (?:the )?(?:next )?)${HOUR}(?: (and a half))?\\b`,
 );
-/** The same said after the dish: "paneer nahi chahiye", "chicken ke alawa". */
+/** The same thing said after the dish, like "paneer nahi chahiye" or "chicken ke alawa". */
 const NOT_THAT =
   /\b([a-z]+) (?:(?:nahi|nahin|nai|mat|na) (?:chahiye|kha(?:na|ta|ti|te|unga|ungi| sak\w+)|dena|pasand|ho|da+l\w+)|ke (?:alawa|siwa|siva|bina)|chh?od ?(?:ke|kar))\b/g;
 /**
- * The dish words after "no" or "anything but". Words that stand together stay together, so "no fried rice" still
- * allows other rice. A comma ends it: "no, biryani please" asks for biryani.
+ * The dish words after "no" or "anything but". Words next to each other stay together, so "no fried rice" still
+ * allows
+ * other rice. A comma ends it, so "no, biryani please" asks for biryani.
  */
 function leftOut(q: string, isDish: (word: string) => boolean) {
   for (const m of q.matchAll(NOT_THIS)) {
@@ -224,7 +228,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
       .slice(0, 300),
     exact = text.length === Math.min(typed.length, 300);
   let q = ` ${text.toLowerCase()} `;
-  /** Blanks out what was understood without moving anything, so positions stay true. */
+  /** Blanks out what was understood and keeps the length, so the positions stay correct. */
   const cut = (at: number, length: number, kind: SpanKind, value?: number) => {
     const phrase = q.slice(at, at + length),
       lead = phrase.length - phrase.trimStart().length,
@@ -233,13 +237,13 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
       out.spans.push({ start: at + lead - 1, end: at + lead - 1 + size, kind, ...(value !== undefined && { value }) });
     q = q.slice(0, at) + ' '.repeat(length) + q.slice(at + length);
   };
-  // A returned number is one the website lets people drag, so only return a price limit or a waiting time.
+  // The website lets people drag the number we return here, so only return a price limit or a waiting time.
   const take = (re: RegExp, kind: SpanKind, use: (m: RegExpMatchArray) => number | undefined) => {
     for (let m = q.match(re); m; m = q.match(re)) cut(m.index!, m[0].length, kind, use(m));
   };
 
   const all = [...catalogue.restaurants.values()];
-  const bare = q.replace(/[.,!?;:"()]/g, ' '); // same length, so positions still hold
+  const bare = q.replace(/[.,!?;:"()]/g, ' '); // same length, so the positions stay correct
   const named = all.find(r => bare.includes(` ${r.name.toLowerCase()} `));
   if (named) {
     out.restaurantIds = [named.id];
@@ -258,7 +262,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   const avoid = (list: string) => {
     out.allergens.push(...allergensIn(list));
   };
-  // These only match words that really are allergens: "delivery free" is not a rule.
+  // These only match words that really are allergens. "Delivery free" is not a rule.
   for (const re of [...STATED, ...WITHOUT])
     take(re, 'allergen', m => {
       avoid(m[1]!);
@@ -273,7 +277,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
   take(NO_ONION, 'diet', () => {
     out.noOnion = true;
   });
-  // "Not veg" and "veg or non-veg" ask for no diet at all. The saved one still holds.
+  // "Not veg" and "veg or non-veg" don't ask for a diet. The saved one still applies.
   take(
     /\b(?:not|no) (?:a |an |pure |strictly )*veg(?:etarian)?\b|\bveg(?:etarian)? (?:or|and|ya|aur) non[ -]?veg(?:etarian)?\b|\bnon[ -]?veg(?:etarian)? (?:or|and|ya|aur) veg(?:etarian)?\b/,
     'without',
@@ -405,12 +409,12 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     const not = leftOut(q, w => !NOISE.has(w) && (vocabulary.has(stem(w)) || !!allergenFor(w)));
     if (!not) break;
     out.without.push(...not.groups);
-    // "No paneer or peanuts", "anything but prawns": a word that names an allergen on its own still counts as one.
+    // "No paneer or peanuts" and "anything but prawns". A word that names an allergen by itself still counts as one.
     for (const [word, more] of not.groups) if (!more && word !== 'paneer') avoid(word!);
     cut(not.at, not.length, 'without');
   }
 
-  // "Pani puri or bhel": which side of an "or" each dish word stands on.
+  // "Pani puri or bhel". Which side of the "or" each dish word is on.
   const ors = [...q.matchAll(/ (?:or|ya) |\//g)].map(m => m.index),
     sides = new Map<number, string[]>();
   for (const { 0: raw, index: at } of q.matchAll(/[a-z0-9]+/g)) {
@@ -448,7 +452,7 @@ export function understand(query: string, catalogue: Catalogue, vocabulary: Read
     .map(s => {
       const [start, end] = back(s.start, s.end),
         { value, ...rest } = s;
-      // Without digits in what they wrote ("under three hundred"), there is no number to drag.
+      // If they wrote no digits ("under three hundred"), there is no number to drag.
       return { ...rest, start, end, ...(value !== undefined && /\d/.test(query.slice(start, end)) && { value }) };
     })
     .sort((a, b) => a.start - b.start);

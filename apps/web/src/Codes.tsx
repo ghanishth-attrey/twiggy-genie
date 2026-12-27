@@ -3,7 +3,7 @@ import { Refused } from './api.ts';
 import { Secret, Sheet } from './parts.tsx';
 import { askForReset, confirmEmail, get, sendCode, set, signIn, useApp } from './store.ts';
 
-/** Codes sent by email: getting back in without the password, and proving that an address is yours. */
+/** Codes sent by email, for logging in without the password and for proving that an address is yours. */
 function useTry() {
   const [problem, setProblem] = useState(''),
     [busy, setBusy] = useState(false);
@@ -28,7 +28,9 @@ function useTry() {
   return { run, busy, said };
 }
 
-/** One field, drawn as six places. A phone offers the code from the email, and a pasted "123 456" fits too. */
+/**
+ * One field that looks like six boxes. A phone can fill in the code from the email, and a pasted "123 456" works too.
+ */
 function CodeField({ value, onChange }: { value: string; onChange: (code: string) => void }) {
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -59,7 +61,7 @@ function CodeField({ value, onChange }: { value: string; onChange: (code: string
     </>
   );
 }
-/** Only the newest code works, so asking again has to wait until the last one had time to arrive. */
+/** Only the newest code works, so asking for another one has to wait until the last one had time to arrive. */
 function SendAgain({ onSend, busy }: { onSend: () => void; busy: boolean }) {
   const [wait, setWait] = useState(45);
   useEffect(() => {
@@ -82,7 +84,7 @@ function SendAgain({ onSend, busy }: { onSend: () => void; busy: boolean }) {
   );
 }
 
-/* ---------- a forgotten password ---------- */
+// A forgotten password
 export function ResetForm({ onSend }: { onSend: (body: object) => Promise<void> }) {
   const [email, setEmail] = useState(get().typed),
     [asked, setAsked] = useState(false),
@@ -162,7 +164,7 @@ export function ForgotSheet() {
   );
 }
 
-/* ---------- proving an address, or moving to another one ---------- */
+// Proving an address or moving to another one
 export function ConfirmSheet({ moving }: { moving?: boolean }) {
   const own = useApp(s => s.user.email) ?? '',
     mailed = useApp(s => s.mailed),
@@ -262,11 +264,15 @@ export function ConfirmSheet({ moving }: { moving?: boolean }) {
 }
 
 const LATER = 'twiggy-confirm-later';
-/** On the start screen of an account whose address nobody has proved. It can be put off, and ordering never waits for it. */
+/**
+ * Shown on the start screen of an account with an unconfirmed address. You can put it off, and ordering never waits
+ * for it.
+ */
 export function ConfirmNote() {
   const { email, confirmed } = useApp(s => s.user),
     codes = useApp(s => s.codes),
-    // A code may also have gone to a new address that was never confirmed. This note is about the account's own.
+    // A code may also have gone to a new address that was never confirmed. This note is about the account's own
+    // address.
     mailed = useApp(s => (s.mailed?.to === s.user.email ? s.mailed : null)),
     [later, setLater] = useState(() => localStorage.getItem(LATER));
   if (!email || confirmed || !codes || later === email) return null;

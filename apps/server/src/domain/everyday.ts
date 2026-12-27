@@ -1,6 +1,6 @@
 /**
- * Everyday words that never name a dish. Search ignores them, so "something mild for my wife, urgent plz" does not
- * end in "No restaurant sells wife". A test checks that no dish word is in here.
+ * Everyday words that are never the name of a dish. Search ignores them, so "something mild for my wife, urgent plz"
+ * doesn't end in "No restaurant sells wife". A test checks that no dish word is in here.
  */
 export const EVERYDAY = new Set(
   // Pronouns, verbs and small words

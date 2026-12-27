@@ -7,7 +7,7 @@ import { People } from './Sheets.tsx';
 import { toast } from './store.ts';
 import type { Group, GuestPage } from './types.ts';
 
-/** What a friend sees after opening the link: no account, their own rules, and one kitchen's menu. */
+/** What a friend sees after opening the link. No account, their own rules and the menu of one kitchen. */
 const NOW: Record<string, string> = {
   PLACED: 'Ordered',
   ACCEPTED: 'The kitchen accepted it',
@@ -31,7 +31,7 @@ export function Join({ code }: { code: string }) {
           setProblem('');
         },
         (error: Refused) => {
-          // A lost connection is no reason to take away the page they are choosing from.
+          // When the connection is lost, we keep showing the page they are choosing from.
           if (!have.current || error.status) setProblem(error.message);
         },
       );
@@ -42,7 +42,7 @@ export function Join({ code }: { code: string }) {
       {
         group: (group: Group) => (have.current ? setPage(p => p && { ...p, group }) : void load()),
       },
-      // A link that leads nowhere stays that way. After anything else it is worth knocking again.
+      // A link that leads nowhere stays that way. After any other error it is worth trying again.
       {
         lost: setCutOff,
         refused: () =>
@@ -53,7 +53,7 @@ export function Join({ code }: { code: string }) {
       },
     );
     return live.close;
-  }, [code, joined]); // after joining, the live connection starts again, this time as you
+  }, [code, joined]); // after joining, the live connection starts again with your own token
   if (problem)
     return (
       <main className="talk join">

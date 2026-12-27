@@ -1,7 +1,7 @@
-/** Tells open pages that something about a user changed. In memory, which is enough for the one server we run. */
+/** Tells open pages that something about a user changed. Kept in memory, which is enough for our one server. */
 export class Live {
   #listeners = new Map<string, Set<() => void>>();
-  /** True once the server is stopping. Every page then has to leave. */
+  /** True once the server is stopping. Every page has to leave then. */
   closed = false;
   close() {
     this.closed = true;

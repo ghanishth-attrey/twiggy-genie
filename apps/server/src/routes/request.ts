@@ -2,7 +2,7 @@ import { getConnInfo } from '@hono/node-server/conninfo';
 import type { Context } from 'hono';
 import { config } from '../config.ts';
 
-/** Who is calling, for the limits. A header is believed only when the host in front of us sets it. */
+/** Who is calling, for the limits. We only believe a header if the host in front of us sets it. */
 export function clientIp(c: Context): string {
   if (config.clientIpHeader) {
     const named = c.req.header(config.clientIpHeader)?.trim();
@@ -19,7 +19,7 @@ export function clientIp(c: Context): string {
   }
 }
 
-/** Our own address as the caller sees it. A proxy talks to us over http while the outside world uses https. */
+/** Our own address as the caller sees it. A proxy talks to us over http while everyone else uses https. */
 export function publicOrigin(request: Request): string {
   if (config.publicUrl) return config.publicUrl;
   const { protocol, host } = new URL(request.url),

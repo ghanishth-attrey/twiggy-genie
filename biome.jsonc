@@ -19,18 +19,18 @@
     "rules": {
       "preset": "recommended",
       "style": {
-        // TypeScript checks every array lookup here (noUncheckedIndexedAccess), so "!" marks the ones known to exist.
+        // TypeScript checks every array lookup here (noUncheckedIndexedAccess), so "!" marks the ones we know exist.
         "noNonNullAssertion": "off",
         "noDescendingSpecificity": "off"
       },
       "a11y": {
-        // Buttons inside our forms are meant to submit them, which is what a button does by default.
+        // Buttons in our forms are meant to submit them, which is what a button does by default.
         "useButtonType": "off",
-        // It wants a <fieldset> around every group. Ours are rows of plain buttons, not form fields.
+        // This rule wants a <fieldset> around every group. Ours are rows of buttons and not form fields.
         "useSemanticElements": "off"
       },
       "correctness": {
-        // Effects in this app list what should run them again, which is sometimes less than everything they read.
+        // Our effects list what should run them again, which is sometimes less than everything they read.
         "useExhaustiveDependencies": "off"
       },
       "suspicious": {
@@ -40,12 +40,12 @@
   },
   "overrides": [
     {
-      // Tests and evals read whatever JSON the server sends, on purpose without its types.
+      // Tests and evals read whatever JSON the server sends, without its types on purpose.
       "includes": ["apps/server/test/**", "apps/server/scripts/**", "evals/**"],
       "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
     },
     {
-      // The bar is an ARIA combobox: focus stays in the text box and the arrow keys move the highlight through the list.
+      // The bar is an ARIA combobox. The focus stays in the text box and the arrow keys move through the list.
       "includes": ["apps/web/src/Bar.tsx"],
       "linter": {
         "rules": {

@@ -1,5 +1,7 @@
-/* Every dish is drawn from a recipe, looking straight down into a steel katori.
-   The dataset has no photos; 46 base dishes cover all 3,000 menu items. */
+/*
+ * Every dish is drawn from a recipe, looking straight down into a steel katori.
+ * The dataset has no photos, so 46 drawings cover all 3,000 dishes.
+ */
 export const RECIPE: Record<string, [kind: string, base: string, accent: string]> = {
   'Mysore Masala Dosa': ['fold', '#6F9440', '#D07A1F'],
   'Masala Dosa': ['fold', '#6F9440', '#E0A03C'],
@@ -282,7 +284,7 @@ const FILL: Record<string, (r: Random, base: string, accent: string) => string> 
       )
       .join('')}<circle cx="54" cy="50" r="2.4" fill="#5E8431"/>`,
 };
-/** The drawing for a dish, as SVG markup. Built only from the table above, never from text a restaurant wrote. */
+/** The drawing of a dish as SVG. Only built from the table above, never from text a restaurant wrote. */
 export function bowlMarkup(dish: string, id: string): string {
   const base = dish.replace(/ \((Combo|Large|Regular|Special)\)$/, ''),
     [kind, a, b] = RECIPE[base] ?? ['curry', '#E1B64A', '#F6DD94'],
@@ -293,6 +295,6 @@ export function bowlMarkup(dish: string, id: string): string {
 <circle cx="50" cy="50" r="41" fill="#7F8590"/><circle cx="50" cy="50" r="38.5" fill="${a}"/>
 <g clip-path="url(#${id})">${FILL[kind]!(r, a, b)}<path d="M11.5 50a38.5 38.5 0 0 1 77 0a40 34 0 0 0-77 0z" fill="#2A0F1E" opacity=".2"/></g>`;
 }
-/** The colour seen when the tiffin is open. */
+/** The colour you see when the tiffin is open. */
 export const topColour = (dish: string) =>
   RECIPE[dish.replace(/ \((Combo|Large|Regular|Special)\)$/, '')]?.[1] ?? '#E1B64A';

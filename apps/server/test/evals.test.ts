@@ -12,7 +12,7 @@ import {
   type Turn,
 } from '../../../evals/grade.ts';
 
-/** The grader decides whether we claim success, so it has to be able to say no. */
+/** The grader decides if we can claim success, so it has to be able to say no. */
 const PLACE = 'MG Road, Bengaluru';
 const of = (city: string, ok: (d: ReturnType<typeof dishes.get> & {}) => boolean) =>
   [...dishes.values()].find(d => {

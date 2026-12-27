@@ -1,4 +1,7 @@
-/** Tool messages are written for assistants, about "the user". This turns one round to speak to the person. Shared with the website. */
+/**
+ * Tool messages are written for assistants and talk about "the user". This rewrites them to talk to the person. The
+ * website uses it too.
+ */
 export const toYou = (text: string) =>
   text
     .replace(/^[a-z_]+: /, '')

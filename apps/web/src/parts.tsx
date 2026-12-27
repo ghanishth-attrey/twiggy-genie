@@ -19,7 +19,7 @@ export const Mark = ({ type }: { type: string }) => (
   />
 );
 
-/** Sends a copy of the drawing in an arc to the tiffin, or to the bar that stands for it on a phone. */
+/** Sends a copy of the drawing to the tiffin, or on a phone to the bar that stands in for it. */
 export function fly(from: Element | null | undefined) {
   const to = document.querySelector(phone() ? '.peek' : '#tiers');
   if (still() || !from || !to) return;
@@ -42,7 +42,7 @@ export function fly(from: Element | null | undefined) {
   setTimeout(() => copy.remove(), 560);
 }
 
-/** A password that can be looked at. */
+/** A password field with a button to show the password. */
 export function Secret({ id, label, fresh }: { id: string; label: string; fresh?: boolean }) {
   const [shown, setShown] = useState(false);
   return (
@@ -168,7 +168,7 @@ export const toProfile = (r: Rules) => ({
   ...(r.address && { address: r.address }),
 });
 
-/** Shared by the first screen, the rules sheet and the page friends see. */
+/** Used by the first screen, the rules sheet and the page for friends. */
 export function RulesFields({
   rules,
   onChange,
@@ -178,7 +178,7 @@ export function RulesFields({
   rules: Rules;
   onChange: (r: Rules) => void;
   parts?: string[];
-  /** Someone looking around may leave the address out. An account needs one. */
+  /** A guest can leave the address out. An account needs one. */
   guest?: boolean;
 }) {
   const id = useId();
@@ -297,7 +297,7 @@ export function RulesFields({
   );
 }
 
-/** Whose tiffin this is: the first letter of a name on a steel bowl. A guest's bowl is only an outline. */
+/** The first letter of a name on a steel bowl. A guest's bowl is only an outline. */
 export const Badge = ({ name }: { name: string }) => (
   <span className={name ? 'badge' : 'badge loose'} aria-hidden="true">
     {name ? (
@@ -313,7 +313,7 @@ const Icon = ({ d }: { d: string }) => (
     <path d={d} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
-/** What stopped the microphone, and the address to take along if another browser is the way out. */
+/** Why the microphone doesn't work, and a button to copy the address if another browser is needed. */
 export const VoiceProblem = ({ problem, elsewhere }: { problem: string; elsewhere: boolean }) =>
   problem && (
     <span className="problem">

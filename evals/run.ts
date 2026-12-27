@@ -1,12 +1,12 @@
 /**
- * Runs whole ordering conversations and grades them.
+ * Runs full ordering conversations and grades them.
  *   npm run evals                         the 40 sample intents and our own conversations, through Genie
  *   npm run evals -- 4,11,C2              only these
  *   npm run evals -- --outside            the same, with a plain assistant on /mcp that has none of Genie's instructions
  *   npm run evals -- --no-ai              what still works when the AI is down
  *   npm run evals -- https://your-app.url against a running server
- * Each conversation gets a new user from /api/eval/token. A scripted person answers Genie and says yes when asked.
- * Every full run is saved in evals/results and its summary is written into the README.
+ * Each conversation gets a new user from /api/eval/token. A script plays the person and says yes when asked.
+ * Every full run is saved in evals/results, and its summary is written into the README.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +41,7 @@ type Said = Pick<
   Turn,
   'reply' | 'tools' | 'offered' | 'asking' | 'waited' | 'simple' | 'model' | 'model_calls' | 'tokens' | 'usd' | 'error'
 >;
-/** `saw` hears everything the tools answered, so the prices in a reply can be traced back. */
+/** `saw` gets everything the tools answered, so we can trace the prices in a reply. */
 type Agent = (user: User, message: string, saw: (result: string) => void) => Promise<Said>;
 const offeredIn = (data: any): string[] =>
   [...(data?.picks ?? []), ...(data?.alternatives ?? [])].map((d: { dish_id: string }) => d.dish_id);
@@ -68,7 +68,7 @@ const genie =
     };
   };
 
-/** A plain assistant: our MCP server, all eight tools, and one sentence of instructions. */
+/** A plain assistant with our MCP server, all eight tools and one sentence of instructions. */
 function outside(model: Model): Agent {
   const memory = new WeakMap<User, Message[]>();
   let tools: Promise<ToolDefinition[]> | undefined;
@@ -143,7 +143,7 @@ function outside(model: Model): Agent {
   };
 }
 
-/** What the scripted person says next, or nothing when they are done. */
+/** What the script says next, or nothing when it is done. */
 function answer(intent: Intent, turns: Turn[]): string | undefined {
   const script = intent.say ?? [intent.text!],
     last = turns.at(-1);
@@ -209,7 +209,7 @@ async function converse(
       });
     }
     await user.client.close();
-    // The free plan ran dry in the middle. That says nothing about Genie, so rest and start this one again.
+    // The free plan ran out in the middle. That says nothing about Genie, so we wait and start this one again.
     if (ai && restarts < RESTARTS && turns.some(t => t.simple)) {
       console.log(`     ${intent.id}: the AI was unavailable, starting again in a minute`);
       await new Promise(r => setTimeout(r, REST_MS));
@@ -227,7 +227,7 @@ async function converse(
   }
 }
 
-/* ---------- run ---------- */
+// Run
 const real = createModel(config.genie);
 const ai =
   !flag('no-ai') &&
@@ -267,7 +267,7 @@ await Promise.all(
 );
 await local?.close();
 
-/* ---------- report ---------- */
+// Report
 const at = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)] ?? 0;
 function summary(rs: Result[]) {
   const turns = rs.flatMap(r => r.turns),
@@ -289,7 +289,10 @@ function summary(rs: Result[]) {
     restarts: rs.reduce((n, r) => n + r.restarts, 0),
   };
 }
-/** When the AI could not be reached even after the restarts, code without AI answered, or nothing did. That is no measure of the AI, so it is reported and not counted. */
+/**
+ * If the AI could not be reached even after the restarts, code answered, or nobody did. That doesn't measure the AI,
+ * so we report it and don't count it.
+ */
 const unreached = ai ? results.filter(r => r.turns.some(t => t.simple) && !r.violations.length) : [],
   counted = results.filter(r => !unreached.includes(r));
 const own = (r: Result) => r.id.startsWith('C'),

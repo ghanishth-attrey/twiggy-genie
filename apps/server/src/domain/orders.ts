@@ -10,7 +10,7 @@ import { inr } from './money.ts';
 import { assertOrderable, problems } from './safety.ts';
 import { clock, slotAt } from './time.ts';
 
-/** No vowels, 0, 1, I, L or O: easy to read aloud and never spells anything. */
+/** No vowels, 0, 1, I, L or O. That makes it easy to read out and it never spells a word. */
 const ALPHABET = '23456789CDFGHJKMNPQRTVWXY';
 export const code = (length: number) => Array.from({ length }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
 
@@ -36,7 +36,7 @@ function assertCartOrderable(c: CartState) {
 }
 
 export async function previewOrder(ctx: Ctx, userId: string, input: { maxTotal?: number } = {}) {
-  await ctx.menus.check(true); // this is the price people say yes to
+  await ctx.menus.check(true); // This is the price people say yes to.
   return ctx.db.transaction(async tx => {
     const c = await loadCart(ctx, tx, userId, true);
     assertCartOrderable(c);
@@ -80,7 +80,7 @@ export async function previewOrder(ctx: Ctx, userId: string, input: { maxTotal?:
 
 export async function placeOrder(ctx: Ctx, userId: string, input: { confirmationId: string; highValueToken?: string }) {
   const outcome = await place(ctx, userId, input).catch(async error => {
-    if (error instanceof DomainError) await ctx.menus.check(true); // the next preview must show what stopped this one
+    if (error instanceof DomainError) await ctx.menus.check(true); // The next preview has to show what stopped this one.
     throw error;
   });
   if (outcome.needsToken) {
@@ -96,7 +96,7 @@ export async function placeOrder(ctx: Ctx, userId: string, input: { confirmation
 
 const place = (ctx: Ctx, userId: string, input: { confirmationId: string; highValueToken?: string }) =>
   ctx.db.transaction(async tx => {
-    // The cart row is the lock. Without it, two different previews of one cart, placed together, would both succeed.
+    // The cart row is the lock. Without it, two previews of the same cart placed at the same time would both succeed.
     const c = await loadCart(ctx, tx, userId, true);
     const [conf] = await tx
       .select()
@@ -133,7 +133,7 @@ const place = (ctx: Ctx, userId: string, input: { confirmationId: string; highVa
         'The cart or address changed after the preview. Call preview_order again and check with the user.',
       );
 
-    // The world may have moved since the preview: check every rule again on what the database says this moment.
+    // Things may have changed since the preview, so we check every rule again with what the database says now.
     const live = await rightNow(
       tx,
       c.lines.map(l => l.dish.id),
@@ -160,7 +160,7 @@ const place = (ctx: Ctx, userId: string, input: { confirmationId: string; highVa
       if (!conf.highValueToken)
         await tx.update(s.confirmations).set({ highValueToken: token }).where(eq(s.confirmations.id, conf.id));
       const food = `${c.lines.map(l => `${l.quantity} × ${l.dish.name}`).join(', ')} from ${c.restaurant!.name}`;
-      return { needsToken: token, total: c.total, food }; // returned, not thrown, so the token is saved
+      return { needsToken: token, total: c.total, food }; // Returned and not thrown, so the token is saved.
     }
 
     const id = `ORD-${code(8)}`,
@@ -195,12 +195,15 @@ const place = (ctx: Ctx, userId: string, input: { confirmationId: string; highVa
     return { orderId: id };
   });
 
-/* ---------- lifecycle ---------- */
+// The stages of an order
 export const STAGES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const;
 export type Status = (typeof STAGES)[number] | 'CANCELLED';
 const startsAt = (stage: (typeof STAGES)[number]) => (stage === 'PLACED' ? 0 : config.stages[stage]) * 1000;
 
-/** The simulator: a pure function of time. Nothing to schedule, nothing to lose on a restart. */
+/**
+ * The simulated kitchen. The status only depends on the time, so there is nothing to schedule or to lose on a
+ * restart.
+ */
 export function statusAt(order: { placedAt: Date; cancelledAt: Date | null }, now: Date): Status {
   if (order.cancelledAt) return 'CANCELLED';
   const elapsed = now.getTime() - order.placedAt.getTime();
@@ -223,18 +226,24 @@ const SAY: Record<Status, string> = {
   CANCELLED: 'The order was cancelled.',
 };
 type Row = typeof s.orders.$inferSelect;
-/** An order as the database keeps it. Everything that changes with time is worked out from this, without asking again. */
+/**
+ * An order as it is saved. Everything that changes with time is worked out from this, without asking the database
+ * again.
+ */
 export type Placed = Row & { items: (typeof s.orderItems.$inferSelect)[] };
 
 const WHOLE = () => config.stages.DELIVERED * 1000;
 const over = (status: Status) => status === 'DELIVERED' || status === 'CANCELLED';
-/** What is left of the promised time. A demo of five minutes stands for the whole wait, so these minutes pass faster than real ones. */
+/**
+ * What is left of the promised time. The demo takes five minutes for the whole wait, so these minutes pass faster
+ * than real ones.
+ */
 type Course = Pick<Row, 'placedAt' | 'cancelledAt' | 'etaMinutes'>;
 const minutesLeft = (o: Course, now: Date) =>
   over(statusAt(o, now))
     ? null
     : Math.max(1, Math.ceil(o.etaMinutes * (1 - (now.getTime() - o.placedAt.getTime()) / WHOLE())));
-/** Milliseconds until something about this order reads differently: its stage or the minutes left. Null once it is finished. */
+/** Milliseconds until the stage or the minutes left change. Null when the order is finished. */
 export function nextNewsIn(o: Course, now: Date): number | null {
   const stage = nextChangeIn(o, now),
     left = minutesLeft(o, now);
@@ -294,10 +303,10 @@ export function describe(ctx: Ctx, o: Placed, now = ctx.now()) {
 }
 export type OrderView = ReturnType<typeof describe>;
 
-/** "Masala Dosa and 1 more from Tiffin Co 116": enough to tell two orders apart. */
+/** "Masala Dosa and 1 more from Tiffin Co 116" is enough to tell two orders apart. */
 const nameOf = (o: OrderView) =>
   `${o.items[0]?.name ?? 'The order'}${o.items.length > 1 ? ` and ${o.items.length - 1} more` : ''} from ${o.restaurant_name}`;
-/** Two dosas from one kitchen would have the same name. Then the time they were ordered at is part of it. */
+/** Two dosas from the same kitchen would have the same name. Then we add the time of the order. */
 export const apart =
   <T extends { placed_at: string }>(name: (o: T) => string, all: T[]) =>
   (o: T) =>
@@ -336,13 +345,13 @@ export async function getOrder(ctx: Ctx, userId: string, orderId: string): Promi
 }
 export const listOrders = async (ctx: Ctx, userId: string): Promise<OrderView[]> =>
   (await readOrders(ctx, eq(s.orders.userId, userId), 20)).map(o => describe(ctx, o));
-/** Orders still moving, and those that finished in the last half hour. */
+/** Orders still on their way, and the ones that finished in the last half hour. */
 export const recentOrders = (ctx: Ctx, userId: string, since = new Date(ctx.now().getTime() - WHOLE() - 1_800_000)) =>
   readOrders(ctx, and(eq(s.orders.userId, userId), gte(s.orders.placedAt, since)), 10);
 
 /**
- * "Where is my order?" Without an id that is the latest one still on its way, or the latest of all when nothing is.
- * Somebody who ordered twice has to hear about both, or the first one seems to have vanished.
+ * "Where is my order?" without an id means the latest one still on its way, or the latest one if there is none.
+ * Someone who ordered twice has to hear about both.
  */
 export async function trackOrder(ctx: Ctx, userId: string, orderId?: string) {
   const now = ctx.now(),
@@ -366,13 +375,13 @@ export async function trackOrder(ctx: Ctx, userId: string, orderId?: string) {
 }
 
 export async function cancelOrder(ctx: Ctx, userId: string, orderId?: string) {
-  const now = ctx.now(), // one moment for the check and the cancelling, so it can't end up after the cooking began
+  const now = ctx.now(), // The check and the cancelling use the same moment, so an order can't be cancelled after cooking started.
     orders = await ordersOf(ctx, userId, orderId),
     views = orders.map(o => describe(ctx, o, now)),
     running = views.filter(o => !over(o.status)),
-    can = running.filter(o => o.can_cancel).reverse(), // the first ordered first, so "the first one" means one thing
+    can = running.filter(o => o.can_cancel).reverse(), // Oldest first, so "the first one" means one thing.
     name = apart(nameOf, running);
-  // Two orders, and nobody said which. Guessing would throw away somebody's dinner.
+  // There are two orders and nobody said which one. We ask instead of guessing.
   if (can.length > 1)
     throw new DomainError(
       'WHICH_ORDER',
@@ -405,7 +414,7 @@ export async function cancelOrder(ctx: Ctx, userId: string, orderId?: string) {
     : done;
 }
 
-/** A preview nobody said yes to is of no use a day later. The ones that became orders are kept. */
+/** A preview that nobody said yes to is useless after a day. The ones that became orders are kept. */
 export const removeOldPreviews = (ctx: Ctx) =>
   ctx.db
     .delete(s.confirmations)
@@ -413,16 +422,16 @@ export const removeOldPreviews = (ctx: Ctx) =>
       and(isNull(s.confirmations.usedAt), lt(s.confirmations.expiresAt, new Date(ctx.now().getTime() - 86_400_000))),
     );
 
-/* ---------- what somebody likes ---------- */
-/** An order made this many days ago says half as much about today as one made now. */
+// What someone likes
+/** An order this many days ago counts half as much as one made now. */
 const HALF_AS_MUCH_AFTER_DAYS = 60;
 /** Idli at eight in the morning says more about tomorrow's breakfast than about dinner. */
 const SAME_TIME_OF_DAY = 3;
 
 /**
- * What this user ordered before, their own dishes and not their friends'. `times` holds the dish they are most likely
- * to mean by "my usual" first: how often, how lately and at what time of day they had it. Between equals, more plates
- * and then the latest come first. `meal` is what goes with a dish when they order it.
+ * What this user ordered before. Only their own dishes, not their friends'. `times` starts with the dish they most
+ * likely mean by "my usual", based on how often, how recently and at what time of day they had it. If two are equal,
+ * more plates win, and then the latest. `meal` is what they order together with a dish.
  */
 async function habits(ctx: Ctx, userId: string) {
   const rows = await ctx.db
@@ -449,12 +458,12 @@ async function habits(ctx: Ctx, userId: string) {
     d.orders.push(r.order);
     dishes.set(r.dish, d);
   }
-  // The rows are newest first and sorting keeps that order, so the latest wins what is still equal.
+  // The rows are newest first and sorting keeps that order, so the latest wins if two are equal.
   const about = (weight: number) => Math.round(weight * 20),
     sorted = [...dishes].sort(([, a], [, b]) => about(b.weight) - about(a.weight) || b.plates - a.plates);
   return {
     times: new Map(sorted.map(([id, d]) => [id, d.times])),
-    /** The last five times they had this dish: whatever came with it more often than not, in the usual amounts. */
+    /** Looks at the last five times they had this dish and returns what usually came with it, in the usual amounts. */
     meal(id: string): { id: string; quantity: number }[] {
       const lately = dishes.get(id)?.orders.slice(0, 5) ?? [],
         amounts = new Map<string, number[]>([[id, []]]);
@@ -472,8 +481,8 @@ async function habits(ctx: Ctx, userId: string) {
 export const orderHistory = async (ctx: Ctx, userId: string) => (await habits(ctx, userId)).times;
 
 /**
- * The three dishes this user is most likely to want again, each with what they have with it, and the latest order they
- * kept. `why` says what stands in the way today: a new allergy, a closed kitchen, another city.
+ * The three dishes this user most likely wants again, each with what goes with it, and the latest order they kept.
+ * `why` says what is in the way today, like a new allergy, a closed kitchen or another city.
  */
 export async function pastFood(ctx: Ctx, userId: string) {
   const [{ times, meal }, [latest], { rules }] = await Promise.all([
@@ -501,5 +510,5 @@ export async function pastFood(ctx: Ctx, userId: string) {
   };
 }
 export type PastFood = Awaited<ReturnType<typeof pastFood>>;
-/** Dishes to have together, in the amounts they usually have. The first one is what the meal is known by. */
+/** Dishes to have together, in the usual amounts. The meal is named after the first one. */
 export type Meal = PastFood['last'];

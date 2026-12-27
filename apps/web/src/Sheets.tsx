@@ -37,7 +37,7 @@ export function Sheets() {
   }
 }
 
-/** Whose tiffin this is, what may go in it and where it goes. A guest sees first what an account would keep. */
+/** The profile of a person, with their rules and address. A guest first sees what an account would keep. */
 function ProfileSheet() {
   const profile = useApp(s => s.profile),
     user = useApp(s => s.user),
@@ -92,7 +92,7 @@ function ProfileSheet() {
         onSubmit={e => {
           e.preventDefault();
           setSaving(true);
-          // Only what was changed here, so an old tab can't put back what another one took out.
+          // Only what was changed here, so an old tab can't bring back what another one removed.
           const was: Record<string, unknown> = { ...toProfile(rulesFrom(opened)), name: user.name },
             now = { ...toProfile(rules), ...(user.email && { name }) };
           void saveRules(

@@ -1,5 +1,7 @@
-/* Commerce rules and a small phrase parser. In the product, everything in `Rules`
-   runs on the server inside the MCP tools, and an LLM replaces `parse`. */
+/*
+ * The rules and a small phrase parser. In the real app everything in `Rules` runs on the server inside the MCP tools,
+ * and an AI model replaces `parse`.
+ */
 const pad = (p, n, w) => p + String(n).padStart(w, '0');
 const RS = REST.map((r, i) => ({ id: pad('R', i + 1, 3), name: r[0], city: CITY[r[1]], cuisine: CUIS[r[2]], lat: r[3], lng: r[4], rating: r[5], open: !!r[6], note: r[7] }));
 const DS = DISH.split(';').map((s, i) => { const [b, v, spice, price, prep, rt] = s.split(',').map(Number), B = BASE[b]; return { id: pad('D', i + 1, 4), r: RS[(i / 25) | 0], base: B[0], variant: VAR[v], name: B[0] + (v ? ` (${VAR[v]})` : ''), diet: B[1], jain: !!B[2], al: B[3], spice, price, prep, rating: rt / 10 }; });
@@ -53,7 +55,7 @@ function parse(text) {
   return t.sort((a, b) => a.s - b.s);
 }
 
-/* Chat can only tighten the profile, never loosen it. */
+/* Chat can only make the profile stricter. */
 function tighten(me, toks) {
   const on = toks.filter(t => t.on);
   const al = [...new Set([...me.al, ...on.filter(t => t.type == 'allergen').map(t => t.val)])];
@@ -74,8 +76,11 @@ function search(me, toks) {
   return { who, f, rest, town, asked, safe, fit, out, why, pref };
 }
 
-/* Three choices. A label is only used when it is literally true of the whole list;
-   one dish can win twice, and spare places go to a different dish that is still good. */
+/*
+ * Three choices. A label is only used when it is true for the whole list. One dish can win twice, and free places go
+ * to
+ * another dish that is still good.
+ */
 function pick3(list) {
   const got = [], by = { soon: (a, b) => eta(a) - eta(b) || b.rating - a.rating, best: (a, b) => b.rating - a.rating || eta(a) - eta(b), cheap: (a, b) => a.price - b.price || b.rating - a.rating };
   for (const [k, l] of [['soon', 'Here soonest'], ['best', 'Best rated'], ['cheap', 'Costs least']]) {

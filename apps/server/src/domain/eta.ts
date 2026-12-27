@@ -13,6 +13,6 @@ export function distanceKm(a: Point, b: Point): number {
   return 12742 * Math.asin(Math.sqrt(h));
 }
 
-/** Prep time plus straight-line travel. Rounded up: "30 minutes" must never mean 30.4. */
+/** Cooking time plus travel in a straight line. Rounded up, because "30 minutes" must never mean 30.4. */
 export const etaMinutes = (prepMinutes: number, from: Point, to: Point) =>
   Math.ceil(prepMinutes + (distanceKm(from, to) / config.travelKmh) * 60);

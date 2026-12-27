@@ -149,7 +149,7 @@ test('above ₹2,000 needs a second yes, and the token only fits its own preview
 });
 
 test('exactly ₹2,000 is not above ₹2,000', async () => {
-  // Find a real dish whose price divides 2,000, so the total lands exactly on the line.
+  // Finds a real dish whose price divides 2,000, so the total is exactly the limit.
   const dish = [...t.ctx.catalogue.dishes.values()].find(
     d => 2000 % d.price === 0 && 2000 / d.price <= 50 && t.ctx.catalogue.restaurant(d.restaurantId)!.isOpen,
   )!;
@@ -195,8 +195,8 @@ test('previews, edits and orders racing each other never order twice or order th
 });
 
 test('two previews of one cart, confirmed at the same moment, create one order', async () => {
-  // Straight to the rules, without HTTP in between, so the two really overlap. Needs a real Postgres to
-  // prove anything: the in-process database runs one transaction at a time.
+  // Calls the rules directly without HTTP, so the two really overlap. This only proves something on a real Postgres,
+  // because the built-in database runs one transaction at a time.
   const shoppers = await Promise.all(
     Array.from({ length: 40 }, async () => {
       const { u, p } = await previewed();
@@ -273,7 +273,7 @@ test('a second dish comes first from the kitchen the cart is from, and the answe
     assert.match(found.picks[0].label, /^From the same place/);
     assert.equal(found.restaurants[0].restaurant_id, kitchen.id);
     joined++;
-    // Whoever asks for the cheapest of all still gets it first.
+    // Someone who asks for the cheapest still gets it first.
     const cheapest = await u.must('search_restaurants', { query: second, sort: 'cheapest', limit: 20 }),
       prices = cheapest.restaurants.flatMap((r: any) => r.dishes).map((d: any) => d.price);
     assert.equal(cheapest.picks[0].price, Math.min(...prices));
@@ -338,7 +338,7 @@ test('an allergy said in chat is still true after the order, and for a day', asy
   const safe = (await u.must('search_restaurants', { query: 'north indian' })).restaurants[0].dishes[0];
   await u.must('add_to_cart', { dish_id: safe.dish_id });
   await u.must('place_order', { confirmation_id: (await u.must('preview_order')).confirmation_id });
-  // The next order is where this used to go wrong: the allergy went with the tiffin.
+  // This used to go wrong on the next order, because the allergy was gone with the cart.
   refused(await u.call('add_to_cart', { dish_id: noodles.dish_id }), 'ALLERGEN_BLOCKED');
   assert.deepEqual((await u.must('view_cart')).chat_rules, { diet: null, allergens: ['soy'] });
   const night = t.clock.ms;

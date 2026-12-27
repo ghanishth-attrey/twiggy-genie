@@ -1,4 +1,4 @@
-/* Colours come from enamelled Indian kitchenware: turmeric wall, steel, painted bands. */
+/* Colours from enamelled Indian kitchenware, like turmeric, steel and painted bands. */
 :root{color-scheme:light dark;
 --paper:light-dark(#fff,#1f0c17);--ink:light-dark(#2a0f1e,#fbeef2);--soft:light-dark(#6f5563,#c5a7b5);--line:light-dark(#eadfe4,#432434);
 --wall:light-dark(#ffc629,#38142a);--table:light-dark(#f3ad00,#4b1c38);--onwall:light-dark(#2a0f1e,#fff3d2);--cast:light-dark(#d18f00,#260a1b);
@@ -18,7 +18,7 @@ h1,h2,h3,p{margin:0}
 .quiet{min-height:44px;padding:0 4px;font-size:15px;color:var(--soft)}
 .quiet:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
 
-/* conversation */
+/* Conversation */
 .talk{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;position:relative}
 .top{display:flex;justify-content:space-between;align-items:center;padding:12px clamp(18px,4vw,56px)}
 h1{font-size:22px;font-weight:400;font-stretch:88%}h1 b{font-weight:800;font-stretch:115%}
@@ -36,7 +36,7 @@ h1{font-size:22px;font-weight:400;font-stretch:88%}h1 b{font-weight:800;font-str
 .reply .w{animation:word .22s both}
 @keyframes word{from{opacity:0;transform:translateY(3px)}}
 
-/* the sentence is the filter */
+/* The sentence is the filter */
 .tok{display:inline;font:inherit;line-height:inherit;border-radius:5px;padding:0 .12em;margin:0 -.04em;box-decoration-break:clone;-webkit-box-decoration-break:clone;background:linear-gradient(var(--mark),var(--mark)) 0 88%/100% .34em no-repeat;transition:background-size .2s var(--out)}
 .tok:hover{background-size:100% .95em}
 .tok.off{background:none;color:var(--soft);text-decoration:line-through;text-decoration-thickness:2px}
@@ -47,7 +47,7 @@ h1{font-size:22px;font-weight:400;font-stretch:88%}h1 b{font-weight:800;font-str
 .past .tok{pointer-events:none;background:none}.past .tok::after{display:none!important}
 .scrub{font-size:15px;color:var(--soft);margin:-8px 0 16px}
 
-/* tool trace */
+/* Steps Genie took */
 .tools{margin:0 0 16px;font-size:15px;font-stretch:88%;color:var(--soft)}
 .tools summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:8px;list-style:none;width:fit-content}
 .tools summary::-webkit-details-marker{display:none}
@@ -59,7 +59,7 @@ h1{font-size:22px;font-weight:400;font-stretch:88%}h1 b{font-weight:800;font-str
 .tools code{display:block;font:13px/1.45 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .tools .guard{color:var(--ink)}
 
-/* choices */
+/* Choices */
 .choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 22px;margin:22px 0 6px}
 .dish{display:grid;grid-template-rows:auto auto auto 1fr;align-content:start;text-align:left}
 .dish .bowl{width:min(100%,168px);display:block;transition:transform .35s var(--spring);transform-origin:50% 55%}
@@ -85,7 +85,7 @@ h1{font-size:22px;font-weight:400;font-stretch:88%}h1 b{font-weight:800;font-str
 .plate{display:flex;align-items:center;margin-top:18px;color:var(--soft)}.plate .bowl{width:112px;flex:0 1 112px}.plate .bowl+.bowl{margin-left:-34px}.plate svg.to{width:44px;flex:none;margin:0 10px}.plate .was{opacity:.45;filter:grayscale(.7)}
 .past .plate{display:none}
 
-/* composer */
+/* Text box */
 .foot{padding:10px clamp(18px,4vw,56px) 12px;border-top:1px solid var(--line);background:var(--paper)}
 .foot>*{max-width:760px}
 .hints{display:flex;gap:4px 18px;overflow-x:auto;scrollbar-width:none;margin-bottom:4px}
@@ -100,7 +100,7 @@ h1{font-size:22px;font-weight:400;font-stretch:88%}h1 b{font-weight:800;font-str
 .note{font-size:13px;color:var(--soft);padding-top:8px}
 .peek,.shut{display:none}
 
-/* stage */
+/* The tiffin stage */
 .stage{position:relative;height:100%;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto;color:var(--onwall);background:linear-gradient(var(--wall),var(--wall))}
 .scene{position:relative;display:grid;align-items:end;justify-items:center;overflow-y:auto;overflow-x:hidden;padding:150px 20px 34px;scrollbar-width:none}
 .scene::before{content:"";position:absolute;left:0;right:0;bottom:0;height:86px;background:var(--table)}
@@ -140,7 +140,7 @@ h1{font-size:22px;font-weight:400;font-stretch:88%}h1 b{font-weight:800;font-str
 .clasp.on{transform:none}
 .latched .tiffin{animation:thud .28s}@keyframes thud{40%{transform:translateY(5px) scaleY(.985)}}
 
-/* bill */
+/* Bill */
 .bill{position:relative;z-index:2;background:var(--table);padding:14px clamp(20px,3vw,40px) 22px;min-height:148px}
 .sum{display:flex;justify-content:space-between;align-items:end;gap:16px}
 .sum strong{font-size:44px;line-height:1;font-weight:800;font-stretch:84%;font-variant-numeric:tabular-nums}
@@ -161,7 +161,7 @@ h1{font-size:22px;font-weight:400;font-stretch:88%}h1 b{font-weight:800;font-str
 .away .tiffin{animation:ride 1.1s infinite alternate ease-in-out}@keyframes ride{from{transform:rotate(-1.2deg)}to{transform:rotate(1.2deg) translateY(-3px)}}
 .fly{position:fixed;z-index:50;pointer-events:none;margin:0}
 
-/* house rules */
+/* House rules */
 .rules{border:0;padding:0;width:min(560px,calc(100vw - 24px));border-radius:18px;background:var(--paper);color:var(--ink);box-shadow:0 24px 70px #0007}
 .rules::backdrop{background:#2a0f1eb0}
 .rules form{padding:26px clamp(20px,5vw,34px) 24px}

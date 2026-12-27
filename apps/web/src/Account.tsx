@@ -4,7 +4,7 @@ import { day } from './format.ts';
 import { Secret, Sheet } from './parts.tsx';
 import { copy, deleteAccount, get, keepAccount, set, signIn, signOut, toast, useApp } from './store.ts';
 
-/** Who may use this account: assistants, passwords, and turning a trial into an account. */
+/** Who can use this account. Covers assistants, passwords and turning a trial into an account. */
 interface Connection {
   id: string;
   name: string;
@@ -124,7 +124,7 @@ export function ConnectSheet() {
   );
 }
 
-/* ---------- the sheet: password and account ---------- */
+// The sheet for password and account
 export function AccountSheet() {
   const email = useApp(s => s.user.email),
     codes = useApp(s => s.codes),
@@ -241,7 +241,7 @@ export function AccountSheet() {
   );
 }
 
-/* ---------- signing up and logging in ---------- */
+// Signing up and logging in
 export function KeepSheet() {
   const { name, guest_until } = useApp(s => s.user),
     { address, city } = useApp(s => s.profile);
@@ -264,7 +264,7 @@ export function KeepSheet() {
     </Sheet>
   );
 }
-/** For a guest who has an account after all. */
+/** For a guest who already has an account. */
 export function LoginSheet() {
   const packed = useApp(s => s.cart.items.length > 0);
   return (
@@ -304,11 +304,11 @@ export function AccountForm({
   onSend: (body: Credentials) => Promise<void>;
   login?: boolean;
   name?: string;
-  /** Hears the name as it is typed, so it can appear on the tiffin. */
+  /** Gets the name while it is typed, so it can appear on the tiffin. */
   onName?: (name: string) => void;
-  /** Asked for here when it has not been asked for before. */
+  /** Asked for here if it hasn't been asked for before. */
   address?: { city: string; value: string };
-  /** Hears the email typed so far when somebody can't get in. */
+  /** Gets the email typed so far when someone can't log in. */
   onForgot: (email: string) => void;
 }) {
   const codes = useApp(s => s.codes),

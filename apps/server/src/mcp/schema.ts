@@ -1,7 +1,10 @@
 import type { StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-/** Some clients read only one type per field, so "a string or nothing" is published as two choices, not as a list of types. */
+/**
+ * Some clients only read one type per field, so "a string or nothing" is published as two choices and not as a list
+ * of types.
+ */
 function oneTypeEach(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(oneTypeEach);
   if (!node || typeof node !== 'object') return node;
@@ -21,7 +24,10 @@ function published(
   };
 }
 
-/** Published here, but checked by the tool itself, so a mistake gets our own INVALID_INPUT and not the library's wording. */
+/**
+ * Published here but checked by the tool itself, so a mistake gets our own INVALID_INPUT and not the wording of the
+ * library.
+ */
 export const inputSchema = (schema: z.ZodType) => published(schema, 'input', value => ({ value }));
 /** The library checks every answer against this before sending it. */
 export const outputSchema = (schema: z.ZodType) => published(schema, 'output', schema['~standard'].validate);

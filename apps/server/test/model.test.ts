@@ -5,7 +5,7 @@ import { createModel, type Message, type Request as ModelRequest } from '../src/
 const ask: ModelRequest = { messages: [{ role: 'user', content: 'hi' }], tools: [], allowTools: true };
 const delta = (d: object) => ({ choices: [{ delta: d }] });
 const usage = { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1200 } };
-/** Cuts the stream into tiny pieces, so nothing may rely on tidy chunks. */
+/** Cuts the stream into tiny pieces, so the code can't rely on neat chunks. */
 const stream = (...events: object[]) => {
   const bytes = new TextEncoder().encode(
     [...events.map(e => `data: ${JSON.stringify(e)}\r\n\r\n`), 'data: [DONE]\r\n\r\n'].join(''),
@@ -224,7 +224,7 @@ test('a slow answer that keeps coming is not cut off', async () => {
 });
 
 test('a slow model keeps its chance while the next one is asked, and only one of them is heard', async () => {
-  // Each answer waits until the test lets it go, so this does not depend on how busy the computer is.
+  // Each answer waits until the test releases it, so this doesn't depend on how busy the computer is.
   const held = (text: string) => {
     let release = () => {};
     const gate = new Promise<void>(done => {
@@ -294,7 +294,7 @@ test('when every model is down, the caller is told quickly instead of being kept
 
 test('a model that keeps failing is left alone longer each time, and trusted again after one answer', async () => {
   const models = ['gemini:gemini-3.5-flash-lite'],
-    /** After how many seconds the next person may try again. Until then nobody waits for this model. */
+    /** How many seconds until the next person may try this model again. Before that nobody waits for it. */
     fails = async ({ model }: ReturnType<typeof setup>) => {
       const error = await model.complete(ask).then(
         () => assert.fail('it answered'),

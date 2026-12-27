@@ -6,7 +6,7 @@ import { CITY_CENTRE, type City } from './profile.ts';
 import { card, type DishCard, type SearchInput, search } from './search.ts';
 import { type Slot, slotAt } from './time.ts';
 
-/** Suggestions for right now: the hour, the weather in the user's city, and what they liked before. */
+/** Suggestions based on the time, the weather in the user's city and what they liked before. */
 export interface Weather {
   celsius: number;
   sky: 'rain' | 'hot' | 'cold' | 'mild';
@@ -14,8 +14,12 @@ export interface Weather {
 }
 
 const MINUTE = 60_000;
-/** Two free sources that need no key, asked in this order. Open-Meteo counts requests per address, and free hosts share
- *  theirs with other apps, so from Render it often refuses. MET Norway asks that places outside the Nordics are kept for three hours. */
+/**
+ * Two free sources that need no key, asked in this order. Open-Meteo counts requests per address, and free hosts
+ * share
+ * theirs with other apps, so it often refuses Render. MET Norway wants places outside the Nordics to be kept for
+ * three hours.
+ */
 const SOURCES = [
   {
     name: 'Open-Meteo',
@@ -42,7 +46,7 @@ const SOURCES = [
   },
 ];
 
-/** We send the city centre, never the user's address, and never wait long for it. */
+/** We send the middle of the city and never the user's address, and we don't wait long for an answer. */
 export function weatherFrom(request: typeof fetch = fetch, now = Date.now): Ctx['weather'] {
   const cache = new Map<City, { until: number; weather: Promise<Weather | null> }>();
   const ask = async (city: City): Promise<{ weather: Weather | null; keepMs: number }> => {
@@ -145,7 +149,7 @@ export async function moment(ctx: Ctx, userId: string) {
   const [cart, { favourites, times }] = await Promise.all([loadCart(ctx, ctx.db, userId), pastFood(ctx, userId)]),
     slot = slotAt(ctx.now()),
     weather = await ctx.weather(cart.profile.city);
-  /** `meal` is there when the usual is more than one plate: everything a tap should pack. */
+  /** `meal` is set when the usual is more than one plate. It holds everything one tap should add. */
   const ideas: {
       title: string;
       dish: DishCard;
@@ -169,17 +173,18 @@ export async function moment(ctx: Ctx, userId: string) {
     }
     return false;
   };
-  // Every idea goes through the same search as everything else, so none can break this user's rules.
-  // An idea that names a winner ("soonest", "best rated") offers only the winner, so its title is always true.
+  // Every idea goes through the normal search, so none of them can break this user's rules.
+  // An idea with a title like "soonest" or "best rated" only offers the winner, so the title is always true.
   const find = (input: SearchInput): DishCard[] => {
     const r = search(ctx.catalogue, cart.profile, cart.extra, input, times);
     return input.sort ? r.restaurants.slice(0, 1).flatMap(x => x.dishes.slice(0, 1)) : r.picks;
   };
-  // Search shows dearer dishes when nothing fits the usual budget. That is an answer to a question, not an idea.
+  // Search shows more expensive dishes when nothing fits the usual budget. That is fine as an answer, but not as an
+  // idea.
   const { budget } = cart.profile,
     fits = (dish: DishCard) => budget === null || dish.price <= budget;
 
-  // The usual kitchen may be closed. Then the next thing they like, under a title that is still true.
+  // The usual kitchen may be closed. Then we take the next thing they like and a title that is still true.
   const n = favourites.findIndex(([main]) => main && !main.why),
     [main, ...rest] = favourites[n] ?? [];
   if (main)

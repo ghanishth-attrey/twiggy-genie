@@ -1,6 +1,6 @@
 /**
- * Writes numbers in words as digits, so "under three hundred" and "dhai sau ke andar" set the same limits as 300 and 250.
- * One to nine stay as they are, because "do" is also "please" and "one" is often no number. count.ts reads those.
+ * Writes number words as digits, so "under three hundred" and "dhai sau ke andar" set the same limits as 300 and 250.
+ * One to nine stay as words, because "do" can also mean please and "one" is often not a number. count.ts reads those.
  */
 const ONES: Record<string, number> = {
   one: 1,
@@ -59,11 +59,11 @@ const MORE: Record<string, number> = {
 const TIMES: Record<string, number> = { hundred: 100, sau: 100, thousand: 1000, hazaar: 1000, hazar: 1000 };
 const PARTS: Record<string, number> = { dedh: 1.5, dhai: 2.5, dhaai: 2.5 };
 
-/** "Two fifty" is 250 and a bare "hundred" is 100 only where a price is being named. */
+/** "Two fifty" is 250 and a single "hundred" is 100, but only where a price is named. */
 const BEFORE_PRICE =
   /(?:\b(?:under|below|less than|within|max(?:imum)?|up ?to|above|over|more than|at least|at most|spend|budget(?: is| of|:)?|rs\.?|between(?: [a-z0-9 ]+? (?:and|to))?)|₹)\s*$/;
 const AFTER_PRICE = /^\s*(?:rupees?|rupay[ae]?|rs|bucks|se kam|ke andar|tak|max)\b/;
-/** "Bhej do sau ke andar" is "send it, within 100". */
+/** "Bhej do sau ke andar" means send it, within 100. */
 const DO_IS_SEND = /\b(?:kar|bhej|mangwa|manga|de|dila|laga|bana|la|rakh) ?$/;
 
 export interface Change {
