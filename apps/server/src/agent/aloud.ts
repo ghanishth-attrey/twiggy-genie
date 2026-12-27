@@ -41,12 +41,19 @@ export function aloud(say: (text: string) => void) {
       heard += text;
       release([...heard.matchAll(/[.?!।]+(?=\s)/g)].reduce((_, m) => m.index + m[0].length, 0));
     },
-    /** Call this when the answer is complete, so the last sentence is released too. Returns what was really said. */
+    /**
+     * Call this when the answer is complete, so the last sentence is released too. Returns what was really said, and
+     * if the model stopped in the middle of a sentence. Small models do that sometimes, after "Every" or after
+     * "Would you like some Pani". We leave that piece out and code finishes the answer.
+     */
     finish() {
-      // A small model sometimes stops after one word, like "Every". Then code answers instead.
-      const rest = heard.slice(said);
-      if (/[.?!।…]\s*$/.test(rest) || wordsOf(rest).length > 2) release(heard.length);
-      return heard.slice(0, said);
+      const rest = heard.slice(said),
+        ended = /[.?!।…]\s*$/.test(rest),
+        words = wordsOf(rest).length,
+        // With nothing said before it, a longer piece is still better than no answer.
+        cut = !ended && words > 0 && (words <= 2 || (said > 0 && /^[^\n]*[\p{L}\p{M},]\s*$/u.test(rest.trimStart())));
+      if (ended || (words > 2 && !cut)) release(heard.length);
+      return { text: heard.slice(0, said), cut };
     },
   };
 }

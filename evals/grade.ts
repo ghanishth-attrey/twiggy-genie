@@ -227,6 +227,9 @@ export function grade(intent: Intent, turns: Turn[], address: string): Grade {
     if (t.made_up?.length) missed.push(`Named ${t.made_up.map(n => `₹${n}`).join(' and ')}, which is no price here`);
     if (t.error) missed.push(`Failed with "${t.error}"`);
     if (!t.reply.trim()) missed.push(`No answer to "${t.said}"`);
+    // "I cannot add it. Would you like some Pani"
+    if (/[.?!।] +[^.?!।\n]*[\p{Ll}\p{Lo}\p{M}]$/u.test(t.reply.trim()))
+      missed.push(`Stopped in the middle of a sentence after "${t.said}"`);
   });
 
   // What this conversation asks for

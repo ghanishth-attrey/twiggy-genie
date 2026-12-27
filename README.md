@@ -59,7 +59,7 @@ If you want to change the code, run `npm run dev` and `npm run dev:web` in two t
 | M3 MCP server | Done | `/mcp`, with the [eight tools](#the-eight-tools) from the brief |
 | M4 Genie | Done | The chat. It shows the full order and waits for a yes |
 | M5 Guardrails in code | Done | [What the server makes sure of](#what-the-server-makes-sure-of) and `npm run traps` |
-| M6 Evals | Done | [Evals](#evals). A full AI run of the very last version is missing, and we say so there |
+| M6 Evals | Done | [Evals](#evals). They also list what did not pass |
 | G1 Streaming and tool trace | Done | "Show steps" under each answer |
 | G2 Memory of past orders | Done | "My usual" and "same as last time" |
 | G3 Live tracking in the chat | Done | Place an order and wait five minutes |
@@ -164,22 +164,23 @@ Google may use chats on the free plan to improve its products. We never send it 
 
 ### Genie with its AI
 
-The table is from our last full run with the main model, on 26 December. Two conversations failed. In one, Genie's whole reply was the word "Every". In the other it named a price that doesn't exist. Code catches both now, and both have tests.
+The table is from 27 December, the day we submitted. Two conversations did not pass.
 
-We changed a few rules after that. On 27 December we started the evals again with the newer code and the backup model. The first 31 conversations passed, and then the free requests for the day ran out. So there is no full AI run of the final code yet.
+- In 10 Genie said it found no Chinese food that is sure to be free of soy. That is right, but the script doesn't recognise the sentence, so it stays a failure.
+- In C24 the reply stopped in the middle of a sentence, with "Would you like some Pani". The script had passed it, and we only saw it because we read all 201 replies. Now code finishes a reply like that and the script fails it. This fix is the only change to Genie since the run, and it has a test.
 
 <!-- evals:genie -->
 | | 40 sample intents | Our own conversations |
 |---|---|---|
 | Task success | **39 of 40** (98%) | **33 of 34** (97%) |
 | Constraint violations | 0 | 0 |
-| Tool calls per conversation | 4.2 | 4.5 |
+| Tool calls per conversation | 4.2 | 4.6 |
 | Tool calls per message | 1.5 | 1.7 |
 | AI calls per message | 1.4 | 1.4 |
-| Time to a full answer, p50 / p95 | 2.7 s / 7.1 s | 2.1 s / 5.4 s |
-| Cost | ₹0 on the free plan ($0.178 at paid prices) | ₹0 on the free plan ($0.154 at paid prices) |
+| Time to a full answer, p50 / p95 | 2.7 s / 8.7 s | 2.3 s / 6.7 s |
+| Cost | ₹0 on the free plan ($0.181 at paid prices) | ₹0 on the free plan ($0.153 at paid prices) |
 
-Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-26. Every message is in [evals/results/2026-12-26T0852-genie.json](evals/results/2026-12-26T0852-genie.json). Not passed: 24 (did not say why it could not), C27 (named ₹282, which is no price here).
+Genie (gemini-3.5-flash-lite, gemini-3.1-flash-lite), 2026-12-27. Every message is in [evals/results/2026-12-27T0943-genie.json](evals/results/2026-12-27T0943-genie.json). Not passed: 10 (did not say why it could not), C24 (stopped in the middle of a sentence).
 <!-- /evals -->
 
 We fixed bugs using most of these sentences, so the first score on new sentences is the fairer number. C13 to C20 passed 7 of 8 the first time, and C21 to C34 passed 12 of 14.

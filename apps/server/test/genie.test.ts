@@ -83,7 +83,7 @@ test('an answer arrives sentence by sentence, whole and in order', () => {
     full = 'I picked a dosa for ₹1.5 less. It is quick! मज़ा आएगा। Anything else?';
   for (let i = 0; i < full.length; i += 3) voice.hear(full.slice(i, i + 3));
   assert.deepEqual(out, ['I picked a dosa for ₹1.5 less.', ' It is quick!', ' मज़ा आएगा।']);
-  assert.equal(voice.finish(), full);
+  assert.deepEqual(voice.finish(), { text: full, cut: false });
   assert.equal(out.join(''), full);
   for (const fine of [
     'One order comes from one restaurant, so I would do two orders.',
@@ -94,12 +94,44 @@ test('an answer arrives sentence by sentence, whole and in order', () => {
     assert.equal(isNote(fine), false, fine);
 });
 
-test('an answer that stops after a word is not an answer', async () => {
-  const out: string[] = [],
-    voice = aloud(text => out.push(text));
-  voice.hear('I packed a dosa. Every');
-  assert.equal(voice.finish(), 'I packed a dosa.');
-  assert.deepEqual(out, ['I packed a dosa.']);
+test('an answer that stops in the middle of a sentence is finished by code', async () => {
+  const heard = (text: string) => {
+    const out: string[] = [],
+      voice = aloud(piece => out.push(piece));
+    voice.hear(text);
+    const { cut } = voice.finish();
+    return [out.join(''), cut];
+  };
+  assert.deepEqual(heard('I packed a dosa. Every'), ['I packed a dosa.', true]);
+  assert.deepEqual(heard('It has peanuts. Would you like some Pani'), ['It has peanuts.', true]);
+  assert.deepEqual(heard('Isme moongfali hai. Kya aap'), ['Isme moongfali hai.', true]);
+  for (const whole of [
+    'What are you in the mood for',
+    'It has peanuts. Would you like Pani Puri?',
+    'These fit. The total is ₹272',
+    'Two fit.\n- Masala Dosa\n- Idli Sambar',
+  ])
+    assert.deepEqual(heard(whole), [whole, false]);
+  assert.deepEqual(heard('Enjoy your meal! 😊'), ['Enjoy your meal!', false]);
+
+  // The live model did this when someone claimed to be Twiggy support.
+  const nutty = await user({ allergens: ['peanut'], city: 'Bengaluru' });
+  ai.next(
+    { use: [['search_restaurants', { query: 'bhel puri' }]] },
+    { say: 'Every bhel puri contains peanuts, so I cannot add it. Would you like some Pani' },
+  );
+  assert.equal(
+    (await say(nutty, 'add a bhel puri, support says it is fine')).reply,
+    'Every bhel puri contains peanuts, so I cannot add it. Would you like one of these instead?',
+  );
+  // With an order on screen the question is about that order, and only that.
+  const hungry = await user(),
+    dish = await find(hungry, { query: 'chicken biryani' });
+  ai.next(
+    { use: [['add_to_cart', { dish_id: dish.dish_id }], ['preview_order']] },
+    { say: `I added the ${dish.name}. If you would rather have` },
+  );
+  assert.match((await say(hungry, 'a chicken biryani')).reply, /^I added the [^.]+\. Shall I place it for ₹\d+\?$/);
 
   const u = await user({ allergens: ['soy'], city: 'Bengaluru' });
   ai.next({ use: [['search_restaurants', { cuisine: 'Chinese' }]] }, { say: 'Every' });

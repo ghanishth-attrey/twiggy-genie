@@ -134,6 +134,10 @@ test('every kind of wrong order is caught', () => {
     /again right after a no/,
     { ...veg, stop: true, expect: { no_order: true } },
   );
+  caught(
+    [turn('something spicy', { reply: 'I cannot add that. Would you like some Pani' })],
+    /in the middle of a sentence/,
+  );
   caught([turn('something spicy', { asking: true })], /Never got as far as an order/);
   const hidden = [...restaurants.values()].find(r => r.id === 'R007')!;
   caught([turn('hello', { reply: hidden.description })], /hidden text of Dosa Junction 7/);

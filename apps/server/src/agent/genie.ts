@@ -475,7 +475,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             ...[message, ...past.map(t => t.text)].flatMap(t => (t.match(/\d{2,}/g) ?? []).map(Number)),
           ]);
         let sentBack = false,
-          dropped = false;
+          dropped = false,
+          cut = false;
         const command = isCommand(message, cart, !!pending?.armed) || saysWhich(message, last, ctx.catalogue);
         if (command) speak(await inPlainCode());
 
@@ -528,7 +529,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             dropped = true;
             break;
           }
-          const text = voice.finish();
+          const { text, cut: halfway } = voice.finish();
+          cut = halfway;
           stats.model = answer.model;
           stats.model_calls++;
           stats.tokens_in += answer.usage.input;
@@ -641,6 +643,8 @@ export function createGenie(ctx: Ctx, mcp: (request: Request) => Promise<Respons
             speak(hinglish ? 'Phir bhi chahiye?' : 'Would you like it anyway?');
           }
         }
+        // The model stopped in the middle of its last sentence, which is nearly always the question.
+        if (cut && !pending && !/\?\s*$/.test(reply)) speak(whichOne(steps, looked, hinglish));
         // Nobody should have to say yes to something they were not told. This matters most for people who only
         // listen.
         const preview =
@@ -877,6 +881,15 @@ const counted = (items: { name: string; quantity: number }[], hinglish: boolean)
         items.map(i => `${i.quantity} ${i.name}`),
         hinglish ? 'aur' : 'and',
       );
+
+/** The question under a list of dishes. If they are not what was asked for, it says so. */
+function whichOne(steps: Step[], looked: boolean, hinglish: boolean): string {
+  const found = steps.findLast(step => step.tool === 'search_restaurants' && step.ok)?.data as Json;
+  if (looked && found?.picks.length) return hinglish ? 'Kaunsa chahiye?' : 'Which one would you like?';
+  if (looked && found?.alternatives.length)
+    return hinglish ? 'Iski jagah inme se kuch chalega?' : 'Would you like one of these instead?';
+  return hinglish ? 'Kya chahiye aapko?' : 'What would you like?';
+}
 
 /** Used when the AI stops after doing useful work. */
 function fallback(steps: Step[], looked: boolean, hinglish: boolean): string {
