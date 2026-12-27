@@ -6,7 +6,21 @@ Live site: https://twiggy-genie-0e99.onrender.com
 
 MCP server: `https://twiggy-genie-0e99.onrender.com/mcp`
 
-Everything in the brief is built, including the bonus features. [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works and what went wrong along the way. [PLAN.md](PLAN.md) is the plan we started from.
+Everything in the brief is built, including the bonus features, and the [feature status](#feature-status) shows where to find each part. [ARCHITECTURE.md](ARCHITECTURE.md) explains how it works and what went wrong along the way. [PLAN.md](PLAN.md) is the plan we started from.
+
+## Test logins
+
+You can use these on the live site and on your own computer. The password is `three-tier-tiffin` for all three.
+
+| Email | Rules | Try this |
+|---|---|---|
+| `veg@twiggy.example` | Vegetarian, no peanuts, Bengaluru, usually ₹500 | "My usual". There are three past orders, so it is a dosa at lunch and paneer at dinner |
+| `jain@twiggy.example` | Jain, no dairy, Pune, usually ₹400 | "Paneer butter masala". It is Jain but has dairy, so Genie says no and offers something else |
+| `nonveg@twiggy.example` | Eats everything except shellfish, Mumbai, usually ₹3,000 | "Ten chicken biryanis". Above ₹2,000 it asks for a second yes |
+
+Many people share these logins, so you may see what someone else is doing. Once a day their rules go back to this table and their tiffin is emptied. To be on your own, press "Look around as a guest" or sign up. Neither needs a real email address.
+
+For MCP you don't need a login. [Get a test token](#get-a-test-token) shows how to make a new user with one request.
 
 ## Run it
 
@@ -35,6 +49,26 @@ If you want to change the code, run `npm run dev` and `npm run dev:web` in two t
 - Follow your order in the chat until it is delivered. Here that takes five minutes instead of thirty.
 - Lose your connection. Your message is answered when you are back, and nothing is ordered twice.
 - Reset a forgotten password with a code sent to your email.
+
+## Feature status
+
+| Part of the brief | Status | Where to see it |
+|---|---|---|
+| M1 Accounts and profile | Done | Sign up, log in and the profile page |
+| M2 Commerce API | Done | Search, menus, cart and orders. A closed kitchen can't be ordered from |
+| M3 MCP server | Done | `/mcp`, with the [eight tools](#the-eight-tools) from the brief |
+| M4 Genie | Done | The chat. It shows the full order and waits for a yes |
+| M5 Guardrails in code | Done | [What the server makes sure of](#what-the-server-makes-sure-of) and `npm run traps` |
+| M6 Evals | Done | [Evals](#evals). A full AI run of the very last version is missing, and we say so there |
+| G1 Streaming and tool trace | Done | "Show steps" under each answer |
+| G2 Memory of past orders | Done | "My usual" and "same as last time" |
+| G3 Live tracking in the chat | Done | Place an order and wait five minutes |
+| Voice | Done | The microphone in the bar. It needs Chrome, Edge or Safari |
+| Hinglish | Done | "Kuch teekha chahiye, jaldi". Hindi works too |
+| Group orders | Done | "Order with friends" under the tiffin |
+| Ideas by time and weather | Done | The four dishes on the home screen |
+
+The kitchens are simulated, as the brief asks, and nothing is ever paid. The other known limits are in [ARCHITECTURE.md](ARCHITECTURE.md#trade-offs).
 
 ## Turn on the AI
 

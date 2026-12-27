@@ -26,6 +26,70 @@ flowchart LR
 | `apps/web/src` | The website |
 | `evals` | Full conversations and a grader that shares no code with the server |
 
+## Data model
+
+Everything is in one Postgres database. This is the part that matters for ordering.
+
+```mermaid
+erDiagram
+  users ||--|| profiles : "has rules"
+  users ||--|| carts : "has one open"
+  users ||--o{ tokens : "logs in with"
+  users ||--o{ confirmations : "previews"
+  users ||--o{ orders : "places"
+  users ||--o{ conversations : "talks in"
+  users ||--o{ groups : "hosts"
+  carts ||--o{ cart_items : holds
+  confirmations ||--o| orders : "is used once by"
+  orders ||--|{ order_items : contains
+  restaurants ||--o{ dishes : serves
+  dishes ||--o{ cart_items : "is in"
+  dishes ||--o{ order_items : "was in"
+  groups ||--o{ guests : invites
+  conversations ||--o{ turns : contains
+
+  profiles {
+    text diet
+    text[] allergens
+    text city
+    text address
+    int budget
+  }
+  carts {
+    int version "goes up on every change"
+    text[] said_allergens "from the chat, for a day"
+  }
+  confirmations {
+    text id
+    text cart_hash "one exact cart"
+    int total
+    timestamp expires_at
+    timestamp used_at
+  }
+  orders {
+    text id
+    text confirmation_id "unique"
+    int total
+    timestamp placed_at
+    timestamp cancelled_at
+  }
+  order_items {
+    text name "as it was then"
+    int unit_price "as it was then"
+    int quantity
+  }
+```
+
+- Carts, previews, orders, chats and tokens all lead back to one user, and the queries ask for that user's rows only. A test tries to read, use and cancel what belongs to someone else. When a user is deleted, all of it goes too.
+- One user has one cart. Its row is also the lock, so two requests of the same person can't change it at the same time.
+- An order points to the confirmation it came from, and that column is unique. Even with a bug in our code, the database would refuse a second order from the same preview.
+- An order keeps the name and price of each dish as they were, so a new menu doesn't change an old bill.
+- There is no column for the status of an order. It follows from `placed_at` and `cancelled_at`.
+- Friends in a group order are `guests`. They have their own rules but no account.
+- Three more tables belong to assistants that sign in by themselves: `oauth_clients`, `oauth_codes` and `connections`.
+
+The tables are in `apps/server/src/db/schema.ts`, with the checks the database makes itself.
+
 ## Why the confirmation id lives in code, not in the prompt
 
 A prompt is only a request. A model can misread it, forget it, or be talked out of it by text hidden in a menu. So the rule that nobody pays without seeing the final order does not depend on our prompt. It is a row in the database.
@@ -215,6 +279,22 @@ On 26 December Genie passed 74 of 74. We read all the replies and found three th
 Now code removes any other question from a reply that ends in "Shall I place it?", and it answers a plain no by itself. The grader counts both as failures, which makes that run 71 of 74. It is saved in [evals/results/2026-12-26T0829-genie.json](evals/results/2026-12-26T0829-genie.json).
 
 Reading the replies also showed a bug in the eval itself. Its test clock stood still, so all messages in a conversation had the same time and Genie saw its own history backwards. The live site has a real clock and never had this problem.
+
+## Trade-offs
+
+These are the choices we could have made differently, and what each one costs us.
+
+| We chose | Because | What it costs |
+|---|---|---|
+| One server for the API, MCP and the website | One set of rules, one deploy, and free to host | The parts can't grow separately |
+| Genie goes through `/mcp` like any other assistant | Whatever we test in Genie is also true for the others | A little slower than calling the code directly |
+| Small free AI models, with code around them | Anyone can run it for nothing, and the rules hold even when the model is wrong | We had to write a lot of code for things a bigger model gets right |
+| Genie's model can't place orders, code does it after a yes | Nobody can talk the model into ordering | We have to read what counts as a yes ourselves, and an unusual one is asked again |
+| Allergies follow the tags in the menu, and fish also the name of the dish | It is exact and can be tested | If a kitchen forgets a tag, we can't know. For things menus never list, we only warn |
+| Order status worked out from the time | Survives a restart and needs no background job | A real kitchen would need real updates |
+| Menus kept in memory for up to 15 seconds | Search takes a few milliseconds | A search can show a kitchen that has just closed. The preview catches it |
+| Outside assistants are asked to wait for a yes | The brief wants any MCP client to work | We can prove there was a preview, but not that a person agreed |
+| Test logins with a public password | Anyone can try the app at once | People share them, so their email and password can't be changed |
 
 ## What we would change later
 

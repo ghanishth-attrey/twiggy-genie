@@ -10,6 +10,7 @@ import { openMenus } from './domain/menus.ts';
 import { weatherFrom } from './domain/moment.ts';
 import { removeOldPreviews } from './domain/orders.ts';
 import { neonPost } from './domain/post.ts';
+import { openTestLogins } from './domain/testLogins.ts';
 import { report } from './log.ts';
 
 if (config.production && !config.databaseUrl)
@@ -35,7 +36,13 @@ const tidy = async () => {
   await removeOldPreviews(ctx);
 };
 await tidy();
-setInterval(() => void tidy().catch(error => report('Tidying up', error)), 86_400_000).unref();
+// Not awaited, because hashing their passwords takes a while on a small host and nobody else should wait for it.
+const lend = () => config.testLogins && openTestLogins(ctx).catch(error => report('Opening the test logins', error));
+void lend();
+setInterval(() => {
+  void tidy().catch(error => report('Tidying up', error));
+  void lend();
+}, 86_400_000).unref();
 
 const server = serve({ fetch: createApp(ctx).fetch, port: config.port }, info =>
   console.log(

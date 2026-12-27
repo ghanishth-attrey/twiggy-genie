@@ -79,9 +79,9 @@ const orTaken = (error: { cause?: { code?: string } }): never => {
   throw error.cause?.code === '23505' ? TAKEN() : error;
 };
 
-async function createUser(
+export async function createUser(
   ctx: Ctx,
-  user: { name: string; email?: string; passwordHash?: string; isEval?: boolean },
+  user: { name: string; email?: string; passwordHash?: string; emailConfirmedAt?: Date; isEval?: boolean },
   profile: Profile,
 ): Promise<string> {
   return ctx.db.transaction(async tx => {
@@ -258,9 +258,19 @@ export async function deleteAccount(ctx: Ctx, userId: string, password: string) 
   ctx.live.changed(userId);
   if (gone?.email) await ctx.post.forget(gone.email);
 }
+/** The test logins in the README end in this. Nobody can own a real address there, because .example is reserved. */
+export const SHARED = '@twiggy.example';
 /** Having the browser open is not enough proof for these. A trial account has no password to ask for. */
 async function checkOwner(ctx: Ctx, userId: string, password: string) {
-  const [user] = await ctx.db.select({ hash: s.users.passwordHash }).from(s.users).where(eq(s.users.id, userId));
+  const [user] = await ctx.db
+    .select({ hash: s.users.passwordHash, email: s.users.email })
+    .from(s.users)
+    .where(eq(s.users.id, userId));
+  if (user?.email?.endsWith(SHARED))
+    throw new DomainError(
+      'INVALID_INPUT',
+      'Many people share this test login, so its email and password stay as they are. Sign up to get an account of your own.',
+    );
   if (user?.hash && !(await passwordMatches(password, user.hash)))
     throw new DomainError('INVALID_INPUT', 'That is not your current password.');
 }

@@ -6,6 +6,7 @@ import * as s from '../src/db/schema.ts';
 import { removeOldAccounts } from '../src/domain/accounts.ts';
 import { removeOldConnections } from '../src/domain/connect.ts';
 import { hashPassword, isOutdated, passwordMatches } from '../src/domain/passwords.ts';
+import { openTestLogins, PASSWORD } from '../src/domain/testLogins.ts';
 import { limiter } from '../src/routes/limit.ts';
 import { start } from './helper.ts';
 
@@ -192,6 +193,50 @@ test("an assistant's token does not reveal the email address", async () => {
   const res = await t.fetch('http://twiggy.test/api/me', { headers: { authorization: `Bearer ${token}` } });
   assert.ok(!(await res.text()).includes(u.email));
   assert.equal((await api('/me', 'GET', undefined, u.cookie)).body.user.email, u.email);
+});
+
+test('the test logins work for everyone, and nobody can take them away from the others', async () => {
+  await openTestLogins(t.ctx);
+  const [asha, jain, nonveg] = await Promise.all(
+      ['veg', 'jain', 'nonveg'].map(who =>
+        api('/auth/login', 'POST', { email: `${who}@twiggy.example`, password: PASSWORD }),
+      ),
+    ),
+    me = () => api('/me', 'GET', undefined, asha!.cookie);
+  assert.deepEqual([asha!.status, jain!.status, nonveg!.status], [200, 200, 200]);
+  assert.equal((await me()).body.user.confirmed, true, 'they are not asked for a code that nobody can receive');
+
+  // Two lunches and a dinner, so "my usual" is the dosa at lunch and the paneer at dinner.
+  const { orders } = (await api('/orders', 'GET', undefined, asha!.cookie)).body;
+  assert.deepEqual(
+    orders.map((o: any) => [o.items[0].name, o.status]),
+    [
+      ['Masala Dosa', 'DELIVERED'],
+      ['Paneer Butter Masala (Large)', 'DELIVERED'],
+      ['Masala Dosa', 'DELIVERED'],
+    ],
+  );
+
+  const refused = [
+    await api('/auth/password', 'POST', { current: PASSWORD, password: 'mine from now on' }, asha!.cookie),
+    await api('/me', 'DELETE', { password: PASSWORD }, asha!.cookie),
+    await api('/me/email/code', 'POST', { change: { email: 'me@twiggy.test', password: PASSWORD } }, asha!.cookie),
+  ];
+  for (const { status, body } of refused) {
+    assert.equal(status, 400);
+    assert.match(body.message, /share this test login/);
+  }
+
+  // The rules can be tried out. The next day they are what the README says again, and nothing is ordered twice.
+  assert.equal(
+    (await api('/me/profile', 'PUT', { diet: 'nonveg', allergens: [], name: 'Me' }, asha!.cookie)).status,
+    200,
+  );
+  assert.equal((await me()).body.profile.diet, 'nonveg');
+  await openTestLogins(t.ctx);
+  const { user, profile } = (await me()).body;
+  assert.deepEqual([user.name, profile.diet, profile.allergens], ['Asha', 'veg', ['peanut']]);
+  assert.equal((await api('/orders', 'GET', undefined, asha!.cookie)).body.orders.length, 3);
 });
 
 test('one address cannot try a password on many accounts', async () => {

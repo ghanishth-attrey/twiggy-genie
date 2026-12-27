@@ -45,6 +45,8 @@ export const config = {
   /** Far more than an assistant needs, but low enough that a broken one can't slow down everyone else. */
   mcpCallsPerMinute: 1200,
   evalTokenDays: 7,
+  /** The accounts in the README that anyone can try. */
+  testLogins: process.env.TEST_LOGINS !== '0',
 
   /** How many seconds after placing an order each stage begins. */
   stages: {
