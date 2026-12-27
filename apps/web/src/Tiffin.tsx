@@ -5,7 +5,8 @@ import {
   ask,
   cancel,
   check,
-  clearOrder,
+  goHome,
+  packing as isPacking,
   nameApart,
   openMenu,
   place,
@@ -14,9 +15,10 @@ import {
   setQuantity,
   takeOut,
   toggleSound,
+  track,
   useApp,
 } from './store.ts';
-import type { Cart } from './types.ts';
+import type { Cart, Order } from './types.ts';
 import { Base } from './Welcome.tsx';
 
 /** The cart is a tiffin. The preview closes the lid and paints the code on it. Any change removes the code. */
@@ -36,16 +38,18 @@ export function Tiffin() {
     preview = useApp(s => s.preview),
     order = useApp(s => s.order),
     up = useApp(s => s.tiffinUp),
+    home = useApp(s => s.home || !s.turns.length),
     group = useApp(s => s.group),
     busy = useApp(s => s.busy),
     owner = useApp(s => (s.user.email ? s.user.name : '')),
     sound = useApp(s => s.sound);
-  const packing = cart.items.length > 0 || !order,
+  const packing = useApp(isPacking) || !order,
     items = packing ? cart.items : order.items,
     shut = !!preview || !packing,
     moving = !packing && order.status === 'OUT_FOR_DELIVERY';
-  const code =
-    preview?.confirmation_id.slice(4) ?? (!packing ? `${order.order_id.slice(4, 8)}-${order.order_id.slice(8)}` : '');
+  const code = packing
+    ? (preview?.confirmation_id.slice(4) ?? '')
+    : `${order.order_id.slice(4, 8)}-${order.order_id.slice(8)}`;
   // The old code stays for a moment, so you see it being removed.
   const [ghost, setGhost] = useState(''),
     last = useRef('');
@@ -59,9 +63,9 @@ export function Tiffin() {
     const t = setTimeout(() => setGhost(''), 450);
     return () => clearTimeout(t);
   }, [code]);
-  // The next button appears where the last one was, so a double click must not order.
+  // The next button appears where the last one was, so a double click must not order, cancel or leave.
   const [ready, setReady] = useState(true),
-    step = `${preview?.confirmation_id} ${preview?.secondLatch}`;
+    step = `${preview?.confirmation_id} ${preview?.secondLatch} ${packing || order.order_id}`;
   useEffect(() => {
     setReady(false);
     const t = setTimeout(() => setReady(true), 700);
@@ -78,7 +82,7 @@ export function Tiffin() {
   return (
     <aside id="stage" className={up ? 'stage up' : 'stage'} aria-label="Your tiffin">
       <button className="quiet shut" onClick={() => set({ tiffinUp: false })}>
-        Back to chat
+        {home ? 'Back' : 'Back to chat'}
       </button>
       <Tag />
       <div className={moving ? 'scene away' : 'scene'}>
@@ -178,7 +182,7 @@ export function Tiffin() {
         </div>
       </div>
       <div className="bill">
-        {packing ? <Bill ready={ready} onPlace={go} /> : <Route />}
+        {packing ? <Bill ready={ready} onPlace={go} /> : <Route ready={ready} />}
         <div className="under">
           <button className="quiet" onClick={() => set({ dialog: 'friends' })}>
             {group
@@ -235,22 +239,48 @@ function Tag() {
   );
 }
 
+/** The orders on their way, except the one that is already on show. Each can be opened, also while packing the next. */
+function Coming({ shown }: { shown?: Order }) {
+  const coming = useApp(s => s.coming),
+    cutOff = useApp(s => s.cutOff);
+  return coming
+    .filter(o => o.order_id !== shown?.order_id)
+    .map(o => (
+      <button className="coming" key={o.order_id} onClick={() => track(o)}>
+        <span>
+          <b>
+            {nameApart(
+              o,
+              coming.filter(x => x !== o),
+            )}
+          </b>
+          {`, ${STAGES[o.status as keyof typeof STAGES].toLowerCase()}`}
+          {!cutOff && `, ${o.minutes_left} min`}
+        </span>
+        <u>Track</u>
+      </button>
+    ));
+}
+
 function Bill({ ready, onPlace }: { ready: boolean; onPlace: () => void }) {
   const cart = useApp(s => s.cart),
     preview = useApp(s => s.preview),
     budget = useApp(s => s.profile.budget),
-    busy = useApp(s => s.busy),
-    order = useApp(s => s.order);
+    busy = useApp(s => s.busy);
   if (!cart.items.length)
     return (
-      <p className="fine first">
-        <b>Nothing is ordered until you close the lid.</b> You will see the full price and arrival time first.
-      </p>
+      <>
+        <Coming />
+        <p className="fine first">
+          <b>Nothing is ordered until you close the lid.</b> You will see the full price and arrival time first.
+        </p>
+      </>
     );
   const over = budget === null ? null : cart.total - budget,
     out = cart.items.find(i => stopped(cart, i));
   return (
     <>
+      <Coming />
       <div className="sum">
         <strong>{inr(cart.total)}</strong>
         <p>
@@ -305,11 +335,6 @@ function Bill({ ready, onPlace }: { ready: boolean; onPlace: () => void }) {
       )}
       {!out && (
         <p className="fine">
-          {order && order.status !== 'DELIVERED' && order.status !== 'CANCELLED' && (
-            <>
-              <b>Your other order: {STAGES[order.status].toLowerCase()}.</b>{' '}
-            </>
-          )}
           {preview ? (
             <>
               To{' '}
@@ -360,22 +385,32 @@ function Left({ until, bar }: { until: string; bar?: boolean }) {
   );
 }
 
-function Route() {
+function Route({ ready }: { ready: boolean }) {
   const order = useApp(s => s.order)!,
-    others = useApp(s => s.coming).filter(o => o.order_id !== order.order_id),
+    packed = useApp(s => s.cart.item_count),
+    busy = useApp(s => s.busy),
     cutOff = useApp(s => s.cutOff),
     guest = useApp(s => !s.user.email),
     stages = Object.keys(STAGES),
-    at = stages.indexOf(order.status);
+    at = stages.indexOf(order.status),
+    over = order.status === 'DELIVERED' || order.status === 'CANCELLED',
+    next = packed ? (
+      <button className="go plain" disabled={!ready} onClick={() => set({ tiffinShows: 'cart' })}>
+        Back to your tiffin, {count(packed, 'item')}
+      </button>
+    ) : (
+      <button className={over ? 'go' : 'go plain'} disabled={!ready || busy} onClick={goHome}>
+        {over ? 'Start a new tiffin' : 'Order something else'}
+      </button>
+    );
   if (order.status === 'CANCELLED')
     return (
       <>
         <p className="fine first">
           <b>This order was cancelled.</b> You were not charged.
         </p>
-        <button className="go" onClick={clearOrder}>
-          Start a new tiffin
-        </button>
+        <Coming shown={order} />
+        {next}
       </>
     );
   return (
@@ -403,25 +438,16 @@ function Route() {
       <p className="fine">
         <b>{inr(order.total)}</b> from {order.restaurant_name} to {order.address}. Sped up for this demo.
       </p>
-      {others.map(o => (
-        <button className="quiet" key={o.order_id} onClick={() => set({ order: o })}>
-          Also coming: {nameApart(o, [order]).replace(/^The/, 'the')},{' '}
-          {STAGES[o.status as keyof typeof STAGES].toLowerCase()}
-        </button>
-      ))}
+      <Coming shown={order} />
+      {next}
       {guest && (
         <button className="quiet" onClick={() => set({ dialog: 'keep' })}>
-          Sign up, and Genie remembers this one
+          Sign up to keep this order
         </button>
       )}
       {order.can_cancel && (
-        <button className="quiet" onClick={() => void cancel()}>
+        <button className="quiet" disabled={!ready} onClick={() => void cancel()}>
           Cancel order
-        </button>
-      )}
-      {order.status === 'DELIVERED' && (
-        <button className="go" onClick={clearOrder}>
-          Start a new tiffin
         </button>
       )}
     </>

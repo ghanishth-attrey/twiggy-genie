@@ -899,6 +899,40 @@ h1 b {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
+/* An order on its way, while the tiffin is used for the next one. */
+.coming {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 12px;
+  padding: 6px 14px;
+  border: 2px solid var(--onwall);
+  border-radius: 11px;
+  color: var(--onwall);
+  font-size: 15px;
+  line-height: 1.3;
+  text-align: left;
+}
+.coming b {
+  font-weight: 700;
+}
+.coming u {
+  flex: none;
+  font-weight: 650;
+  text-underline-offset: 4px;
+}
+.coming + .coming {
+  margin-top: -4px;
+}
+.fine + .coming {
+  margin-top: 10px;
+}
+.coming + .go {
+  margin-top: 0;
+}
 .route {
   list-style: none;
   margin: 0 0 4px;
@@ -2208,6 +2242,17 @@ pre {
   background: var(--ink);
   color: var(--paper);
 }
+.bill .go.plain {
+  color: var(--onwall);
+  border-color: var(--onwall);
+}
+.bill .go.plain ~ .quiet {
+  margin-right: 14px;
+}
+.bill .go.plain:not(:disabled):hover {
+  background: var(--onwall);
+  color: var(--table);
+}
 /* The rules are a long page, so the button to continue is always in reach. */
 .welcome .long > .go {
   position: sticky;
@@ -2299,6 +2344,14 @@ pre {
   .peek u {
     text-underline-offset: 4px;
   }
+  .peek span {
+    text-align: left;
+  }
+  .peek small {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+  }
   .peek.bump {
     animation: bump 0.4s var(--spring);
   }
@@ -2331,6 +2384,9 @@ pre {
     color: var(--onwall);
     text-decoration: underline;
     text-underline-offset: 4px;
+  }
+  .bill .go.plain {
+    min-height: 50px;
   }
   .hello {
     justify-content: flex-start;
@@ -2480,8 +2536,13 @@ pre {
   }
 }
 /* Log in is also in the sign-up sheet and the profile. */
+@media (max-width: 430px) {
+  .visiting:has(.home) .enter {
+    display: none;
+  }
+}
 @media (max-width: 350px) {
-  .visiting .quiet {
+  .visiting .enter {
     display: none;
   }
 }

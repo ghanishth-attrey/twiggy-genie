@@ -33,6 +33,10 @@ export interface State {
   order: Order | null;
   /** Every order that is still on its way. */
   coming: Order[];
+  /** They went back to the first screen. The chat is kept behind it. */
+  home: boolean;
+  /** What they chose to see in the tiffin. Until they choose, it shows the cart, or the order if the cart is empty. */
+  tiffinShows: 'auto' | 'cart' | 'order';
   /** The live connection is gone, so the page may be out of date. */
   cutOff: boolean;
   group: Group | null;
@@ -74,6 +78,8 @@ const NOBODY = {
   preview: null,
   order: null,
   coming: [],
+  home: false,
+  tiffinShows: 'auto',
   cutOff: false,
   group: null,
   turns: [],
@@ -131,6 +137,16 @@ const patchTurn = (id: string, change: (t: Turn) => Partial<Turn>) =>
 const signature = (c: Pick<Cart, 'items' | 'total'>) =>
   JSON.stringify([c.total, c.items.map(i => [i.dish_id, i.quantity, i.for ?? ''])]);
 const finished = (o: Order | null) => !o || o.status === 'DELIVERED' || o.status === 'CANCELLED';
+/** True while the tiffin is for the next order, false while it stands for one that was placed. */
+export const packing = (s: Pick<State, 'order' | 'cart' | 'tiffinShows'>) =>
+  !s.order || (s.tiffinShows === 'auto' ? s.cart.items.length > 0 : s.tiffinShows === 'cart');
+/** The bar moves between the middle of the first screen and the bottom of the chat. */
+async function move(change: () => void) {
+  if (!document.startViewTransition || still() || document.hidden) return change();
+  const moving = document.startViewTransition(() => flushSync(change));
+  moving.ready.catch(() => {}); // the page was hidden, so nobody saw the move
+  await moving.updateCallbackDone;
+}
 let toastTimer = 0;
 export function toast(text: string) {
   clearTimeout(toastTimer);
@@ -428,7 +444,8 @@ function tell(order: Order, now: boolean): string[] {
       news = { id, text, at: when },
       turn = now ? state.turns.at(-1) : state.turns.findLast(t => t.at <= when);
     if (turn) patchTurn(turn.id, t => ({ news: [...t.news, news].sort((a, b) => a.at - b.at) }));
-    else if (now) set({ turns: [newTurn('', { news: [news], at: when })] });
+    // Without a chat they are on the first screen, and news is no reason to take them away from it.
+    else if (now) set({ turns: [newTurn('', { news: [news], at: when })], home: true });
     else continue;
     lines.push(text);
   }
@@ -452,7 +469,7 @@ function seeOrder(order: Order) {
   set({
     coming: [...orders.values()].filter(o => !finished(o)),
     ...((same || takes) && { order }),
-    ...(takes && !known && { preview: null }),
+    ...(takes && !known && { preview: null, tiffinShows: 'auto' }),
   });
   if (known && !finished(known) && order.status === 'CANCELLED') void refreshMoment(); // It no longer counts as their usual.
 }
@@ -490,6 +507,7 @@ function follow() {
         const lines = tell(order, !first);
         if (first || !lines.length) return;
         clink(state.sound, 1700, 0.06);
+        if (state.home) toast(lines.at(-1)!); // The chat has it too, but they can't see that from here.
         if (state.aloud && voiceFree()) voice.say(lines.at(-1)!);
       },
     },
@@ -522,7 +540,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
       ...(options.id && { id: options.id }),
     }),
     mine = visit,
-    first = !state.turns.length;
+    first = state.home || !state.turns.length;
   set({ busy: true }); // Set at once, or a second Enter would send the first message twice.
   const begin = () => {
     if (mine === visit)
@@ -532,14 +550,13 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
         draft: '',
         tiffinUp: false,
         dialog: null,
+        home: false,
+        ...(state.tiffinShows === 'order' && { tiffinShows: 'auto' }),
       });
   };
   // The bar moves to the bottom of the page one frame later, and an answer can be faster than that.
-  if (first && document.startViewTransition && !still() && !document.hidden) {
-    const move = document.startViewTransition(() => flushSync(begin));
-    move.ready.catch(() => {}); // the page was hidden, so nobody saw the move
-    await move.updateCallbackDone;
-  } else begin();
+  if (first) await move(begin);
+  else begin();
   if (mine !== visit) return;
   void api<Look>(`/look?q=${encodeURIComponent(message)}`)
     .then(({ spans }) => patchTurn(turn.id, () => ({ spans })))
@@ -651,7 +668,7 @@ export const retry = (turn: Turn) => ask(turn.said, { id: turn.id, confirmationI
 export async function forget() {
   if (!(await attempt(() => api('/chat', { method: 'DELETE' })))) return;
   newest = null;
-  set({ turns: [], dialog: null });
+  set({ turns: [], dialog: null, home: false });
   void refreshMoment();
 }
 
@@ -688,7 +705,7 @@ export async function pack(
 ): Promise<boolean> {
   try {
     const cart = await api<Cart>('/cart/items', { body: { dish_id: dish.dish_id, ...options } });
-    if (finished(state.order)) set({ order: null });
+    set({ tiffinShows: 'cart', ...(finished(state.order) && { order: null }) });
     setCart(cart);
     for (const more of along) setCart(await api<Cart>('/cart/items', { body: { ...more, mode: 'set' } }));
     clink(state.sound, options.mode === 'set' ? 2300 : 1900);
@@ -699,28 +716,31 @@ export async function pack(
       failed(error);
       return false;
     }
-    const ask = {
+    const { home } = state,
+      clear = () => clearAsks(home),
+      ask = {
         text: `Your tiffin is from ${state.cart.restaurant_name}, and one order comes from one kitchen. Start again with ${dish.restaurant_name}?`,
         options: [
           {
             label: 'Start again',
             dish: dish.name,
             run: () => {
-              clearAsks();
+              clear();
               void pack(dish, { ...options, replace_cart: true }, along);
             },
           },
-          { label: 'Keep my tiffin', run: clearAsks },
+          { label: 'Keep my tiffin', run: clear },
         ],
       },
       last = state.turns.at(-1);
     if (last) patchTurn(last.id, () => ({ asks: ask }));
     else set({ turns: [newTurn('', { asks: ask })] });
+    set({ home: false }); // the question is in the chat
     return false;
   }
 }
-const clearAsks = () =>
-  set({ turns: state.turns.map(t => ({ ...t, asks: undefined })).filter(t => t.said || t.news.length) });
+const clearAsks = (home: boolean) =>
+  set({ turns: state.turns.map(t => ({ ...t, asks: undefined })).filter(t => t.said || t.news.length), home });
 export const setQuantity = (dish: Pick<Dish, 'dish_id' | 'name'>, quantity: number) =>
   pack({ ...dish, restaurant_name: '' }, { quantity, mode: 'set' });
 export async function check() {
@@ -737,10 +757,22 @@ export async function cancel() {
     state.order && (await attempt(() => api<Order>(`/orders/${state.order!.order_id}/cancel`, { method: 'POST' })));
   if (order) seeOrder(order);
 }
-export const clearOrder = () => {
-  set({ order: null });
+/** Back to the first screen for another order. The chat is kept, and an order on its way can still be tracked. */
+export const goHome = () => {
+  voice.quiet();
+  void move(() =>
+    set({
+      home: true,
+      tiffinShows: 'cart',
+      tiffinUp: false,
+      ...(finished(state.order) && { order: state.coming.at(-1) ?? null }),
+    }),
+  );
   void refreshMoment();
 };
+export const backToChat = () => void move(() => set({ home: false }));
+/** Shows one order in the tiffin, also when the next one is half packed. */
+export const track = (order: Order) => set({ order, tiffinShows: 'order', tiffinUp: true });
 /** Adds a past order again. Each dish is checked against today's rules and menus. */
 export async function again(order: Order) {
   const mine = order.items.filter(i => !i.for),
@@ -759,7 +791,7 @@ export async function again(order: Order) {
       missed.push(toYou(error.message));
     }
   }
-  set({ dialog: null, ...(finished(state.order) && { order: null }) });
+  set({ dialog: null, tiffinShows: 'cart', ...(finished(state.order) && { order: null }) });
   toast(missed.length ? missed[0]! : `Packed your order from ${order.restaurant_name} again.`);
 }
 

@@ -1,9 +1,24 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bar } from './Bar.tsx';
 import { ConfirmNote } from './Codes.tsx';
-import { clock, count, day, firstName, HEAT, inr, leftOut, rulesIn, still, toYou } from './format.ts';
+import { clock, count, day, firstName, HEAT, inr, leftOut, rulesIn, STAGES, still, toYou } from './format.ts';
 import { Badge, Bowl, fly, Mark } from './parts.tsx';
-import { ask, cardsOf, openMenu, pack, place, retry, set, setQuantity, settleSaid, tune, useApp } from './store.ts';
+import {
+  ask,
+  backToChat,
+  cardsOf,
+  goHome,
+  openMenu,
+  pack,
+  place,
+  retry,
+  set,
+  setQuantity,
+  settleSaid,
+  track,
+  tune,
+  useApp,
+} from './store.ts';
 import type { Dish, Moment, Preview, Span, Step, Turn } from './types.ts';
 
 /**
@@ -31,19 +46,21 @@ function FromChat() {
 export function Talk() {
   const turns = useApp(s => s.turns),
     moment = useApp(s => s.moment),
+    home = useApp(s => s.home),
+    busy = useApp(s => s.busy),
     { name, email, guest_until } = useApp(s => s.user),
     log = useRef<HTMLDivElement>(null),
     latest = turns.at(-1);
-  const start = !turns.length;
+  const start = home || !turns.length;
   // A new question goes to the top of the screen, so the answer appears below it.
   useLayoutEffect(() => {
     const l = log.current,
       t = l?.querySelector<HTMLElement>('.turn:last-child');
     if (l && t) l.scrollTo({ top: t.offsetTop - l.offsetTop - 4 });
-  }, [latest?.id]);
+  }, [latest?.id, start]);
   // If the answer is longer than the screen, we scroll to the part that needs an answer, like the order or a
   // question.
-  const size = `${latest?.steps.length} ${latest?.wantsYes} ${latest?.working} ${latest?.news.length} ${!!latest?.asks}`;
+  const size = `${start} ${latest?.steps.length} ${latest?.wantsYes} ${latest?.working} ${latest?.news.length} ${!!latest?.asks}`;
   useEffect(() => {
     log.current
       ?.querySelector('.turn:last-child :is(.slip:not(.old), .asks, .news:last-child)')
@@ -57,6 +74,11 @@ export function Talk() {
           Twiggy <b>Genie</b>
         </h1>
         <nav className={email ? undefined : 'visiting'}>
+          {turns.length > 0 && (
+            <button className="quiet home" disabled={busy && !home} onClick={home ? backToChat : goHome}>
+              {home ? 'Chat' : 'Home'}
+            </button>
+          )}
           <button className="quiet more-of-it" onClick={() => set({ dialog: 'orders' })}>
             Orders
           </button>
@@ -65,7 +87,7 @@ export function Talk() {
           </button>
           {!email && (
             <>
-              <button className="quiet" onClick={() => set({ dialog: 'login' })}>
+              <button className="quiet enter" onClick={() => set({ dialog: 'login' })}>
                 Log in
               </button>
               <button className="solid" onClick={() => set({ dialog: 'keep' })}>
@@ -183,9 +205,10 @@ function Hints({ moment }: { moment: Moment | null }) {
   const cart = useApp(s => s.cart),
     preview = useApp(s => s.preview),
     order = useApp(s => s.order),
+    home = useApp(s => s.home),
     budget = useApp(s => s.profile.budget),
     busy = useApp(s => s.busy);
-  const running = order && order.status !== 'DELIVERED' && order.status !== 'CANCELLED',
+  const running = !home && order && order.status !== 'DELIVERED' && order.status !== 'CANCELLED',
     idea = moment?.ideas.at(-1)?.dish,
     mine = cart.items.filter(i => !i.for),
     limit = budget ? Math.max(100, Math.round((budget * 0.6) / 50) * 50) : 250;
@@ -208,6 +231,11 @@ function Hints({ moment }: { moment: Moment | null }) {
           ].slice(0, 4);
   return (
     <div className="hints" role="group" aria-label="You can say">
+      {!cart.items.length && running && (
+        <button disabled={busy} onClick={goHome}>
+          Order something else
+        </button>
+      )}
       {say.map(t => (
         <button key={t} disabled={busy} onClick={() => void ask(t)}>
           {t}
@@ -581,6 +609,7 @@ function Slider({
 /** On a phone the tiffin is a sheet, and this strip stands in for it. */
 function Peek() {
   const cart = useApp(s => s.cart),
+    next = useApp(s => s.coming).at(-1),
     order = useApp(s => s.order),
     cutOff = useApp(s => s.cutOff),
     preview = useApp(s => s.preview),
@@ -600,12 +629,18 @@ function Peek() {
       key={cart.item_count}
       aria-expanded={up}
       aria-controls="stage"
-      onClick={() => set({ tiffinUp: true })}
+      onClick={() => (order && !cart.item_count ? track(order) : set({ tiffinUp: true, tiffinShows: 'cart' }))}
     >
       {cart.item_count ? (
         <>
           <span>
             {count(cart.item_count, 'item')}, <b>{inr(cart.total)}</b>
+            {next && (
+              <small>
+                Your other order: {STAGES[next.status as keyof typeof STAGES].toLowerCase()}
+                {!cutOff && `, ${next.minutes_left} min`}
+              </small>
+            )}
           </span>
           <u>{preview ? 'Ready to order' : 'Open tiffin'}</u>
         </>

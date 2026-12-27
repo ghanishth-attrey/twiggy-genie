@@ -2,7 +2,21 @@ import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo
 import { api } from './api.ts';
 import { count, inr, leftOut, phone, toYou } from './format.ts';
 import { Bowl, fly, Mark, Mic, Send, Stop, VoiceProblem } from './parts.tsx';
-import { ask, check, empty, forget, get, openMenu, pack, set, signOut, toggleSound, useApp } from './store.ts';
+import {
+  ask,
+  check,
+  empty,
+  forget,
+  get,
+  goHome,
+  openMenu,
+  pack,
+  set,
+  signOut,
+  toggleSound,
+  track,
+  useApp,
+} from './store.ts';
 import type { Look, Span } from './types.ts';
 import { canListen, useVoice, voice } from './voice.ts';
 
@@ -28,7 +42,13 @@ const COMMANDS: { label: string; also: RegExp; when?: () => boolean; run: () => 
     label: 'Track my order',
     also: /track|where|status|order/,
     when: () => !!get().order,
-    run: () => set({ tiffinUp: true }),
+    run: () => track(get().order!),
+  },
+  {
+    label: 'Go to the home screen',
+    also: /^(home|another|else|new|back)$/,
+    when: () => get().turns.length > 0 && !get().home,
+    run: goHome,
   },
   {
     label: 'Order with friends',

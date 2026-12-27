@@ -160,6 +160,8 @@ If someone has two orders, tracking tells them about both. "Cancel my order" ask
 
 "Cancel my order" can also mean the cart that is about to be ordered. If Genie just asked "Shall I place it?", it means the cart. Otherwise it means the order that was placed.
 
+On the website, "Home" and "Order something else" lead back to the first screen while an order is on its way. The chat is kept. The tiffin is free for the next order, and every order on its way has its own line with a "Track" button. "Order something else" and "Cancel order" appear where "Place order" was a moment ago, so they only start to work after 0.7 seconds. A double click can't press them by accident.
+
 ## Group orders
 
 The host shares a link, `/j/CODE`. Friends don't need an account. Each one sets their own allergies and diet and picks from the same restaurant. A dish must fit the person who eats it, and if the host shares the food, it must fit the host too. Friends never see the address, can't order and can only change their own dishes. Any change cancels the host's preview.
