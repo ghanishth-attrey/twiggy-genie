@@ -269,6 +269,14 @@ All settings are explained in `.env.example`. A few of them matter when you depl
 
 Voice needs https and a browser that can turn speech into text, which means Chrome, Edge or Safari. In other browsers the page tells you that it can't listen.
 
+## AI usage log
+
+I built this project with Claude Code. It wrote the plan and most of the code, tests and documents from my instructions.
+
+I decided what to build and how it should behave. I asked for one bar for typing and speaking, for safety rules that cover every allergy, for a different look when you are signed in, and for a way to order again while food is on its way. I tried the app myself and sent back what didn't work, like the voice input.
+
+The app itself uses Gemini 3.5 Flash-Lite and 3.1 Flash-Lite, with gpt-oss-120b on Groq as an optional backup. No AI grades the evals. A script does that.
+
 ## Assumptions
 
 - Delivery time is the cooking time plus a straight line at 25 km/h, rounded up.
