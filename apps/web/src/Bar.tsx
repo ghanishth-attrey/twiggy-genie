@@ -7,8 +7,8 @@ import type { Look, Span } from './types.ts';
 import { canListen, useVoice, voice } from './voice.ts';
 
 /**
- * One bar for everything. Type to see matching dishes at once, press Enter or speak to hand the sentence to
- * Genie, or name something the app can do. The words it understood are underlined as they arrive.
+ * One bar for everything. Type to see matching dishes at once. Press Enter or speak to send the sentence to Genie, or
+ * name something the app can do. The words it understood are underlined while you type.
  */
 interface Option {
   id: string;
@@ -83,7 +83,7 @@ const commandsFor = (text: string) => {
   ).slice(0, 2);
 };
 
-/** The understood parts of what is being written, kept steady while the next answer is on its way. */
+/** The parts we understood, kept on screen while the next answer is on its way. */
 function spansFor(text: string, look: (Look & { text: string }) | null): Span[] {
   if (!look) return [];
   let same = 0;
@@ -110,7 +110,7 @@ export function Marked({ text, spans }: { text: string; spans: Span[] }) {
   );
 }
 
-/** The first message moves the bar from the middle of the page to the foot. Someone at a keyboard goes on typing there. */
+/** The first message moves the bar from the middle of the page to the bottom. Keyboard users can keep typing there. */
 let typing = false;
 
 export function Bar({ centre }: { centre: boolean }) {
@@ -174,7 +174,10 @@ export function Bar({ centre }: { centre: boolean }) {
     };
   }, []);
 
-  /** The rest of a half-typed dish, shown in grey: "chicken bir" + "yani". Tab or → takes it, and Enter sends it. */
+  /**
+   * The rest of a half typed dish, shown in grey ("chicken bir" + "yani"). Tab or the right arrow accepts it, and
+   * Enter sends it.
+   */
   const rest = !spoken && look && look.text === words ? look.finished.slice(words.length) : '',
     whole = (words + rest).trim();
   const send = (text = whole) => {
@@ -188,7 +191,7 @@ export function Bar({ centre }: { centre: boolean }) {
     setOpen(false);
     voice.listen(text => void ask(text, { aloud: true }));
   };
-  /** Touching the words while they are being sent takes them back for editing. */
+  /** Tapping the words while they are being sent takes them back for editing. */
   const edit = (e: MouseEvent) => {
     if ((e.target as Element).closest('button')) return;
     if (!spoken) return box.current?.focus();
@@ -222,7 +225,7 @@ export function Bar({ centre }: { centre: boolean }) {
         id: d.dish_id,
         run: (row: Element | null) => {
           fly(row?.querySelector('.bowl'));
-          void pack(d).then(ok => {
+          void pack(d, { quantity: look.quantity }).then(ok => {
             if (!ok) setOpen(false);
           });
         },
@@ -239,7 +242,7 @@ export function Bar({ centre }: { centre: boolean }) {
               </small>
             </span>
             <i>
-              Pack <b>{inr(d.price)}</b>
+              Pack {look.quantity > 1 && look.quantity} <b>{inr(d.price * look.quantity)}</b>
             </i>
           </span>
         ),
@@ -405,7 +408,7 @@ export function Bar({ centre }: { centre: boolean }) {
           </button>
         ) : (
           <>
-            {/* Also in a browser that can't listen. Pressing it says so, and which ones can. */}
+            {/* Also shown in a browser that can't listen. Pressing it says so and names the ones that can. */}
             <button
               type="button"
               className={trimmed || !canListen() ? 'round' : 'round main'}

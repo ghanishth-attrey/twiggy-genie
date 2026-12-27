@@ -6,7 +6,9 @@ import { Badge, Bowl, fly, Mark } from './parts.tsx';
 import { ask, cardsOf, openMenu, pack, place, retry, set, setQuantity, settleSaid, tune, useApp } from './store.ts';
 import type { Dish, Moment, Preview, Span, Step, Turn } from './types.ts';
 
-/** Genie acts on an allergy as soon as it hears one. This shows that it did, and lets the person decide what becomes of it. */
+/**
+ * Genie acts on an allergy as soon as it hears one. This shows that it did, and the person decides if it should stay.
+ */
 function FromChat() {
   const said = useApp(s => s.cart.chat_rules),
     busy = useApp(s => s.busy);
@@ -33,13 +35,14 @@ export function Talk() {
     log = useRef<HTMLDivElement>(null),
     latest = turns.at(-1);
   const start = !turns.length;
-  // A new question goes to the top of the screen, so the answer grows into view below it.
+  // A new question goes to the top of the screen, so the answer appears below it.
   useLayoutEffect(() => {
     const l = log.current,
       t = l?.querySelector<HTMLElement>('.turn:last-child');
     if (l && t) l.scrollTo({ top: t.offsetTop - l.offsetTop - 4 });
   }, [latest?.id]);
-  // If the answer outgrows the screen, what needs an answer (the order, a question) is brought into view.
+  // If the answer is longer than the screen, we scroll to the part that needs an answer, like the order or a
+  // question.
   const size = `${latest?.steps.length} ${latest?.wantsYes} ${latest?.working} ${latest?.news.length} ${!!latest?.asks}`;
   useEffect(() => {
     log.current
@@ -122,7 +125,7 @@ export function Talk() {
   );
 }
 
-/* ---------- the start ---------- */
+// The start screen
 function Greeting({ moment, name }: { moment: Moment | null; name: string }) {
   return (
     <div className="greet">
@@ -175,7 +178,7 @@ function Ideas({ moment }: { moment: Moment | null }) {
 }
 const short = (name: string) => name.replace(/ \((Combo|Large|Regular|Special)\)$/, '');
 
-/** Things worth saying next. They come from this person's own rules, tiffin and moment, never a fixed script. */
+/** Things to say next. They come from this person's rules, cart and time of day, and not from a fixed list. */
 function Hints({ moment }: { moment: Moment | null }) {
   const cart = useApp(s => s.cart),
     preview = useApp(s => s.preview),
@@ -214,8 +217,8 @@ function Hints({ moment }: { moment: Moment | null }) {
   );
 }
 
-/* ---------- one exchange ---------- */
-/** Free models can stay silent for 15 seconds at busy hours. After 8 of them, say what is going on. */
+// One question and its answer
+/** Free models can stay silent for 15 seconds at busy hours. After 8 seconds we say what is going on. */
 function Thinking({ turn }: { turn: Turn }) {
   const [slow, setSlow] = useState(false),
     step = turn.steps.findLast(s => s.ok === undefined)?.say;
@@ -234,12 +237,12 @@ function Thinking({ turn }: { turn: Turn }) {
   );
 }
 function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: boolean }) {
-  const { dishes, more, note, excluded, packed } = cardsOf(turn),
+  const { dishes, more, each, note, excluded, packed } = cardsOf(turn),
     [others, setOthers] = useState(false),
     [all, setAll] = useState(false);
   const mine = packed.filter(i => !i.for),
     live = useApp(s => s.preview),
-    // Asked again, as above ₹2,000 or after other talk: the bill and its button belong with that question too.
+    // Asked again, for example above ₹2,000. The bill and its button belong to that question too.
     preview =
       (turn.steps.findLast(s => s.tool === 'preview_order' && s.ok)?.data as Preview | undefined) ??
       (turn.wantsYes && live ? live : undefined),
@@ -281,7 +284,7 @@ function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: b
         </div>
       )}
       {latest && preview && !ordered && <Slip shown={preview} />}
-      {latest && cards && <Cards dishes={all ? [...dishes, ...more] : dishes} />}
+      {latest && cards && <Cards dishes={all ? [...dishes, ...more] : dishes} each={each} />}
       {latest && cards && more.length > 0 && !all && (
         <p className="more">
           <button onClick={() => setAll(true)}>See {more.length} more</button>
@@ -315,7 +318,10 @@ function TurnView({ turn, latest, tell }: { turn: Turn; latest: boolean; tell: b
   );
 }
 
-/** Rules that held. Everything else that didn't work out, like looking for an order that isn't there, is no refusal. */
+/**
+ * Rules that were enforced. Other things that didn't work, like looking for an order that isn't there, are not
+ * refusals.
+ */
 const HELD = /BLOCKED|CLOSED|OUT_OF_AREA|OVER_MAX_TOTAL|CART_CHANGED|CONFIRMATION_(?:INVALID|EXPIRED|USED)|TOO_LATE/;
 function Trace({ turn }: { turn: Turn }) {
   const done = turn.steps.filter(s => s.ok !== undefined),
@@ -341,7 +347,7 @@ function Trace({ turn }: { turn: Turn }) {
   );
 }
 
-function Cards({ dishes }: { dishes: Dish[] }) {
+function Cards({ dishes, each }: { dishes: Dish[]; each: number }) {
   return (
     <div className="choices">
       {dishes.map(d => (
@@ -366,15 +372,15 @@ function Cards({ dishes }: { dishes: Dish[] }) {
           </p>
           <button
             className="pack"
-            aria-label={`Pack ${d.name}, ${inr(d.price)}`}
+            aria-label={`Pack ${each > 1 ? `${each} ` : ''}${d.name}, ${inr(d.price * each)}`}
             onClick={e => {
               const bowl = e.currentTarget.parentElement!.querySelector('.bowl');
-              void pack(d).then(ok => {
+              void pack(d, { quantity: each }).then(ok => {
                 if (ok) fly(bowl);
               });
             }}
           >
-            Pack it <span>{inr(d.price)}</span>
+            {each > 1 ? `Pack ${each}` : 'Pack it'} <span>{inr(d.price * each)}</span>
           </button>
         </article>
       ))}
@@ -382,7 +388,7 @@ function Cards({ dishes }: { dishes: Dish[] }) {
   );
 }
 
-/** What would be ordered, in full, inside the chat. The buttons stop working the moment the tiffin changes. */
+/** The full order inside the chat. The buttons stop working as soon as the cart changes. */
 function Slip({ shown }: { shown: Preview }) {
   const preview = useApp(s => s.preview),
     busy = useApp(s => s.busy),
@@ -438,7 +444,7 @@ function Slip({ shown }: { shown: Preview }) {
   );
 }
 
-/* ---------- the sentence you said stays a control ---------- */
+// The sentence you said stays editable
 function Said({ turn, editable }: { turn: Turn; editable: boolean }) {
   const [off, setOff] = useState<number[]>([]),
     [values, setValues] = useState<Record<number, number>>({}),

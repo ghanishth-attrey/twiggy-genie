@@ -3,13 +3,13 @@ import type { Catalogue, Dish, Restaurant } from './catalogue.ts';
 import { distanceKm, etaMinutes } from './eta.ts';
 import { latin } from './hindi.ts';
 import { inr } from './money.ts';
-import { type Allergen, DIETS, type Diet, type Profile } from './profile.ts';
+import { ALLERGENS, type Allergen, DIETS, type Diet, type Profile } from './profile.ts';
 import { NOISE, type Sort, type Span, type Spice, tokens, understand } from './query.ts';
 import { relatedTo } from './related.ts';
 import { fitsDiet, list, problems, type Rules, tighten, words } from './safety.ts';
 import { USUAL } from './stated.ts';
 
-/** "Something light" is not one of these, however mild it is. */
+/** "Something light" is not one of these, even if it is mild. */
 export const isRich = (dish: string) =>
   /butter|makhani|paratha|bhature|biryani|fried|manchurian|kadai|rogan|thali|noodles|curry|chilli|pav bhaji/i.test(
     dish,
@@ -51,7 +51,7 @@ export interface DishCard {
 export interface SearchResult {
   message: string;
   total_matches: number;
-  /** Up to three good answers. A label is true of every match, or of every dish by the name they said. */
+  /** Up to three good answers. A label is true for every match, or for every dish with the name they said. */
   picks: (DishCard & { label: string })[];
   restaurants: {
     restaurant_id: string;
@@ -62,7 +62,7 @@ export interface SearchResult {
     distance_km: number;
     dishes: DishCard[];
   }[];
-  /** Only filled when nothing matched: the nearest things this user may safely order. */
+  /** Only filled when nothing matched. The closest dishes this user can safely order. */
   alternatives: DishCard[];
   /** `over_budget` counts dishes above the user's usual budget, when nobody named a price for this order. */
   excluded: { allergen: number; diet: number; closed: number; over_budget: number };
@@ -100,7 +100,7 @@ function index(catalogue: Catalogue) {
 
 export const vocabularyOf = (catalogue: Catalogue): ReadonlySet<string> => index(catalogue).vocabulary;
 
-/** Finishes the word someone is still typing: "bir" becomes "biryani". The start of the text never changes. */
+/** Finishes the word someone is still typing, so "bir" becomes "biryani". The start of the text never changes. */
 export function finishWord(catalogue: Catalogue, text: string): string {
   const typing = /(?:^|\s)([a-z]{2,})$/i.exec(text)?.[1]?.toLowerCase(),
     { vocabulary } = index(catalogue);
@@ -109,7 +109,10 @@ export function finishWord(catalogue: Catalogue, text: string): string {
   return full ? text + full.slice(typing.length) : text;
 }
 
-/** Cuts "idli sambar medu vada" where one dish ends and the next begins. Returns nothing when a piece is not clearly a dish, so "paneer dosa" stays whole. */
+/**
+ * Splits "idli sambar medu vada" where one dish ends and the next begins. Returns nothing if a part is not clearly a
+ * dish, so "paneer dosa" stays whole.
+ */
 function dishesIn(words: string[], names: string[][]): string[][] | undefined {
   const pieces: string[][] = [];
   for (let at = 0; at < words.length; ) {
@@ -117,7 +120,8 @@ function dishesIn(words: string[], names: string[][]): string[][] | undefined {
     while (end > at && !names.some(name => words.slice(at, end).every(w => name.includes(w)))) end--;
     const piece = words.slice(at, end),
       [only] = piece;
-    // One word is a dish when it is the noun: "dosa", "biryani", "dabeli". "Paneer" and "butter" describe one.
+    // One word is a dish if it is the noun, like "dosa", "biryani" or "dabeli". "Paneer" and "butter" only describe
+    // one.
     if (!only || (piece.length === 1 && !names.filter(name => name.includes(only)).every(name => name.at(-1) === only)))
       return undefined;
     pieces.push(piece);
@@ -126,7 +130,10 @@ function dishesIn(words: string[], names: string[][]): string[][] | undefined {
   return pieces;
 }
 
-/** The dishes a sentence names, when it names more than one: "two idli sambar and a medu vada". Text is empty when nothing separates them. */
+/**
+ * The dishes in a sentence that names more than one, like "two idli sambar and a medu vada". Text is empty when
+ * nothing separates them.
+ */
 export function partsOf(query: string, catalogue: Catalogue): { text: string; words: string[] }[] {
   const { names, vocabulary } = index(catalogue);
   const parts = latin(query)
@@ -174,9 +181,9 @@ const WINNER: Record<Exclude<Sort, 'best'>, string> = {
 };
 const SAME_PLACE = 'From the same place';
 /**
- * One dish can win twice ("Here soonest, costs least"). Spare places go to a different dish that is still good.
- * What was asked for comes first: assistants pack the first pick, so "the cheapest" must lead with the cheapest.
- * `joins` is the best match from the kitchen the cart is already from. Only that one can be added to it.
+ * One dish can win twice ("Here soonest, costs least"). Free places go to another dish that is still good.
+ * What was asked for comes first. Assistants add the first pick, so "the cheapest" has to start with the cheapest.
+ * `joins` is the best match from the kitchen the cart is already from. Only that one can be added to the cart.
  */
 function pickThree(
   matches: Row[],
@@ -208,17 +215,35 @@ function pickThree(
   return picks;
 }
 
+/**
+ * "Bhel puri with peanuts" is just a bhel puri, because all of them contain peanuts. Without this we would look for a
+ * dish called "bhel puri peanut" and never tell someone with an allergy why they can't have it.
+ */
+function withoutSayingTwice(words: string[], catalogue: Catalogue): string[] {
+  const { dishTokens } = index(catalogue),
+    named = ALLERGENS.filter(a => words.includes(a)),
+    rest = words.filter(w => !named.includes(w as Allergen));
+  if (!named.length || !rest.length) return words;
+  const called = (all: string[]) =>
+      [...catalogue.dishes.values()].filter(d => all.every(w => dishTokens.get(d.id)!.has(w))),
+    dishes = called(rest);
+  return !called(words).length && dishes.length && dishes.every(d => named.every(a => d.allergens.includes(a)))
+    ? rest
+    : words;
+}
+
 export function search(
   catalogue: Catalogue,
   profile: Profile,
   cartRules: { diet?: Diet | null; allergens?: Allergen[] },
   input: SearchInput,
   history: ReadonlyMap<string, number> = new Map(),
-  /** The restaurant the cart is from, when there is something in it. One order comes from one restaurant. */
+  /** The restaurant the cart is from, if there is food in it. One order comes from one restaurant. */
   cartFrom?: Restaurant,
 ): SearchResult & { rules: Rules; stated: Allergen[]; spans: Span[] } {
   const { vocabulary, dishTokens } = index(catalogue);
   const u = understand(input.query ?? '', catalogue, vocabulary);
+  u.words = withoutSayingTwice(u.words, catalogue);
   const stated = [...new Set([...(input.excludeAllergens ?? []), ...u.allergens])];
   const rules = tighten(profile, {
     diet: strictest(input.saidDiet, cartRules.diet),
@@ -231,7 +256,7 @@ export function search(
   const listed =
     cuisine &&
     [...catalogue.restaurants.values()].find(r => r.cuisine.toLowerCase() === cuisine.toLowerCase())?.cuisine;
-  // "Something light" often arrives as cuisine Healthy. In a city without such a kitchen, light dishes still answer it.
+  // "Something light" often arrives as cuisine Healthy. If a city has no such kitchen, light dishes still answer it.
   const lightOnly =
     listed === 'Healthy' &&
     (input.spice ?? u.spice) === 'mild' &&
@@ -248,10 +273,10 @@ export function search(
     minRating: input.minRating ?? u.minRating,
     sort: input.sort ?? u.sort ?? 'best',
   };
-  // Nobody named a price, so the budget in their profile speaks for them. A higher price, or "any price", overrides it.
+  // Nobody named a price, so we use the budget from the profile. A higher price or "any price" overrides it.
   const priced = f.maxPrice !== undefined || f.minPrice !== undefined || u.anyPrice,
     usual = !priced && profile.budget ? profile.budget : undefined;
-  // "Veg starters" narrows one search. A diet stated for the whole order is a rule, handled above.
+  // "Veg starters" is only about this search. A diet for the whole order is a rule, and that is handled above.
   const lookFor = strictest(input.diet, u.diet),
     vegan = !!(input.vegan || u.vegan),
     dietName = vegan ? 'vegan' : lookFor;
@@ -290,7 +315,10 @@ export function search(
   const scope = u.restaurantIds ? new Set(u.restaurantIds) : undefined;
   const place = (r: Row) =>
     (!knownCuisine || r.restaurant.cuisine === knownCuisine) && (!scope || scope.has(r.restaurant.id));
-  /** Never shown for this search, not even as the next best thing: whoever asks for a veg biryani is not helped by an egg one. */
+  /**
+   * Never shown for this search, not even as the next best thing. Someone who wants a veg biryani has no use for an
+   * egg one.
+   */
   const unwanted = (r: Row) =>
     u.without.some(group => has(r.dish, group)) ||
     (!!u.noOnion && !r.dish.jainFriendly) ||
@@ -322,7 +350,7 @@ export function search(
   };
   type Limit = keyof typeof fits;
   const fitsAll = (r: Row) => Object.values(fits).every(ok => ok(r));
-  /** The limits that were named, as they read after "the cheapest". */
+  /** The limits that were named, in the words that follow "the cheapest". */
   const limitWords: Record<Limit, string | undefined> = {
     time: f.maxEta === undefined ? undefined : `within ${f.maxEta} minutes`,
     price:
@@ -336,7 +364,7 @@ export function search(
     spice: f.spice && `that is ${f.spice}`,
     rating: f.minRating === undefined ? undefined : `from a kitchen rated ${f.minRating} or more`,
   };
-  /** How far a dish that breaks a limit is from it. Only the order matters. */
+  /** How far a dish is over the limit. Only the order of the results depends on it. */
   const miss: Record<Limit, (r: Row) => number> = {
     time: r => r.eta,
     price: r => (cost(r) > (f.maxPrice ?? Infinity) ? cost(r) - f.maxPrice! : (f.minPrice ?? 0) - cost(r)),
@@ -345,13 +373,13 @@ export function search(
   };
   const inBudget = (r: Row) => usual === undefined || cost(r) <= usual;
   const all = safe.filter(fitsAll),
-    // When nothing is within the usual budget, showing the food and saying so beats an empty answer.
+    // If nothing is within the usual budget, we show the food and say so. That is better than an empty answer.
     budgeted = all.some(inBudget),
     matches = budgeted ? all.filter(r => inBudget(r) || history.has(r.dish.id)) : all;
   excluded.over_budget = all.length - matches.length;
   if (usual !== undefined && budgeted) applied.usual_budget = usual;
 
-  // Past favourites first, then a blend of rating and speed.
+  // Past favourites first, then a mix of rating and speed.
   const score = (r: Row) =>
     (history.has(r.dish.id) ? 2 : 0) + r.dish.rating / 5 + r.restaurant.rating / 10 - r.eta / 100;
   const order: Record<Sort, (a: Row, b: Row) => number> = {
@@ -362,7 +390,7 @@ export function search(
     spiciest: (a, b) => b.dish.spiceLevel - a.dish.spiceLevel || score(b) - score(a),
     mildest: (a, b) => a.dish.spiceLevel - b.dish.spiceLevel || score(b) - score(a),
   };
-  /** "Masala dosa" is the whole name of one dish and part of "Mysore Masala Dosa". Whoever says it means the first. */
+  /** "Masala dosa" is the full name of one dish and part of "Mysore Masala Dosa". People who say it mean the first. */
   const called = (words: string[]) => {
     const all = new Set(words);
     return (r: Row) => tokens(r.dish.name.replace(/\(.*\)/, '')).every(w => all.has(w));
@@ -374,7 +402,8 @@ export function search(
   const byName = called(u.words);
   const joins = (r: Row) => r.restaurant === cartFrom,
     exact = matches.some(byName),
-    // "Add a pani puri too": the one that can join the cart, unless it only half matches or they asked for the cheapest of all.
+    // "Add a pani puri too" means the one that can go in this cart, unless it only half matches or they want the
+    // cheapest of all.
     theirUsual = USUAL.test(` ${input.query ?? ''} `.toLowerCase()),
     leads = (r: Row) => f.sort === 'best' && !theirUsual && joins(r) && (byName(r) || !exact);
   matches.sort(first(leads, first(byName, order[f.sort])));
@@ -399,7 +428,8 @@ export function search(
     };
   };
 
-  // "Two idli sambar and a medu vada" names two dishes. No dish is both, so look for one kitchen that has each of them.
+  // "Two idli sambar and a medu vada" names two dishes. No dish is both, so we look for one kitchen that has each of
+  // them.
   const parts =
     asked.length || nothingKnown
       ? []
@@ -417,7 +447,7 @@ export function search(
         .map(k => open.flatMap((list, i) => list.filter(r => r.restaurant === k).sort(sorted(i))[0] ?? []))
         .filter(set => set.length === parts.length);
     const cheapest = sets(() => order.cheapest),
-      // The usual budget holds here too, unless no kitchen can do it for that.
+      // The usual budget applies here too, unless no kitchen can do it for that price.
       limit = f.maxPrice ?? (cheapest.some(set => total(set) <= (usual ?? 0)) ? usual : undefined),
       affordable = (set: Row[]) => limit === undefined || total(set) <= limit;
     const best = sets(i => first(whole[i]!, order[f.sort]))

@@ -236,7 +236,8 @@ test('the database itself refuses what the code should never store', async () =>
 test('what nobody can use any more is cleared away, and nothing else', async () => {
   const u = await member(),
     { id } = await userOf(u.email),
-    trial = await api('/auth/trial', 'POST', profile),
+    address = `Guest house ${u.email}`,
+    trial = await api('/auth/trial', 'POST', { ...profile, address }),
     sessions = () => t.ctx.db.select().from(s.tokens).where(eq(s.tokens.userId, id));
   const old = await t.fetch('http://twiggy.test/oauth/register', {
     method: 'POST',
@@ -244,6 +245,11 @@ test('what nobody can use any more is cleared away, and nothing else', async () 
     body: JSON.stringify({ redirect_uris: ['https://assistant.example/'] }),
   });
   assert.equal(old.status, 201);
+  // On a real Postgres other tests leave rows behind, so we only look for our own.
+  const { client_id } = (await old.json()) as { client_id: string },
+    assistants = () => t.ctx.db.select().from(s.clients).where(eq(s.clients.id, client_id)),
+    guests = () => t.ctx.db.select().from(s.profiles).where(eq(s.profiles.address, address));
+  assert.deepEqual([(await assistants()).length, (await guests()).length], [1, 1]);
   const tidy = async () => {
     await removeOldAccounts(t.ctx);
     await removeOldConnections(t.ctx);
@@ -255,9 +261,9 @@ test('what nobody can use any more is cleared away, and nothing else', async () 
   try {
     await tidy();
     assert.equal((await sessions()).length, 0, 'an expired log-in');
-    assert.equal((await t.ctx.db.select().from(s.clients)).length, 0, 'an assistant that never came back');
+    assert.equal((await assistants()).length, 0, 'an assistant that never came back');
     assert.ok(await userOf(u.email), 'the account itself stays');
-    assert.equal((await t.ctx.db.select().from(s.users).where(eq(s.users.isEval, true))).length, 0);
+    assert.equal((await guests()).length, 0, 'a guest from three months ago');
   } finally {
     t.clock.ms -= 91 * DAY;
   }

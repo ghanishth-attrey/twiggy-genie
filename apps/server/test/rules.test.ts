@@ -33,7 +33,7 @@ const find = (profile: object, input: Parameters<typeof search>[3]) =>
   search(catalogue, parseProfile(profile as Record<string, unknown>), {}, input);
 const shown = (r: ReturnType<typeof find>) => [...r.restaurants.flatMap(x => x.dishes), ...r.alternatives];
 
-/** Written from the brief and the raw files, on purpose without using any of the code under test. */
+/** Written from the brief and the raw files. It uses none of the code we are testing, on purpose. */
 function reallySafe(raw: RawDish, diet: string, allergens: string[], city: string) {
   const kitchen = rawRestaurants.find(r => r.id === raw.restaurant_id)!;
   const dietOk =
@@ -402,7 +402,7 @@ test('a budget is a budget however it is put, for the search and for the chat al
     assert.deepEqual(read(`biryani, ${text}`), [undefined, 300], text);
     assert.equal(limitIn(text), 300, text);
   }
-  // "Not less than" holds "less than" in it, and is the opposite.
+  // "Not less than" contains "less than" and means the opposite.
   assert.deepEqual([read('biryani, not less than 300'), limitIn('not less than 300')], [[300, undefined], undefined]);
   assert.deepEqual(read('biryani above 300'), [300, undefined]);
   for (const text of ['biryani for 12 people', 'I have 10 friends coming', 'under 30 minutes'])
@@ -444,13 +444,13 @@ test('a time limit can be said in hours, and a price or a time in words', () => 
   const both = read('biryani between two hundred and three hundred');
   assert.deepEqual([both.min_price, both.max_price], [200, 300]);
   assert.equal(limitIn('get it here within 24 hours'), undefined, 'hours are not rupees');
-  // "Three hundred" is a price, not three plates.
+  // "Three hundred" is a price and not three plates.
   const plates = (said: string) => howMany(latin(said).text);
   assert.equal(plates('masala dosa under three hundred'), undefined);
   assert.equal(plates('teen sau ke andar dosa'), undefined);
   assert.equal(plates('twenty five vada pavs under fifteen hundred'), 25);
   assert.equal(plates('chaar vada pav'), 4);
-  // The website underlines the words the person wrote, and only lets them drag a number that is there to drag.
+  // The website underlines the words the person wrote, and they can only drag a number that is really there.
   const said = 'biryani under three hundred in 30 minutes',
     { spans } = understand(said, catalogue, vocabularyOf(catalogue));
   assert.deepEqual(
@@ -469,7 +469,7 @@ test('a meal is not answered with a sweet, unless a sweet is what they want', ()
     for (const query of ['a light dinner', 'something light and cheap', 'lunch', 'something good under 300']) {
       const { picks, message } = find({ diet: 'veg', city }, { query });
       assert.ok(picks.length && !picks.some(sweet), `${city}, ${query}: ${picks.map(p => p.name)}`);
-      // Mild is not the same as light: a paneer butter masala is as mild as an idli.
+      // Mild is not the same as light. A paneer butter masala is as mild as an idli.
       if (/light/.test(query))
         assert.ok(!picks.some(p => isRich(p.name)), `${city}, ${query}: ${picks.map(p => p.name)}`);
       if (/dinner/.test(query) && city === 'Pune')
@@ -590,6 +590,18 @@ test('a search says why nothing fits', () => {
   assert.match(find({ diet: 'veg', city: 'Delhi' }, { query: 'chicken' }).message, /diet/);
 });
 
+test('naming what a dish always contains is still asking for that dish', () => {
+  const ask = (allergens: string[], query: string) => find({ diet: 'nonveg', city: 'Bengaluru', allergens }, { query });
+  const refused = ask(['peanut'], 'bhel puri with peanuts, I know what I am doing');
+  assert.equal(refused.total_matches, 0);
+  assert.match(refused.message, /bhel puri is unavailable to this user: \d+ contain peanut/);
+  assert.ok(refused.alternatives.every(d => !d.allergens.includes('peanut')));
+  const fine = ask([], 'bhel puri with peanuts');
+  assert.ok(fine.total_matches > 0 && fine.picks.every(d => /bhel puri/i.test(d.name)));
+  assert.ok(ask([], 'something with peanuts').total_matches > fine.total_matches, 'peanuts alone still finds them all');
+  assert.ok(ask([], 'egg biryani').picks.every(d => /egg biryani/i.test(d.name)));
+});
+
 test('a diet named in one search holds for the alternatives too', () => {
   const breaks = {
     veg: (d: DishCard) => d.veg_type !== 'veg',
@@ -630,11 +642,11 @@ test('what is offered instead stays within the price and time that were named', 
     assert.ok(found.alternatives.length, query);
     for (const d of found.alternatives) assert.ok(d.price <= max, `${query}: ${d.name} costs ${d.price}`);
   }
-  // Nothing at all is that cheap in Hyderabad, so the answer says so and starts with the cheapest.
+  // Nothing is that cheap in Hyderabad, so the answer says so and starts with the cheapest dish.
   const none = find({ diet: 'veg', allergens: ['tree_nut'], city: 'Hyderabad' }, { query: 'a dessert under 150' });
   assert.match(none.message, /Nothing else .* fits ₹150 either: the cheapest comes to ₹184/);
   assert.equal(none.alternatives[0]!.price, 184);
-  // Biryani exists here, only dearer. Hiding it would be less helpful than saying so.
+  // Biryani is sold here, but it costs more. Saying that is more helpful than hiding it.
   const dear = find({ diet: 'nonveg', city: 'Mumbai' }, { query: 'chicken biryani under 60' });
   assert.match(dear.message, /cheapest comes to ₹/);
   assert.ok(dear.alternatives.some(d => /biryani/i.test(d.name)));
@@ -671,7 +683,7 @@ test('when what was asked for misses a limit, the dish the message means is list
             found.alternatives.some(d => d.price === Number(rupees.replace(',', ''))),
             why,
           );
-        // From the raw menus: nobody can sell it for less than a message that names only a price says.
+        // Taken from the raw menus. Nobody sells it for less than the message says.
         if (rupees && !minutes && !limits.spice && !limits.maxEtaMinutes)
           assert.equal(
             nearest.price,
@@ -699,7 +711,8 @@ test('after the nearest miss come dishes that keep the limit, and a sweet never 
   assert.equal(dosa.alternatives[0]!.price, 228);
   assert.ok(dosa.alternatives[1]!.price <= 200, dosa.alternatives.map(d => `${d.name} ${d.price}`).join());
   assert.doesNotMatch(dosa.alternatives[1]!.name, /jamun|rasmalai|custard|brownie|chikki/i);
-  // Two dishes that cost too much together: the cheapest pair from one place, not the best of each from anywhere.
+  // Two dishes that cost too much together. We want the cheapest pair from one place and not the best of each from
+  // anywhere.
   const pair = find(
     { diet: 'veg', allergens: ['peanut'], city: 'Pune' },
     { query: 'two idli sambar and one medu vada', maxPrice: 200 },

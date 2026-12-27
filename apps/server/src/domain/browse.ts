@@ -6,11 +6,11 @@ import { orderHistory } from './orders.ts';
 import { problems, type Spoken, tighten } from './safety.ts';
 import { card, finishWord, type SearchInput, search } from './search.ts';
 
-/** The one restaurant the next dish can come from, once something is packed or friends are adding from it. */
+/** The only restaurant the next dish can come from, once there is food in the cart or friends are adding from it. */
 const cartFrom = (ctx: Ctx, cart: CartState) =>
   cart.group ? ctx.catalogue.restaurant(cart.group.restaurantId) : cart.lines.length ? cart.restaurant : undefined;
 
-/** `order` holds rules for this one order. What the person said about themselves is in the input. */
+/** `order` holds rules for this order. What the person said about themselves is in the input. */
 export async function findDishes(ctx: Ctx, userId: string, input: SearchInput, order: Spoken = {}) {
   const [cart, history] = await Promise.all([loadCart(ctx, ctx.db, userId), orderHistory(ctx, userId)]);
   const {
@@ -24,15 +24,22 @@ export async function findDishes(ctx: Ctx, userId: string, input: SearchInput, o
 }
 
 /**
- * What the bar shows while someone types. Same search, same safety, but nothing is saved: a half-typed
- * "no soy" must not become a rule. It becomes one when the sentence is sent.
+ * What the bar shows while someone types. It is the same search with the same safety checks, but nothing is saved.
+ * A half typed "no soy" must not become a rule. It becomes one when the sentence is sent.
  */
-export async function look(ctx: Ctx, userId: string, text: string) {
+export async function look(ctx: Ctx, userId: string, text: string, quantity?: number) {
   const [cart, history] = await Promise.all([loadCart(ctx, ctx.db, userId), orderHistory(ctx, userId)]),
     typed = text.slice(0, 300),
     low = typed.trim().toLowerCase();
   const finished = finishWord(ctx.catalogue, typed),
-    r = search(ctx.catalogue, cart.profile, cart.extra, { query: finished, limit: 6 }, history, cartFrom(ctx, cart));
+    r = search(
+      ctx.catalogue,
+      cart.profile,
+      cart.extra,
+      { query: finished, quantity, limit: 6 },
+      history,
+      cartFrom(ctx, cart),
+    );
   const spans = r.spans.filter(s => s.start < typed.length).map(s => ({ ...s, end: Math.min(s.end, typed.length) }));
   const places =
     low.length < 3
@@ -42,7 +49,7 @@ export async function look(ctx: Ctx, userId: string, text: string) {
           .filter(x => x.name.toLowerCase().includes(low))
           .slice(0, 3)
           .map(x => ({ restaurant_id: x.id, name: x.name, cuisine: x.cuisine, rating: x.rating, is_open: x.isOpen }));
-  // "Make it two" is an instruction, not a search, so it gets no matches.
+  // "Make it two" is a command and not a search, so it gets no matches.
   const searching = spans.length > 0,
     shown = new Set<string>(),
     dishes = [...r.picks, ...r.restaurants.flatMap(x => x.dishes)].filter(
@@ -55,7 +62,10 @@ export async function look(ctx: Ctx, userId: string, text: string) {
     total_matches: searching ? r.total_matches : 0,
     dishes: searching ? dishes.slice(0, 6) : [],
     alternatives: searching && !r.total_matches ? r.alternatives.slice(0, 3) : [],
-    message: searching ? r.message : '',
+    // The page shows the price for all of them on the button, so it doesn't need the sum in words.
+    message: searching ? r.message.replace(/ Prices are for one: .+? come to ₹[\d,]+\./, '') : '',
+    /** How many plates one tap should add. A sentence with several dishes has a number for each, so then it is one. */
+    quantity: r.applied.dishes ? 1 : (quantity ?? 1),
     excluded: r.excluded,
     places,
   };

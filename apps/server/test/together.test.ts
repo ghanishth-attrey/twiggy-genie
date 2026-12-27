@@ -4,7 +4,7 @@ import { weatherFrom } from '../src/domain/moment.ts';
 import { CITIES } from '../src/domain/profile.ts';
 import { scripted, start } from './helper.ts';
 
-/** Group orders, live updates, instant matches and ideas for the moment. */
+/** Group orders, live updates, matches while typing and ideas for the moment. */
 let t: Awaited<ReturnType<typeof start>>;
 const ai = scripted();
 before(async () => {
@@ -13,7 +13,7 @@ before(async () => {
 after(() => t.close());
 
 let n = 0;
-/** A person with a browser: keeps cookies the way one does. */
+/** A person with a browser. Keeps cookies like a real one. */
 function browser() {
   const jar = new Map<string, { value: string; path: string }>();
   const send = async (method: string, path: string, body?: object) => {
@@ -40,7 +40,7 @@ function browser() {
     const res = await send(method, path, body);
     return { status: res.status, ...((await res.json()) as any) };
   };
-  /** Reads a live stream until \`enough\` says so. */
+  /** Reads a live stream until \`enough\` returns true. */
   const listen = async (
     path: string,
     enough: (events: { event: string; data: any }[]) => boolean,
@@ -239,7 +239,7 @@ test('separate plates: friends follow only their own rules, and hosts can take a
       'DIET_BLOCKED',
       'the host is still held to their own rules',
     );
-    await asha.json('DELETE', '/group'); // a friend's dish can be taken out after the link is closed too
+    await asha.json('DELETE', '/group'); // a friend's dish can still be removed after the link is closed
     const line = (await asha.json('GET', '/cart')).items.find((i: any) => i.for === 'Ravi');
     const after = await asha.json('DELETE', `/group/items?guest_id=${line.guest_id}&dish_id=${other.dish_id}`);
     assert.equal(after.items.length, 1);
@@ -319,6 +319,15 @@ test('the bar: instant matches, nothing saved, instructions are not searches', a
     half.spans.map((s: any) => [s.start, s.end, s.kind]),
     [[0, 3, 'dish']],
   );
+  assert.deepEqual(
+    await Promise.all(
+      ['masala dosa', 'two masala dosas', 'do masala dosa', '0 masala dosa'].map(async q => (await look(q)).quantity),
+    ),
+    [1, 2, 2, 1],
+    'one tap adds as many as they typed',
+  );
+  assert.doesNotMatch((await look('two masala dosas')).message, /Prices are for one/);
+  assert.equal((await look('two masala dosas and an idli sambar')).quantity, 1);
   assert.equal((await look('make it two')).searching, false);
   assert.equal((await look('')).searching, false);
   const dairy = await look('something spicy no dairy');
@@ -424,7 +433,7 @@ test('weather is read once, sends no personal detail, and failing is harmless', 
   await rain('Mumbai');
   assert.equal(calls.length, 2);
   assert.equal((await weatherFrom(reading(36, 0, 1))('Delhi'))!.sky, 'hot');
-  // From a shared address Open-Meteo refuses, so MET Norway answers and is kept for the three hours it asks for.
+  // Open-Meteo refuses a shared address. Then MET Norway answers, and we keep that for the three hours it asks for.
   const asked: string[] = [],
     norway = weatherFrom(
       (async (url: string) => {
@@ -475,7 +484,7 @@ test('try first, sign up later: rules, tiffin and orders stay', async () => {
   const dish = (await b.json('GET', '/restaurants?query=paneer')).picks[0];
   await b.json('POST', '/cart/items', { dish_id: dish.dish_id });
 
-  // Friends see a real name, not "Guest".
+  // Friends see a real name and not "Guest".
   const { group } = await b.json('POST', '/group', { host_rules: false, name: ' Leela Nair ' });
   assert.equal((await browser().json('GET', `/join/${group.code}`)).group.host, 'Leela');
 
@@ -497,7 +506,7 @@ test('try first, sign up later: rules, tiffin and orders stay', async () => {
     [(await back.json('GET', '/cart')).items[0].dish_id, (await back.json('GET', '/me')).profile.allergens],
     [dish.dish_id, ['soy']],
   );
-  // A saved account keeps its own name whatever a request says.
+  // A saved account keeps its own name, no matter what a request says.
   await back.json('DELETE', '/group');
   await back.json('POST', '/group', { name: 'Someone Else' });
   assert.equal((await back.json('GET', '/me')).user.name, 'Leela');

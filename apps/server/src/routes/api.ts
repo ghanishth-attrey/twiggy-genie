@@ -6,6 +6,7 @@ import { csrf } from 'hono/csrf';
 import { createMiddleware } from 'hono/factory';
 import { type SSEStreamingApi, streamSSE } from 'hono/streaming';
 import { z } from 'zod';
+import { howMany } from '../agent/count.ts';
 import type { Genie } from '../agent/genie.ts';
 import { config } from '../config.ts';
 import * as accounts from '../domain/accounts.ts';
@@ -16,6 +17,7 @@ import * as connect from '../domain/connect.ts';
 import type { Ctx } from '../domain/context.ts';
 import { DomainError } from '../domain/errors.ts';
 import * as groups from '../domain/group.ts';
+import { latin } from '../domain/hindi.ts';
 import { moment } from '../domain/moment.ts';
 import { describe, getOrder, listOrders, nextNewsIn, type Placed, readOrder, recentOrders } from '../domain/orders.ts';
 import { parse } from '../domain/parse.ts';
@@ -27,13 +29,14 @@ import { clientIp, publicOrigin } from './request.ts';
 type Env = { Variables: { caller: accounts.Caller; token: string } };
 const COOKIE = 'twiggy_session',
   GUEST = 'twiggy_guest';
-/** A stream is closed and reopened by the browser this often, so a login that ran out cannot listen forever. */
+/** The browser closes and reopens a stream this often, so an expired login can't keep listening. */
 const STREAM_MS = 60 * 60_000;
 
 /**
- * Calls `step` now, whenever something about this person changes, and after the wait `step` asks for. Between those it
- * only says that it is still here, without asking the database anything: a page left open all night costs nothing.
- * It ends when `step` returns false, or when the server stops.
+ * Calls `step` now, when something about this person changes, and after the wait that `step` asks for. In between it
+ * only
+ * says that it is still here and doesn't ask the database, so a page that is left open all night costs nothing.
+ * It ends when `step` returns false or when the server stops.
  */
 async function follow(
   { live }: Ctx,
@@ -60,7 +63,8 @@ async function follow(
     });
   stream.onAbort(() => wake());
   try {
-    // After an update every page comes back at once. Spread out, they don't all ask the database in the same second.
+    // After an update every page comes back at once. We spread them out so they don't all ask the database in the
+    // same second.
     await stream.write(`retry: ${1000 + Math.round(Math.random() * 3000)}\n\n`);
     while (!stream.aborted && !live.closed && !left && Date.now() < until) {
       const changed = dirty;
@@ -97,7 +101,7 @@ async function body(c: Context): Promise<Record<string, unknown>> {
     const value: unknown = clean(JSON.parse(text));
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
   } catch {
-    /* fall through to the same answer */
+    /* continues below and gives the same answer */
   }
   throw new DomainError('INVALID_INPUT', 'Send a JSON object.');
 }
@@ -113,7 +117,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     signup: limiter(20),
     codesTo: limiter(5, HOUR),
     codesFrom: limiter(20, HOUR),
-    codes: limiter(100, HOUR), // every code there is, so nobody can use up the allowance we share
+    codes: limiter(100, HOUR), // Counts every code we send, so nobody can use up the limit we all share.
     guesses: limiter(20, 10 * 60_000),
     evalToken: limiter(300),
     chat: limiter(30),
@@ -129,7 +133,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     }),
   );
 
-  /* ---------- contract endpoint used by the automated tests ---------- */
+  // The endpoint used by the automated tests
   api.use('/eval/token', cors());
   api.post('/eval/token', async c => {
     limits.evalToken(clientIp(c));
@@ -139,9 +143,10 @@ export function createApi(ctx: Ctx, genie: Genie) {
 
   api.get('/health', c => c.json({ ok: true, genie: genie.ready, codes: ctx.post.ready }));
 
-  /* ---------- accounts ---------- */
-  // The browser signs in with a cookie, so cross-site forms must be refused. Only the host is compared: a proxy talks to
-  // us over http while the page itself is on https, so comparing whole addresses would refuse our own website.
+  // Accounts
+  // The browser signs in with a cookie, so forms from other sites must be refused. We only compare the host. A proxy
+  // talks to
+  // us over http while the page is on https, so comparing the full address would refuse our own website.
   api.use(
     csrf({ origin: (origin, c) => URL.parse(origin)?.host === (c.req.header('host') ?? new URL(c.req.url).host) }),
   );
@@ -152,7 +157,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     account: { userId: string; token: string; expiresAt: Date },
     status: 200 | 201,
   ) => {
-    // Whoever was signed in here before, a guest or another account, is signed out for good and not only forgotten.
+    // Whoever was signed in here before is signed out on the server too, not only in this browser.
     const before = getCookie(c, COOKIE);
     if (before) await accounts.revokeToken(ctx, before);
     setCookie(c, COOKIE, account.token, {
@@ -184,12 +189,12 @@ export function createApi(ctx: Ctx, genie: Genie) {
   });
   api.post('/auth/login', async c => {
     const input = parse(credentials, await body(c));
-    limits.loginAddress(clientIp(c)); // stops one password being tried on many accounts
+    limits.loginAddress(clientIp(c)); // Stops people from trying one password on many accounts.
     limits.login(`${clientIp(c)} ${input.email.trim().toLowerCase()}`);
     return signedIn(c, await accounts.logIn(ctx, input), 200);
   });
 
-  /* A forgotten password. The code goes to the address, never into an answer. */
+  /* A forgotten password. The code goes to the address and is never part of an answer. */
   const typedCode = z
       .string()
       .max(20)
@@ -217,7 +222,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     return signedIn(c, await accounts.startTrial(ctx, await body(c)), 201);
   });
 
-  /* ---------- friends with a link: no account, their own rules, never the address ---------- */
+  // Friends with a link. They have no account, have their own rules and never see the address
   api.use('/join/*', async (_, next) => {
     await ctx.menus.check();
     await next();
@@ -286,7 +291,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     });
   });
 
-  /* ---------- connecting an assistant: what the page at /connect shows and sends ---------- */
+  // Connecting an assistant. What the page at /connect shows and sends
   const text = z.string().max(2000).optional();
   const question = z.object({
     client_id: text,
@@ -302,7 +307,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     return c.json({ name: asked.client.name, returns_to: asked.returnsTo, send_back: asked.sendBack });
   });
 
-  /* ---------- everything below needs a user ---------- */
+  // Everything below needs a user
   api.use(
     createMiddleware<Env>(async (c, next) => {
       const token = c.req.header('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1] ?? getCookie(c, COOKIE);
@@ -314,9 +319,12 @@ export function createApi(ctx: Ctx, genie: Genie) {
       await next();
     }),
   );
-  /** For streams: whether the login they were opened with still works. Asked whenever something changes, and signing out is a change. */
+  /**
+   * For streams. Checks if the login they were opened with still works. We ask this on every change, and signing out
+   * is a change.
+   */
   const stillIn = async (c: Context<Env>) => !!(await accounts.verifyToken(ctx, c.get('token')));
-  /** A token handed to an assistant can order food. It cannot switch off the allergy rules or make more tokens. */
+  /** A token for an assistant can order food. It can't switch off allergy rules or make more tokens. */
   const ownerOnly = createMiddleware<Env>(async (c, next) => {
     if (c.get('caller').kind !== 'session')
       return c.json({ error: 'FORBIDDEN', message: 'Log in on the website to change this.' }, 403);
@@ -339,7 +347,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     await accounts.changePassword(ctx, me(c), input, c.get('token'));
     return c.json({ ok: true });
   });
-  /* Proving that the address is theirs, or moving to another one. Nothing waits for this: an order never needs it. */
+  /* Proving that the address is theirs, or moving to another one. An order never has to wait for this. */
   const change = credentials.optional();
   api.post('/me/email/code', ownerOnly, async c => {
     const input = parse(z.object({ change }), await body(c));
@@ -353,7 +361,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     await accounts.confirmEmail(ctx, me(c), input);
     return c.json({ user: await accounts.getUser(ctx, me(c)) });
   });
-  /** Everything of theirs goes: rules, tiffin, orders, chats, keys and connected assistants. */
+  /** Deletes everything of theirs, which is rules, cart, orders, chats, keys and connected assistants. */
   api.delete('/me', ownerOnly, async c => {
     limits.password(me(c));
     const { password } = parse(z.object({ password: z.string().max(200).default('') }), await body(c));
@@ -371,7 +379,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
   api.get('/me', async c => {
     const user = await accounts.getUser(ctx, me(c));
     return c.json({
-      // An assistant has no use for the email address, so it does not get it.
+      // An assistant has no use for the email address, so we don't send it.
       user: c.get('caller').kind === 'session' ? user : { name: user?.name },
       profile: await accounts.getProfile(ctx, me(c)),
     });
@@ -383,7 +391,10 @@ export function createApi(ctx: Ctx, genie: Genie) {
     if (called) await accounts.rename(ctx, me(c), called);
     return c.json({ profile, user: await accounts.getUser(ctx, me(c)) });
   });
-  /** What was said in chat: "keep it for good", or "that was about a friend". The saved rules only ever grow here. */
+  /**
+   * For a rule from the chat. The person can keep it for good or say it was about a friend. The saved rules only get
+   * stricter here.
+   */
   api.post('/me/chat-rules', ownerOnly, async c => c.json(await settleRules(ctx, me(c), true)));
   api.delete('/me/chat-rules', ownerOnly, async c => c.json(await settleRules(ctx, me(c), false)));
 
@@ -398,7 +409,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     return c.json({ ok: true });
   });
 
-  /** The person's yes or no to an assistant. The browser then goes where `go` says. */
+  /** The person's yes or no to an assistant. The browser then goes to the address in `go`. */
   api.post('/connect', ownerOnly, async c => {
     const { allow, ...asked } = parse(question.extend({ allow: z.boolean() }), await body(c));
     return c.json({ go: await connect.answerQuestion(ctx, me(c), asked, allow, publicOrigin(c.req.raw)) });
@@ -409,13 +420,16 @@ export function createApi(ctx: Ctx, genie: Genie) {
     return c.json({ ok: true });
   });
 
-  /* ---------- food: the same operations the MCP tools call ---------- */
+  // Food. These are the same operations the MCP tools call
   const run = async (c: Context<Env>, name: OperationName, input: unknown, status: 200 | 201 = 200) => {
     const op = operations[name] as (typeof operations)['view_cart'];
     return c.json(await op.run(ctx, me(c), parse(op.input, input)), status);
   };
-  /** Instant matches for the bar, and ideas for right now. Neither uses the AI. */
-  api.get('/look', async c => c.json(await look(ctx, me(c), c.req.query('q') ?? '')));
+  /** Matches while typing, and ideas for right now. Neither uses the AI. */
+  api.get('/look', async c => {
+    const text = c.req.query('q') ?? '';
+    return c.json(await look(ctx, me(c), text, howMany(latin(text).text) || undefined));
+  });
   api.get('/moment', async c => c.json(await moment(ctx, me(c))));
   api.get('/restaurants', c => run(c, 'search_restaurants', c.req.query()));
   api.get('/restaurants/:id/menu', c => run(c, 'get_menu', { restaurant_id: c.req.param('id') }));
@@ -424,7 +438,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
   api.delete('/cart', async c => c.json(await clearCart(ctx, me(c))));
   api.post('/orders/preview', async c => {
     const response = await run(c, 'preview_order', await body(c));
-    // The website now shows this preview, so a "yes" typed or spoken to Genie can only mean this order.
+    // The website shows this preview now, so a "yes" to Genie can only mean this order.
     if (c.get('caller').kind === 'session')
       await genie.previewed(me(c), (await response.clone().json()) as { confirmation_id: string; total: number });
     return response;
@@ -434,20 +448,23 @@ export function createApi(ctx: Ctx, genie: Genie) {
   api.get('/orders/:id', c => run(c, 'track_order', { order_id: c.req.param('id') }));
   api.post('/orders/:id/cancel', c => run(c, 'cancel_order', { order_id: c.req.param('id') }));
 
-  /* ---------- Genie ---------- */
+  // Genie
   api.get('/chat', async c => c.json(await genie.history(me(c))));
   api.delete('/chat', async c => {
     await genie.forget(me(c));
     return c.json({ ok: true });
   });
-  /** Streams one reply. The turn finishes and is saved even if the browser goes away, so a reload shows the result. */
+  /** Streams one reply. It is finished and saved even if the browser goes away, so a reload shows the result. */
   api.post('/chat', async c => {
-    // Many phones can share one address, so the tight limit is per person and the loose one per address.
+    // Many phones can share one address, so the strict limit is per person and the loose one per address.
     limits.chatAddress(clientIp(c));
     limits.chat(me(c));
     const input = parse(
       z.object({
-        /** Made by the page for each message, so one that is sent again after a lost line is not done again. */
+        /**
+         * Made by the page for each message, so a message that is sent again after a lost connection is not done
+         * twice.
+         */
         id: z.uuid().optional(),
         message: z.string().trim().min(1).max(1000),
         confirmation_id: z.string().max(60).optional(),
@@ -467,7 +484,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
       const emit = (event: string, data: object) => {
         sending = sending.then(() => stream.writeSSE({ event, data: JSON.stringify(data) })).catch(() => {});
       };
-      // A slow answer and a dead line look the same from a phone. This is how it tells them apart.
+      // To a phone, a slow answer and a dead connection look the same. This is how it can tell.
       const beat = setInterval(() => emit('beat', {}), config.beatMs);
       await turn(emit).catch(error => {
         if (error instanceof DomainError) return emit('error', error.toJSON());
@@ -482,7 +499,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     });
   });
 
-  /* ---------- group orders, for the host ---------- */
+  // Group orders, for the host
   api.get('/group', async c => c.json({ group: await groups.currentGroup(ctx, me(c)) }));
   api.post('/group', ownerOnly, async c => {
     const input = parse(
@@ -509,11 +526,13 @@ export function createApi(ctx: Ctx, genie: Genie) {
     return c.json(await viewCart(ctx, me(c)));
   });
 
-  /* ---------- live updates ---------- */
+  // Live updates
   /**
-   * One stream for the whole page: the cart (which friends or another assistant may change), the group, the newest
-   * answer in the chat, and every stage and minute of every running order. `first` marks what was already true when the
-   * page opened. Between changes an order needs no database: where it is follows from when it was placed.
+   * One stream for the whole page. It carries the cart, the group, the newest answer in the chat, and every stage and
+   * minute
+   * of the orders on their way. `first` marks what was already true when the page opened. Between changes an order
+   * needs no
+   * database, because its status follows from the time it was placed.
    */
   api.get('/live', c => {
     const userId = me(c);
@@ -556,7 +575,7 @@ export function createApi(ctx: Ctx, genie: Genie) {
     });
   });
 
-  /** Pushes each status as it happens, then closes when the order is finished. */
+  /** Sends each status when it happens and closes when the order is finished. */
   api.get('/orders/:id/events', async c => {
     const userId = me(c),
       { order_id } = await getOrder(ctx, userId, c.req.param('id'));

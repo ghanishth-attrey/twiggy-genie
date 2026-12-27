@@ -20,20 +20,20 @@ import type {
 } from './types.ts';
 import { voice } from './voice.ts';
 
-/** Everything the page knows. Components read it with useApp; only the functions below change it. */
+/** Everything the page knows. Components read it with useApp, and only the functions below change it. */
 export interface State {
   stage: 'loading' | 'out' | 'in' | 'unreachable';
   genie: boolean;
-  /** Codes can be sent by email. Without that, everything about them stays out of sight. */
+  /** True if codes can be sent by email. Otherwise everything about them is hidden. */
   codes: boolean;
   user: User;
   profile: Profile;
   cart: Cart;
   preview: (Preview & { signature: string; secondLatch?: boolean }) | null;
   order: Order | null;
-  /** Every order still on its way. */
+  /** Every order that is still on its way. */
   coming: Order[];
-  /** The live line is gone, so what the page shows may be out of date. */
+  /** The live connection is gone, so the page may be out of date. */
   cutOff: boolean;
   group: Group | null;
   turns: Turn[];
@@ -47,9 +47,9 @@ export interface State {
   /** The last message was spoken, so the reply is spoken too. */
   aloud: boolean;
   draft: string;
-  /** The email typed on the way to a forgotten password. */
+  /** The email typed before they pressed "Forgot password?". */
   typed: string;
-  /** Where the last code went, and whether anybody can get mail there. */
+  /** Where the last code was sent, and if anyone can get mail there. */
   mailed: { to: string; sent: boolean } | null;
   /** Someone logged in from this browser before, so the first screen opens on "Log in". */
   member: boolean;
@@ -68,7 +68,7 @@ const EMPTY: Cart = {
   warnings: [],
   version: -1,
 };
-/** What belongs to one person. It goes when they do, before the next one's arrives. */
+/** What belongs to one person. It is cleared when they leave, before the next person's data arrives. */
 const NOBODY = {
   cart: EMPTY,
   preview: null,
@@ -115,7 +115,7 @@ export const useApp = <T>(pick: (s: State) => T): T =>
     () => pick(state),
   );
 
-/* ---------- small helpers ---------- */
+// Small helpers
 const newTurn = (said: string, extra: Partial<Turn> = {}): Turn => ({
   id: crypto.randomUUID(),
   said,
@@ -138,25 +138,25 @@ export function toast(text: string) {
   toastTimer = window.setTimeout(() => set({ toast: '' }), 6000);
 }
 
-/** Any change to the tiffin wipes the painted code, because that preview can no longer be ordered. */
+/** Any change to the cart removes the painted code, because that preview can't be ordered any more. */
 function setCart(cart: Cart) {
-  // Genie's reply and the live feed both bring the tiffin, and the slower one can be out of date by the time it lands.
+  // Genie's reply and the live stream both bring the cart, and the slower one can be out of date.
   if (cart.version < state.cart.version) return;
   const newRules = JSON.stringify(cart.chat_rules) !== JSON.stringify(state.cart.chat_rules);
   set({ cart, ...(state.preview && state.preview.signature !== signature(cart) && { preview: null }) });
-  if (newRules) void refreshMoment(); // no peanut brittle among the ideas a moment after somebody said no peanuts
+  if (newRules) void refreshMoment(); // Don't suggest peanut brittle right after someone said no peanuts.
 }
 function setPreview(p: Preview) {
   set({ preview: { ...p, signature: signature(p) } });
   clink(state.sound, 1300);
 }
 
-/** After a lost answer nobody knows what happened, so the page also asks for everything as it is now. */
+/** After a lost answer we don't know what happened, so the page also asks for everything again. */
 function failed(error: Refused) {
   toast(toYou(error.message));
   if (error.code === UNSURE) live?.again();
 }
-/** Runs an action, and turns a refusal into a sentence on the page. */
+/** Runs an action and turns a refusal into a sentence on the page. */
 async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
   try {
     return await work();
@@ -168,7 +168,7 @@ async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-/* ---------- arriving and leaving ---------- */
+// Arriving and leaving
 interface Chat {
   working: { id: string; text: string; steps: Step[] } | null;
   confirmation_id: string | null;
@@ -192,7 +192,7 @@ function openPreview(chat: Chat, cart: Cart): State['preview'] {
     ? { ...kept, signature: signature(kept), secondLatch: chat.asked_twice }
     : null;
 }
-/** Puts the answers the server has on the page, beside what only this page knows: a message that failed, a question of its own. */
+/** Puts the server's answers on the page, next to what only this page knows, like a message that failed. */
 function showChat(chat: Chat, cart: Cart) {
   const last = chat.turns.at(-1),
     turns = chat.turns.map(({ id, text, reply, steps, stats, at }) => {
@@ -213,7 +213,7 @@ function showChat(chat: Chat, cart: Cart) {
   for (const o of chat.orders) tell(o, false);
 }
 const load = () => Promise.all([api<Chat>('/chat'), api<Cart>('/cart')]);
-/** Another tab, or the same person's phone, went on with this chat or deleted it. */
+/** Another tab or the phone of the same person continued this chat or deleted it. */
 async function catchUp(turn_id: string | null) {
   if (state.busy || (turn_id ? state.turns.some(t => t.id === turn_id) : !newest)) return;
   const mine = visit,
@@ -226,8 +226,9 @@ async function catchUp(turn_id: string | null) {
 }
 const pause = (ms: number) => new Promise<void>(done => window.setTimeout(done, ms));
 /**
- * Genie finishes its work even when the line drops, so the answer is fetched by the message's own id. `missing` means the
- * message never got there. Without any connection it goes on trying for a while, because lifts and tunnels end.
+ * Genie finishes its work even if the connection drops, so we fetch the answer by the id of the message. `missing`
+ * means
+ * that the message never arrived. Without a connection we keep trying for a while, because lifts and tunnels end.
  */
 async function pickUp(id: string): Promise<{ reply?: string; missing?: boolean }> {
   const mine = visit;
@@ -254,7 +255,7 @@ async function pickUp(id: string): Promise<{ reply?: string; missing?: boolean }
   }
   return {};
 }
-/** What to say when an answer never came. "Try again" sends the same id, and Genie never does one message twice. */
+/** What to say when an answer never came. "Try again" sends the same id, and Genie never does a message twice. */
 const unanswered = (id: string, missing?: boolean) =>
   !missing
     ? 'There is still no connection. Try again when it is back. If Genie did get this, you will see that answer.'
@@ -264,7 +265,7 @@ const unanswered = (id: string, missing?: boolean) =>
 let live: Line | undefined;
 export async function arrive() {
   try {
-    // Also needed by somebody who is not logged in, and that is what the next line may find out.
+    // Also needed by someone who isn't logged in, and the next line may find that out.
     void api<{ genie: boolean; codes: boolean }>('/health')
       .then(({ genie, codes }) => set({ genie, codes }))
       .catch(() => {});
@@ -298,9 +299,9 @@ export async function arrive() {
     });
   }
 }
-/** Goes up when the page changes hands. An answer still on its way to the last person is then dropped. */
+/** Goes up when someone else logs in. An answer that is still on its way to the last person is dropped. */
 let visit = 0;
-/** Clears the last person off the page, so nothing of theirs can show under somebody else's name. */
+/** Clears the last person off the page, so nothing of theirs shows under someone else's name. */
 function putAway(stage: State['stage']) {
   visit++;
   live?.close();
@@ -310,7 +311,9 @@ function putAway(stage: State['stage']) {
   voice.quiet();
   set({ ...NOBODY, stage });
 }
-/** Every tab shares one cookie. When it changes hands in one tab, the others must not go on showing the last person. */
+/**
+ * All tabs share one cookie. When someone else logs in on one tab, the others must not keep showing the last person.
+ */
 const tabs = 'BroadcastChannel' in globalThis ? new BroadcastChannel('twiggy') : undefined;
 const tellTabs = () => tabs?.postMessage('someone else');
 tabs?.addEventListener('message', () => {
@@ -341,13 +344,13 @@ export async function signIn(path: 'signup' | 'login' | 'trial' | 'reset', body:
   if (path === 'reset') toast('Your new password is saved. Every other browser is logged out.');
   if (path === 'signup') offerCode();
 }
-/* ---------- codes by email ---------- */
+// Codes by email
 export const askForReset = (email: string) => api('/auth/forgot', { body: { email } });
 export async function sendCode(change?: { email: string; password: string }) {
   const { email, sent } = await api<{ email: string; sent: boolean }>('/me/email/code', { body: { change } });
   set({ mailed: { to: email, sent } });
 }
-/** Right after signing up. If it does not work out, the profile still has a button for it. */
+/** Right after signing up. If it fails, the profile still has a button for it. */
 const offerCode = () => {
   if (state.codes) void sendCode().catch(() => {});
 };
@@ -356,11 +359,11 @@ export async function confirmEmail(code: string, change?: { email: string; passw
   set({ user, mailed: null, dialog: null });
   toast('Confirmed. You can always get back in with this address.');
 }
-/** A guest signs up. Nothing on the page changes hands: the tiffin only gets a name. */
+/** A guest signs up. The page stays the same and the tiffin gets a name. */
 export async function keepAccount(body: { address?: string }) {
   const { user, profile } = await api<{ user: User; profile: Profile }>('/auth/keep', { body });
   localStorage.setItem(MEMBER, 'yes');
-  // A code is painted for one address, so a new address needs a new one.
+  // A code is made for one address, so a new address needs a new one.
   set({ user, profile, dialog: null, ...(profile.address !== state.profile.address && { preview: null }) });
   tellTabs();
   toast(`Saved, ${firstName(user.name)}. Your rules, tiffin and past orders are yours now.`);
@@ -391,7 +394,7 @@ export const refreshMoment = async () => {
   if (moment) set({ moment });
 };
 
-/* ---------- live: friends, other assistants and every stage of an order ---------- */
+// Live updates from friends, other assistants and orders
 const NEWS: Partial<Record<Order['status'], (o: Order) => string>> = {
   ACCEPTED: o => `${o.restaurant_name} accepted your order.`,
   PREPARING: () => "The kitchen started cooking, so it can't be cancelled any more.",
@@ -399,12 +402,12 @@ const NEWS: Partial<Record<Order['status'], (o: Order) => string>> = {
   DELIVERED: () => 'Delivered. Enjoy your meal.',
   CANCELLED: () => 'Your order was cancelled.',
 };
-/** The latest that is known of each order, and every stage the chat already told. */
+/** The latest we know of each order, and the stages the chat has already told. */
 const orders = new Map<string, Order>(),
   told = new Set<string>();
 /**
- * Adds to the chat what it has not told about an order yet, each under the message that was the latest when it happened.
- * A reload, or a phone that slept through three stages, gets the same story as a page that watched. `now`: it just happened.
+ * Adds the order news that the chat hasn't told yet, each below the message that was the latest when it happened.
+ * A reloaded page or a phone that slept shows the same story as a page that watched. `now` means it just happened.
  */
 function tell(order: Order, now: boolean): string[] {
   const lines: string[] = [];
@@ -431,12 +434,12 @@ function tell(order: Order, now: boolean): string[] {
   }
   return lines;
 }
-/** What to call an order when others are on their way: its kitchen, or the time it was placed if they share that. */
+/** What to call an order when there is more than one. The kitchen, or the time if they share the kitchen. */
 export const nameApart = (order: Order, others: Order[]) =>
   others.some(o => o.restaurant_name === order.restaurant_name)
     ? `The ${clock(Date.parse(order.placed_at))} order`
     : order.restaurant_name;
-/** Answers can overtake each other, so an older view of an order never replaces a newer one. */
+/** Answers can arrive in the wrong order, so an older view of an order never replaces a newer one. */
 function seeOrder(order: Order) {
   const known = orders.get(order.order_id),
     stages = order.timeline.length - (known?.timeline.length ?? 0);
@@ -451,8 +454,9 @@ function seeOrder(order: Order) {
     ...((same || takes) && { order }),
     ...(takes && !known && { preview: null }),
   });
+  if (known && !finished(known) && order.status === 'CANCELLED') void refreshMoment(); // It no longer counts as their usual.
 }
-/** A turn the live line told of while this page was busy with its own. */
+/** A turn we heard about while this page was busy with its own. */
 let missed: string | null = null;
 function follow() {
   live?.close();
@@ -507,7 +511,7 @@ const voiceFree = () =>
   !state.busy &&
   !document.querySelector('.bar[data-phase=listening], .bar[data-phase=heard], .bar[data-phase=speaking]');
 
-/* ---------- talking to Genie ---------- */
+// Talking to Genie
 export async function ask(text: string, options: { aloud?: boolean; confirmationId?: string; id?: string } = {}) {
   const message = text.trim();
   if (!message || state.busy) return;
@@ -519,7 +523,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
     }),
     mine = visit,
     first = !state.turns.length;
-  set({ busy: true }); // at once, or a second Enter would send the first message twice
+  set({ busy: true }); // Set at once, or a second Enter would send the first message twice.
   const begin = () => {
     if (mine === visit)
       set({
@@ -530,10 +534,10 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
         dialog: null,
       });
   };
-  // The bar's move to the foot of the page begins a frame later, and an answer can be quicker than that.
+  // The bar moves to the bottom of the page one frame later, and an answer can be faster than that.
   if (first && document.startViewTransition && !still() && !document.hidden) {
     const move = document.startViewTransition(() => flushSync(begin));
-    move.ready.catch(() => {}); // the page was hidden meanwhile, so nobody saw the move
+    move.ready.catch(() => {}); // the page was hidden, so nobody saw the move
     await move.updateCallbackDone;
   } else begin();
   if (mine !== visit) return;
@@ -559,7 +563,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
             set({ preview: null });
             clink(state.sound, 1500);
           } else if (data.code === 'HIGH_VALUE_CONFIRMATION_REQUIRED')
-            // Above the high-value line the first yes closes one latch and the server asks again.
+            // Above the high value limit the first yes closes one latch and the server asks again.
             set({ preview: state.preview && { ...state.preview, secondLatch: true } });
           else if (data.code !== 'INTERNAL') set({ preview: null });
         }
@@ -606,7 +610,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
         if (!(error instanceof Refused)) throw error;
         if (mine !== visit) return;
         if (error.status === 401) return signedOut(true);
-        // Busy with this very message: it did arrive, and only the line to it was lost.
+        // The server is busy with this message, so it did arrive and only the connection was lost.
         const found = [DROPPED, 'CONFLICT'].includes(error.code) ? await pickUp(turn.id) : undefined;
         if (mine !== visit) return;
         if (found?.reply !== undefined) {
@@ -614,7 +618,7 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
           expects = /\?\s*$/.test(reply);
           break;
         }
-        // It never got there, so it goes out once more. The id makes sure it is done once.
+        // It never arrived, so we send it once more. The id makes sure it is only done once.
         const { steps } = state.turns.find(t => t.id === turn.id) ?? turn;
         if (error.code === DROPPED && found?.missing && sent < 2 && !steps.length) {
           change(() => ({ offline: false }));
@@ -633,16 +637,16 @@ export async function ask(text: string, options: { aloud?: boolean; confirmation
     }
   }
   if (mine !== visit) return;
-  // A spoken question gets a spoken answer, and if Genie asked something, it listens for the reply.
+  // A spoken question gets a spoken answer. If Genie asked something, it listens for the reply.
   if (options.aloud && reply)
     voice.say(reply, () => {
       if (expects) voice.listen(words => void ask(words, { aloud: true }));
     });
 }
-/** The button and a spoken yes take the same road: Genie's code checks the id on the button and orders. */
+/** The button and a spoken yes do the same thing. Genie's code checks the id on the button and orders. */
 export const place = () =>
   state.preview && ask('Yes, place the order', { confirmationId: state.preview.confirmation_id });
-/** Sends a message that failed once more, in its old place and under its old id. */
+/** Sends a failed message again, in its old place and with its old id. */
 export const retry = (turn: Turn) => ask(turn.said, { id: turn.id, confirmationId: turn.yesTo });
 export async function forget() {
   if (!(await attempt(() => api('/chat', { method: 'DELETE' })))) return;
@@ -651,7 +655,10 @@ export async function forget() {
   void refreshMoment();
 }
 
-/** Runs the sentence again after someone drags a number or drops a word. No AI, so it can keep up with a finger. */
+/**
+ * Runs the sentence again after someone drags a number or removes a word. It uses no AI, so it is fast enough to
+ * follow a finger.
+ */
 let tuning: AbortController | undefined;
 export async function tune(id: string, text: string) {
   tuning?.abort();
@@ -671,12 +678,12 @@ export async function tune(id: string, text: string) {
   }
 }
 
-/* ---------- the tiffin ---------- */
+// The cart
 type AddOptions = { quantity?: number; mode?: 'add' | 'set'; replace_cart?: boolean };
 export async function pack(
   dish: Pick<Dish, 'dish_id' | 'name' | 'restaurant_name'>,
   options: AddOptions = {},
-  /** What belongs with it: the rest of somebody's usual. */
+  /** What goes with it, which is the rest of someone's usual. */
   along: { dish_id: string; quantity: number }[] = [],
 ): Promise<boolean> {
   try {
@@ -734,7 +741,7 @@ export const clearOrder = () => {
   set({ order: null });
   void refreshMoment();
 };
-/** Packs a past order again. Each dish is checked against today's rules, menus and opening hours. */
+/** Adds a past order again. Each dish is checked against today's rules and menus. */
 export async function again(order: Order) {
   const mine = order.items.filter(i => !i.for),
     missed: string[] = [];
@@ -756,7 +763,7 @@ export async function again(order: Order) {
   toast(missed.length ? missed[0]! : `Packed your order from ${order.restaurant_name} again.`);
 }
 
-/* ---------- rules, menus, friends ---------- */
+// Rules, menus and friends
 export async function saveRules(rules: object) {
   const saved = await attempt(() =>
     api<{ profile: Profile; user: User }>('/me/profile', { method: 'PUT', body: rules }),
@@ -775,7 +782,7 @@ export async function saveRules(rules: object) {
   else toast('Saved. Genie uses this from now on.');
   void refreshMoment();
 }
-/** What was said in chat holds for a day. Here it is kept for good, or taken off because it was about somebody else. */
+/** What was said in chat holds for a day. Here it is saved for good, or removed because it was about someone else. */
 export async function settleSaid(keep: boolean) {
   const cart = await attempt(() => api<Cart>('/me/chat-rules', { method: keep ? 'POST' : 'DELETE' }));
   if (!cart) return;
@@ -808,20 +815,25 @@ export function toggleSound() {
   clink(sound);
 }
 
-/* ---------- what each turn shows ---------- */
+// What each turn shows
 export function cardsOf(turn: Turn): {
   note?: string;
   dishes: Dish[];
   more: Dish[];
+  /** How many of one dish they asked for. "Two masala dosas" packs two with one tap. */
+  each: number;
   excluded?: SearchData['excluded'];
   packed: Cart['items'];
 } {
   const search = turn.steps.findLast(s => s.tool === 'search_restaurants' && s.ok)?.data as SearchData | undefined,
     cart = turn.steps.findLast(s => s.tool === 'add_to_cart' && s.ok)?.data as Cart | undefined;
-  if (turn.tuned) return { ...turn.tuned, packed: [] };
+  // A sentence with several dishes has a number for each of them, so there one tap adds one.
+  const each = search?.applied.dishes ? 1 : Number(search?.applied.quantity ?? 1);
+  if (turn.tuned) return { ...turn.tuned, each, packed: [] };
   return {
     dishes: search ? (search.picks.length ? search.picks : search.alternatives.slice(0, 3)) : [],
     more: [],
+    each,
     excluded: search?.excluded,
     packed: cart?.items ?? [],
   };

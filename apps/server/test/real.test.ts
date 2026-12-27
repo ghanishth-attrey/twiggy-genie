@@ -9,7 +9,9 @@ import { Catalogue } from '../src/domain/catalogue.ts';
 import { removeOldPreviews } from '../src/domain/orders.ts';
 import { chat, scripted, start } from './helper.ts';
 
-/** What goes wrong when real people use this: two tabs, a lost phone, a kitchen that closes, a database that fails. */
+/**
+ * Things that go wrong with real people, like two tabs, a lost phone, a kitchen that closes or a database that fails.
+ */
 let t: Awaited<ReturnType<typeof start>>;
 const ai = scripted();
 before(async () => {
@@ -28,12 +30,14 @@ const send = (
     ...(body && { body: JSON.stringify(body) }),
   });
 let people = 0;
+/** Different on every run, so the tests also pass on a database that was used before. */
+const run = `${process.pid}.${Date.now()}`;
 async function member() {
-  const email = `person${++people}@mail.pretend`,
+  const email = `person${++people}.${run}@mail.pretend`,
     { token } = (await (await send('/auth/signup', { email, password: 'long enough 1' })).json()) as { token: string };
   return { email, token, auth: { authorization: `Bearer ${token}` }, id: (await verifyToken(t.ctx, token))!.userId };
 }
-/** Opens the page's live stream and keeps what it hears. */
+/** Opens the live stream of a page and keeps what it hears. */
 async function listen(auth: Record<string, string>) {
   const reader = (await send('/live', undefined, auth)).body!.pipeThrough(new TextDecoderStream()).getReader(),
     heard = { text: '', ended: false };
@@ -143,7 +147,7 @@ test('a kitchen in another city never delivers, not even after moving with a ful
   const late = await u.call('place_order', { confirmation_id }),
     again = await u.call('preview_order');
   assert.deepEqual([!late.ok && late.code, !again.ok && again.code], ['CART_CHANGED', 'OUT_OF_AREA']);
-  // In the new city one call starts over. Nobody has to empty the tiffin first.
+  // In the new city one call starts over. Nobody has to empty the cart first.
   await u.must('add_to_cart', { dish_id: there, replace_cart: true });
   await u.must('preview_order');
 });
@@ -245,7 +249,7 @@ test('of three guests who take one email at the same moment, one gets it and the
       guests.map(g =>
         send(
           '/auth/keep',
-          { email: `same${i}@mail.pretend`, password: 'long enough 1' },
+          { email: `same${i}.${run}@mail.pretend`, password: 'long enough 1' },
           { authorization: `Bearer ${g}` },
         ),
       ),
@@ -292,7 +296,7 @@ test('previews nobody answered are cleared away, the ones that became orders sta
   assert.equal((await u.must('track_order')).order_id, order.order_id);
 });
 
-// Last, because nothing can listen afterwards.
+// This is last, because nothing can listen afterwards.
 test('a server that is stopping lets every open page go', async () => {
   const page = await listen((await member()).auth);
   t.ctx.live.close();
